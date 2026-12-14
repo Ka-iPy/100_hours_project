@@ -1,5 +1,6 @@
 <%- include('partials/header.ejs') %>
 
+<link rel="stylesheet" href="/styles/creator-choices.css">
 <main class="creator-page">
   <form id="characterForm" action="/createCharacter" method="POST" class="creator-wizard-layout">
 
@@ -49,8 +50,8 @@
           <button type="button" class="stepper-step-btn" data-step="5" onclick="goToStep(5)">
             <span class="step-num-badge">5</span>
             <div class="step-label-container">
-              <span class="step-label-title">Ability Scores</span>
-              <span class="step-label-desc">Point Buy / Array</span>
+              <span class="step-label-title">Scores & Features</span>
+              <span id="step-choice-count" class="step-label-desc">Point Buy / Array</span>
             </div>
           </button>
           <button type="button" class="stepper-step-btn" data-step="6" onclick="goToStep(6)">
@@ -93,6 +94,11 @@
           <span id="wizard-step-indicator" class="label-small">Step 1 / 8</span>
         </div>
 
+        <div id="choice-budget" class="choice-budget" hidden>
+          <strong id="choice-count" aria-live="polite">Checking choices…</strong>
+          <progress id="choice-meter" value="0" max="1" aria-label="Feature picks completed"></progress>
+          <button type="button" id="next-choice" hidden>Next open choice ↓</button>
+        </div>
         <div class="creator-main-body">
           <!-- STEP 1: Basic Info -->
           <div id="step-panel-1" class="wizard-step-panel">
@@ -104,7 +110,8 @@
               <label for="ruleset" class="font-bold block mb-1 text-gray-200">Edition / Ruleset Preference</label>
               <select id="ruleset" class="w-full bg-slate-900 border border-slate-700 text-white rounded p-3">
                 <option value="5e">D&D 5e Standard Rules (PHB / XPHB / Expanded)</option>
-                <option value="2024">2024 Revised Core Rules Preferred</option>
+                <option value="2014">2014 classes and rules · feats in advancement slots</option>
+                <option value="2024">2024 classes and rules · older origins allowed</option>
               </select>
             </div>
           </div>
@@ -163,15 +170,21 @@
                 <% }) %>
               </select>
             </div>
+            <div class="choice-group">
+              <label>Campaign <select id="campaign"><option value="">Unspecified</option>
+                <% for(const campaign of ["Eberron","Dragonlance","Planescape"]) { %><option><%= campaign %></option><% } %>
+              </select></label>
+              <label>Dragonmarked House renown <input type="number" id="renown" min="0" placeholder="Unknown"></label>
+            </div>
             <input type="hidden" id="background" name="background" required>
             <div id="background-cards-grid" class="creator-cards-grid max-h-[300px] overflow-y-auto pr-1 mb-4">
               <!-- Dynamically rendered background cards -->
             </div>
 
-            <!-- Feats Selection Section -->
-            <div class="p-4 bg-slate-900/60 rounded-xl border border-slate-800">
+            <p id="feat-guide" hidden>Origin feats and class feat slots appear in Scores &amp; Features.</p>
+            <div id="extra-feats" class="p-4 bg-slate-900/60 rounded-xl border border-slate-800">
               <div class="flex justify-between items-center mb-2">
-                <label class="font-bold text-yellow-500 text-sm">Select Feats (Optional / Origin Feats)</label>
+                <label class="font-bold text-yellow-500 text-sm">Extra feats (custom, no limit)</label>
                 <span id="feat-counter" class="text-xs text-gray-400 font-semibold">0 selected</span>
               </div>
               <div class="mb-3">
@@ -192,6 +205,7 @@
             </div>
             <div id="pointbuy-tracker" class="p-3 bg-slate-900/60 rounded border border-slate-800 mb-4 flex justify-between items-center text-sm font-bold text-yellow-400">
               <span>Points Remaining: <span id="points-left">27</span> / 27</span>
+              <progress id="point-meter" max="27" value="0" aria-label="Point buy spent"></progress>
               <span class="text-xs text-gray-400 font-normal">Costs: 8=0, 9=1, 10=2, 11=3, 12=4, 13=5, 14=7, 15=9</span>
             </div>
             <div class="grid grid-cols-2 md:grid-cols-3 gap-4">
@@ -202,15 +216,18 @@
                   <div class="flex items-center gap-2">
                     <input type="number" id="stat_<%= ability %>" name="stats[<%= ability %>]" min="1" max="20" value="10"
                       class="w-16 text-center bg-slate-800 border border-slate-700 text-white rounded p-1 font-bold text-lg"
-                      onchange="onStatChange('<%= ability %>')">
+                      oninput="updatePointBuy()" onchange="onStatChange('<%= ability %>')">
                     <div class="text-xs text-gray-400">
                       <div>Base: <span id="base_<%= ability %>">10</span></div>
-                      <div class="text-emerald-400 font-bold">Racial: <span id="asi_<%= ability %>">+0</span></div>
+                      <div class="text-emerald-400 font-bold">Bonus: <span id="asi_<%= ability %>">+0</span></div>
                     </div>
                   </div>
+                  <small id="price_<%= ability %>" class="text-gray-400"></small>
                 </div>
               <% }) %>
             </div>
+            <h3 class="mt-4 font-bold text-yellow-500">Features and proficiencies</h3>
+            <div id="feature-picker" class="text-sm space-y-1"></div>
           </div>
 
           <!-- STEP 6: Equipment -->
@@ -250,7 +267,7 @@
               </div>
             </div>
             <div class="p-4 bg-purple-950/30 rounded-xl border border-purple-800/40">
-              <h3 class="font-bold text-sm text-purple-400 mb-1">Cerberus Watchdog Inspection</h3>
+              <h3 class="font-bold text-sm text-purple-400 mb-1">Features and modifiers</h3>
               <p class="text-xs text-gray-400 mb-2">Real-time analysis of auto-granted traits, stat increases, and proficiencies.</p>
               <div id="cerberus-review-box" class="text-xs text-gray-300 space-y-1">
                 <!-- Dynamically populated Cerberus watchdog breakdown -->
@@ -351,6 +368,11 @@
       }
     });
 
+    const isRevised = selectedClassObj?.source === "XPHB" || document.getElementById("ruleset").value === "2024";
+    document.getElementById('extra-feats').hidden = isRevised || document.getElementById("ruleset").value === "2014";
+    document.getElementById('feat-guide').hidden = !isRevised;
+    document.getElementById('choice-budget').hidden = ![5, 8].includes(window.currentStep);
+    document.querySelector('.creator-main-body').scrollTop = 0;
     const pct = Math.round((window.currentStep / maxSteps) * 100);
     document.getElementById('wizard-progress-bar').style.width = pct + '%';
     document.getElementById('wizard-progress-text').textContent = `Step ${window.currentStep} of ${maxSteps} (${pct}%)`;
@@ -371,7 +393,7 @@
       2: '2. Select Race & Heritage',
       3: '3. Select Class & Level',
       4: '4. Select Background & Alignment',
-      5: '5. Ability Scores & Racial ASIs',
+      5: '5. Ability Scores & Features',
       6: '6. Starting Equipment',
       7: '7. Spellcasting Selection',
       8: '8. Review & Cerberus Inspection'
@@ -391,10 +413,9 @@
 
     if (currentStep === 2 && !document.querySelector("#race-cards-grid > *")) renderRaceCards();
     if (currentStep === 3 && !document.querySelector("#class-cards-grid > *")) renderClassCards();
-    if (currentStep === 4 && !document.querySelector("#background-cards-grid > *")) {
-      renderBackgroundCards();
-      renderFeatCards();
-    }
+    if (currentStep === 4 && !document.querySelector("#background-cards-grid > *")) renderBackgroundCards();
+    if (currentStep === 4 && !isRevised && !document.querySelector("#feat-cards-grid > *")) renderFeatCards();
+    if (window.currentStep === 5) refreshChoices();
     if (window.currentStep === 6) loadEquipmentStep();
     if (window.currentStep === 7) loadSpellsStep();
   };
@@ -427,6 +448,7 @@
     grid.innerHTML = '';
 
     rawRaces.forEach(r => {
+      if (document.getElementById("ruleset").value === "2014" && r.source === "XPHB") return;
       const card = document.createElement('div');
       card.className = 'creator-option-card';
       if (selectedRaceObj && selectedRaceObj.name === r.name && selectedRaceObj.source === r.source) {
@@ -449,7 +471,7 @@
   window.filterRaces = function(query) {
     const q = query.toLowerCase();
     document.querySelectorAll('#race-cards-grid .creator-option-card').forEach((card, idx) => {
-      const r = rawRaces[idx];
+      const r = { name: card.querySelector(".card-name").textContent, source: card.querySelector(".source-tag").textContent };
       if (r.name.toLowerCase().includes(q) || r.source.toLowerCase().includes(q)) {
         card.style.display = 'flex';
       } else {
@@ -507,6 +529,8 @@
     grid.innerHTML = '';
 
     rawClasses.forEach(c => {
+      const ruleset = document.getElementById("ruleset").value;
+      if (ruleset === "2024" && c.source !== "XPHB" || ruleset === "2014" && c.source === "XPHB") return;
       const card = document.createElement('div');
       card.className = 'creator-option-card';
       if (selectedClassObj && selectedClassObj.name === c.name && selectedClassObj.source === c.source) {
@@ -527,6 +551,7 @@
   }
 
   function selectClass(cData) {
+    variants = [];
     selectedSubclassObj = null;
     selectedSpells = [];
     selectedCantrips = [];
@@ -536,6 +561,13 @@
     equipmentRequest++;
     spellRequest++;
     selectedClassObj = cData;
+    calculateRacialASIs();
+    worn.wearArmor = worn.wearShield = true;
+    if (cData.source === "XPHB") {
+      selectedFeats = [];
+      document.getElementById('feat-counter').textContent = '0 selected';
+    }
+    document.getElementById('feat-cards-grid').replaceChildren();
     document.getElementById('className').value = JSON.stringify(cData);
 
     renderClassCards();
@@ -552,6 +584,11 @@
       sc.className === cData.name && sc.classSource === cData.source
     );
 
+    if (cData.source === "XPHB" && Number(document.getElementById("level").value) < 3) {
+      container.classList.add("hidden");
+      selectedSubclassObj = null;
+      return;
+    }
     if (matchingSubclasses.length > 0) {
       container.classList.remove('hidden');
       matchingSubclasses.forEach(sc => {
@@ -576,6 +613,10 @@
   };
 
   window.onLevelChange = function() {
+    if (selectedClassObj?.source === "XPHB") {
+      updateSubclasses(selectedClassObj);
+      if (selectedSubclassObj) document.getElementById("subclass").value = JSON.stringify(selectedSubclassObj);
+    }
     selectedSpells = [];
     selectedCantrips = [];
   };
@@ -586,6 +627,7 @@
     grid.innerHTML = '';
 
     rawBackgrounds.forEach(b => {
+      if (document.getElementById("ruleset").value === "2014" && b.source === "XPHB") return;
       const card = document.createElement('div');
       card.className = 'creator-option-card';
       if (selectedBackgroundObj && selectedBackgroundObj.name === b.name && selectedBackgroundObj.source === b.source) {
@@ -835,8 +877,10 @@
       }
     };
 
-    applyAbilities(selectedRaceObj);
-    applyAbilities(selectedSubraceObj);
+    if (selectedClassObj?.source !== 'XPHB' && document.getElementById('ruleset').value !== '2024') {
+      applyAbilities(selectedRaceObj);
+      applyAbilities(selectedSubraceObj);
+    }
 
     ABILITIES.forEach(st => {
       const bonus = asiTotals[st] || 0;
@@ -866,6 +910,8 @@
     } else {
       if (tracker) tracker.classList.add('hidden');
     }
+    for (const key of ABILITIES) document.getElementById('price_' + key).hidden = mode !== 'pointbuy';
+    if (window.currentStep === 5) refreshChoices();
   };
 
   function resetPointBuy() {
@@ -881,18 +927,25 @@
   function updatePointBuy() {
     if (abilityMode !== 'pointbuy') return;
     let spent = 0;
+    let invalid = false;
 
     ABILITIES.forEach(st => {
       const el = document.getElementById(`stat_${st}`);
       const val = parseInt(el?.value) || 8;
-      spent += (pointCosts[val] !== undefined ? pointCosts[val] : 0);
+      const cost = pointCosts[el.value];
+      invalid ||= cost === undefined;
+      spent += cost || 0;
+      document.getElementById('price_' + st).textContent = cost === undefined ? 'Use 8–15' :
+        cost + ' points spent · ' + (val === 15 ? 'Max' : '+' + (pointCosts[val+1] - cost) + ' for next');
       const baseEl = document.getElementById(`base_${st}`);
       if (baseEl) baseEl.textContent = val;
     });
 
     const remaining = 27 - spent;
     const trackerEl = document.getElementById('points-left');
-    if (trackerEl) trackerEl.textContent = remaining;
+    trackerEl.textContent = invalid ? 'Invalid score' : remaining;
+    document.getElementById('point-meter').value = spent;
+    document.getElementById('pointbuy-tracker').dataset.invalid = String(invalid || remaining < 0);
   }
 
   window.onStatChange = function(statKey) {
@@ -900,6 +953,7 @@
     const baseEl = document.getElementById(`base_${statKey}`);
     if (el && baseEl) baseEl.textContent = el.value;
     if (abilityMode === 'pointbuy') updatePointBuy();
+    if (window.currentStep === 5) refreshChoices();
   };
 
   /**
@@ -1130,7 +1184,7 @@
       if (gainsSpellcastingLater) {
         acqDescription = `<div class="text-xs text-sky-300 mt-1">⏳ <strong>${selectedClassObj.name}</strong> gains spellcasting at <strong>level 2</strong> — you have no spells to prepare at this level.</div>`;
       } else if (acqType === 'spellbook') {
-        acqDescription = `<div class="text-xs text-amber-300 mt-1">📖 <strong>Spellbook:</strong> Choose <strong>${numSelectable}</strong> spells for your spellbook. You can prepare <strong>${numPrepared}</strong> daily (Level + ${abilityLabel} mod).</div>`;
+        acqDescription = `<div class="text-xs text-amber-300 mt-1">📖 <strong>Spellbook:</strong> Choose <strong>${numSelectable}</strong> spells for your spellbook. Your first <strong>${numPrepared}</strong> selections start prepared.</div>`;
       } else if (acqType === 'prepared_formula') {
         acqDescription = `<div class="text-xs text-sky-300 mt-1">📋 <strong>Prepared Caster:</strong> Choose <strong>${numSelectable}</strong> spells to prepare from all ${selectedClassObj.name} spells (Level + ${abilityLabel} mod).</div>`;
       } else if (acqType === 'prepared_list') {
@@ -1147,6 +1201,11 @@
         </div>
       `;
 
+      if (spellContextData.alwaysPrepared?.length) {
+        const granted = document.createElement('p');
+        granted.textContent = 'Always prepared · ' + spellContextData.alwaysPrepared.map(s => s.name).join(', ');
+        info.append(granted);
+      }
       // Render Cantrips
       if (spellContextData.cantripList && spellContextData.cantripList.length > 0) {
         if (cantripSec) cantripSec.style.display = 'block';
@@ -1266,7 +1325,7 @@
     container.innerHTML = '';
 
     const counter = document.getElementById('spellCounter');
-    if (counter) counter.textContent = `${selectedSpells.length} / ${maxSpells || '∞'} selected`;
+    if (counter) counter.textContent = selectedSpells.length + ' / ' + maxSpells + ' · ' + (maxSpells - selectedSpells.length) + ' left';
 
     if (selectedSpells.length === 0) return;
 
@@ -1287,7 +1346,7 @@
     const counter = document.getElementById('cantripCounter');
     if (!container) return;
 
-    if (counter) counter.textContent = `${selectedCantrips.length} / ${maxCantrips || '∞'} selected`;
+    if (counter) counter.textContent = selectedCantrips.length + ' / ' + maxCantrips + ' · ' + (maxCantrips - selectedCantrips.length) + ' left';
 
     container.innerHTML = '';
     cantrips.forEach(c => {
@@ -1384,13 +1443,296 @@
     });
   }
 
-  // Get current form data payload
+  // Only complete choices go to the server. Partial picks stay in the wizard.
+  const worn = { wearArmor: true, wearShield: true };
+  let featureSelections = {};
+  let variants = [];
+  let previewRequest = 0;
+  const drafts = new Map();
+
+  let activePreview;
+  async function refreshChoices() {
+    const step = window.currentStep;
+    const box = document.getElementById(step === 5 ? 'feature-picker' : 'cerberus-review-box');
+    const button = document.getElementById('wizard-btn-submit');
+    const request = ++previewRequest;
+    activePreview?.abort();
+    activePreview = new AbortController();
+    button.disabled = true;
+    box.setAttribute('aria-busy', 'true');
+    const payload = getFormPayload();
+    try {
+      const response = await fetch('/createCharacter/preview', {
+        signal: activePreview.signal,
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const result = await response.json();
+      if (request !== previewRequest) return;
+      if (!response.ok) throw new Error(result.error);
+      featureSelections = result.selections;
+      variants = result.variants;
+      for (const key of drafts.keys()) {
+        if (!result.choices.some(c => c.id === key)) drafts.delete(key);
+      }
+      document.getElementById('choice-budget').hidden = ![5, 8].includes(window.currentStep);
+      box.replaceChildren();
+      const line = text => {
+        const p = document.createElement('p');
+        p.textContent = text;
+        box.append(p);
+      };
+      if (result.variantOptions.length) {
+        const panel = document.createElement("details");
+        panel.className = "choice-group";
+        panel.open = variants.length > 0;
+        const heading = document.createElement("summary");
+        heading.textContent = "Optional class features · " + variants.length + " enabled";
+        panel.append(heading);
+        for (const option of result.variantOptions) {
+          const label = document.createElement("label");
+          const input = document.createElement("input");
+          input.type = "checkbox";
+          input.checked = variants.includes(option.name);
+          input.onchange = () => {
+            variants = input.checked ? [...variants, option.name] : variants.filter(v => v !== option.name);
+            refreshChoices();
+          };
+          label.append(input, " " + option.name + " · level " + option.level + " · " + option.source);
+          const description = document.createElement("p");
+          description.className = "choice-description";
+          description.textContent = option.description;
+          panel.append(label, description);
+        }
+        box.append(panel);
+      }
+      line(Object.entries(result.scores).map(([k,v]) => k.slice(0,3).toUpperCase() + ' ' + v).join(' · '));
+      line('HP ' + result.hp + ' · AC ' + result.ac + ' · Initiative ' + result.initiative +
+        ' · Speed ' + result.speed + ' ft · Passive Perception ' + result.passive);
+      if (step === 8) document.getElementById('review-feats').textContent = result.feats.join(', ') || 'None';
+      else if (result.feats.length) line('Feats — ' + result.feats.join(', '));
+      if (result.languages.length) line('Languages — ' + result.languages.join(', '));
+      if (result.traits.length) line(result.traits.join(' · '));
+      const summaryList = (title, entries) => {
+        if (!entries.length) return;
+        const section = document.createElement('details');
+        const heading = document.createElement('summary');
+        heading.textContent = title + ' (' + entries.length + ')';
+        section.append(heading);
+        for (const text of entries) {
+          const item = document.createElement('p');
+          item.textContent = text;
+          section.append(item);
+        }
+        box.append(section);
+      };
+      for (const warning of result.warnings) line((warning.manual ? 'Review · ' : 'Required · ') + warning.reason);
+      summaryList('Resources', result.pools.map(p => p.name + ' · ' + (p.max ?? 'Unlimited') + ' · ' + p.rest));
+      summaryList('Stat sources', result.breakdown.map(s => s.name + ' ' + s.total + ' · ' +
+        s.entries.map(e => e.sources.map(r => r.sourceName).join(', ') + ' ' + e.value).join(' + ')));
+      summaryList('Unavailable feats', result.locked.map(f => 'Level ' + f.level + ' · ' + f.name + ' · ' + f.reason));
+      if (step === 8) summaryList('Review feature text', result.review);
+      for (const key of ABILITIES) {
+        const bonus = result.scores[key] - payload.stats[key];
+        document.getElementById('asi_' + key).textContent = (bonus >= 0 ? '+' : '') + bonus;
+      }
+      const rows = [];
+      const dashboard = document.createElement('div');
+      dashboard.className = 'choice-summary';
+      box.append(dashboard);
+      const spellSlots = [];
+      let rendering = true;
+      for (const [label, limit, picks] of [
+        ['Cantrips', result.spellLimits.cantrips, selectedCantrips],
+        ['Class spells', result.spellLimits.spells, selectedSpells],
+      ]) {
+        if (!limit && !picks.length) continue;
+        spellSlots.push({ category: label, count: limit, filled: Math.min(limit, picks.length), excess: Math.max(0, picks.length - limit) });
+        if (step === 8) {
+          const link = document.createElement('button');
+          link.type = 'button';
+          link.className = 'spell-reminder';
+          link.textContent = label + ' · ' + picks.length + ' / ' + limit +
+            (picks.length > limit ? ' · Remove ' + (picks.length - limit) : ' · ' + (limit - picks.length) + ' left') + ' →';
+          link.onclick = () => goToStep(7);
+          box.append(link);
+        }
+      }
+      const meter = document.getElementById('choice-meter');
+      const jump = document.getElementById('next-choice');
+      const budget = document.getElementById('choice-budget');
+      function updateBudget() {
+        if (rendering) return;
+        const tracked = step === 8 ? rows.concat(spellSlots) : rows;
+        const total = tracked.reduce((n, row) => n + row.count, 0);
+        const filled = tracked.reduce((n, row) => n + row.filled, 0);
+        const left = total - filled;
+        const problems = result.warnings.filter(w => !w.manual).length + tracked.filter(row => row.excess).length;
+        const text = problems ? problems + ' to review' : left ? left + (left === 1 ? ' pick left' : ' picks left') : 'All choices complete';
+        dashboard.replaceChildren();
+        for (const category of new Set(tracked.map(row => row.category))) {
+          const matches = tracked.filter(row => row.category === category);
+          const needed = matches.reduce((total, row) => total + row.count, 0);
+          const done = matches.reduce((total, row) => total + row.filled, 0);
+          const target = matches.find(row => row.filled < row.count) || matches[0];
+          const badge = document.createElement('button');
+          badge.type = 'button';
+          badge.textContent = category + ' · ' + done + '/' + needed;
+          badge.dataset.complete = String(done === needed && !target.excess);
+          badge.onclick = () => {
+            if (!target.group) return goToStep(7);
+            target.group.scrollIntoView({ block: 'center' });
+            (target.selects.find(s => !s.value) || target.selects[0])?.focus({ preventScroll: true });
+          };
+          dashboard.append(badge);
+        }
+        meter.max = Math.max(1, total);
+        meter.value = filled;
+        budget.dataset.complete = String(left === 0 && problems === 0);
+        const points = abilityMode === 'pointbuy' ? ' · ' + document.getElementById('points-left').textContent + ' points left' : '';
+        document.getElementById('choice-count').textContent = filled + ' / ' + total + ' · ' + text + points;
+        const remaining = rows.reduce((n, row) => n + row.count - row.filled, 0);
+        document.getElementById('step-choice-count').textContent = remaining ? remaining + ' picks left' : 'Features complete';
+        const spellsLeft = spellSlots.reduce((n, row) => n + row.count - row.filled, 0);
+        document.querySelector('[data-step="7"] .step-label-desc').textContent = spellsLeft ? spellsLeft + ' picks left' :
+          (spellSlots.length ? 'Spells complete' : 'No spell picks');
+        jump.hidden = !left;
+      }
+      jump.onclick = () => {
+        const row = rows.find(r => r.filled < r.count && r.ready) || rows.find(r => r.filled < r.count);
+        if (!row) return goToStep(7);
+        row.group.scrollIntoView({ block: 'center' });
+        row.selects.find(s => !s.value)?.focus({ preventScroll: true });
+      };
+      for (const [key, item] of [['wearArmor', result.armor], ['wearShield', result.shield]]) {
+        if (!item) continue;
+        const label = document.createElement('label');
+        label.className = 'wear-option';
+        const check = document.createElement('input');
+        check.type = 'checkbox';
+        check.checked = worn[key];
+        check.onchange = () => { worn[key] = check.checked; refreshChoices(); };
+        label.append(check, 'Wear ' + item);
+        box.append(label);
+      }
+      line('Complete each group to apply it. Unfinished groups remain pending when you save.');
+      for (const choice of result.choices) {
+        const { id, featureName, source, level, count, availableOptions } = choice;
+        const group = document.createElement('fieldset');
+        group.className = 'choice-group';
+        const legend = document.createElement('legend');
+        legend.textContent = featureName;
+        const tally = document.createElement('span');
+        tally.className = 'choice-tally';
+        tally.setAttribute('aria-live', 'polite');
+        legend.append(tally);
+        const hint = document.createElement('small');
+        hint.textContent = source + (level ? ' · Level ' + level : '');
+        if (featureName.includes(' or feat')) hint.textContent += ' · Spend 2 ability points or take 1 feat';
+        else if (featureName === 'Ability Score Improvement') {
+          const points = availableOptions[0]?.name.match(/\+\d+/g)?.reduce((n, v) => n + Number(v), 0);
+          if (points) hint.textContent += ' · Allocate ' + points + ' ability points';
+        }
+        group.append(legend, hint);
+        if (choice.warning) {
+          const warning = document.createElement('p');
+          warning.textContent = choice.warning;
+          group.append(warning);
+        }
+        const picks = featureSelections[id] || drafts.get(id) || [];
+        const selects = [];
+        const details = document.createElement('p');
+        details.className = 'choice-description';
+        const category = /feat|ability score|epic boon/i.test(featureName) ? 'Advancement & feats' :
+          /tool|skill|expertise|language|proficien/i.test(featureName) ? 'Training' :
+          /spell|cantrip|arcanum/i.test(featureName) ? 'Magic' : 'Features';
+        const row = { count, group, category, selects, ready: availableOptions.length >= count, filled: 0 };
+        rows.push(row);
+        function update() {
+          // Follow prerequisite chains when an earlier selection is removed.
+          let selected = selects.map(s => s.value).filter(Boolean);
+          const eligible = option => !option?.requires ||
+            option.requires.some(group => group.every(name => selected.includes(name)));
+          while (selects.some(s => !eligible(availableOptions[s.selectedIndex - 1]))) {
+            for (const select of selects) {
+              if (!eligible(availableOptions[select.selectedIndex - 1])) select.value = '';
+            }
+            selected = selects.map(s => s.value).filter(Boolean);
+          }
+          row.filled = selected.length;
+          group.dataset.complete = String(row.filled === count);
+          tally.textContent = row.filled + ' / ' + count + (row.filled === count ? ' ✓' : ' · ' + (count - row.filled) + ' left');
+          updateBudget();
+          for (const select of selects) {
+            for (const option of select.options) {
+              option.disabled = !eligible(availableOptions[option.index - 1]) ||
+                (option.value !== select.value && selected.includes(option.value));
+            }
+          }
+          details.textContent = availableOptions.filter(o => selected.includes(o.name))
+            .map(o => o.description).filter(Boolean).join('\n')
+            .replace(/{@\w+ ([^{}]+)}/g, (_, tag) => tag.split('|')[2] || tag.split('|')[0]);
+          return selected;
+        }
+
+        for (let i = 0; i < count; i++) {
+          const select = document.createElement('select');
+          select.className = 'block w-full mt-2 bg-slate-900 text-white border border-slate-700 rounded p-2';
+          select.setAttribute('aria-label', featureName + ' ' + (i + 1));
+          select.add(new Option('Choose…', ''));
+          for (const o of availableOptions) {
+            const requirement = o.requires ? ' · requires ' + o.requires.map(group => group.join(' + ')).join(' or ') : o.hint ? ' · ' + o.hint : '';
+            select.add(new Option(o.name + (o.source ? ' · ' + o.source : '') + requirement, o.name));
+          }
+          select.value = availableOptions.some(o => o.name === picks[i]) ? picks[i] : '';
+          select.addEventListener('change', () => {
+            const selected = update();
+            const wasComplete = !!featureSelections[id];
+            drafts.set(id, selects.map(s => s.value));
+            delete featureSelections[id];
+            if (selected.length === count) {
+              featureSelections[id] = selected;
+              drafts.delete(id);
+            }
+            if (wasComplete || selected.length === count) refreshChoices();
+          });
+          selects.push(select);
+          group.append(select);
+        }
+        update();
+        if (!row.ready) details.textContent = 'Choose eligible proficiencies first.';
+        group.append(details);
+        box.append(group);
+      }
+      rendering = false;
+      updateBudget();
+      const json = document.getElementById('characterJson');
+      if (json) json.textContent = JSON.stringify(getFormPayload(), null, 2);
+    } catch (error) {
+      if (request === previewRequest) {
+        document.getElementById('choice-budget').hidden = true;
+        box.textContent = error.message + ' Check the previous steps and try again.';
+      }
+    } finally {
+      if (request === previewRequest) {
+        box.removeAttribute('aria-busy');
+        button.disabled = false;
+      }
+    }
+  }
+
   function getFormPayload() {
     const payload = {
       name: document.getElementById('name')?.value || 'Unnamed Hero',
       race: selectedRaceObj ? selectedRaceObj.name : '',
       raceSource: selectedRaceObj ? (selectedRaceObj.source || 'PHB') : 'PHB',
       abilityMode,
+      ...worn,
+      ruleset: document.getElementById("ruleset").value,
+      campaign: document.getElementById("campaign").value,
+      renown: document.getElementById("renown").valueAsNumber,
+      variants,
+      featureSelections,
       role: document.getElementById("sidekick-role").value,
       className: selectedClassObj ? selectedClassObj.name : '',
       classSource: selectedClassObj ? (selectedClassObj.source || 'PHB') : 'PHB',
@@ -1444,165 +1786,14 @@
         <div><span class="text-gray-500 block text-xs">Race:</span> <strong>${raceName}${subraceName}</strong></div>
         <div><span class="text-gray-500 block text-xs">Class:</span> <strong>${className}${subclassName} Lvl ${level}</strong></div>
         <div><span class="text-gray-500 block text-xs">Background:</span> <strong>${bgName}</strong></div>
-        <div><span class="text-gray-500 block text-xs">Feats Selected:</span> <strong>${selectedFeats.length > 0 ? selectedFeats.map(f => f.name).join(', ') : 'None'}</strong></div>
+        <div><span class="text-gray-500 block text-xs">Feats:</span> <strong id="review-feats">Checking…</strong></div>
         <div><span class="text-gray-500 block text-xs">Cantrips Selected:</span> <strong>${selectedCantrips.length > 0 ? selectedCantrips.map(c => c.name).join(', ') : 'None'}</strong></div>
         <div><span class="text-gray-500 block text-xs">Spells Selected:</span> <strong>${selectedSpells.length > 0 ? selectedSpells.map(s => s.name).join(', ') : 'None'}</strong></div>
         <div><span class="text-gray-500 block text-xs">Ability Mode:</span> <strong class="capitalize">${abilityMode}</strong></div>
       `;
     }
 
-    const conScore = parseInt(document.getElementById('stat_constitution')?.value) || 10;
-
-    const hdFaces = selectedClassObj?.hd?.faces || 8;
-
-
-    // Calculate Stat Increases breakdown
-    const asiTotals = { strength: 0, dexterity: 0, constitution: 0, intelligence: 0, wisdom: 0, charisma: 0 };
-    const extractASIs = (dataObj) => {
-      if (dataObj && dataObj.ability) {
-        const abList = Array.isArray(dataObj.ability) ? dataObj.ability : [dataObj.ability];
-        abList.forEach(abObj => {
-          if (typeof abObj === 'object') {
-            Object.entries(abObj).forEach(([st, val]) => {
-              if (st !== 'choose' && typeof val === 'number') {
-                const key = ABIL_MAP[st.toLowerCase()] || st.toLowerCase();
-                if (asiTotals.hasOwnProperty(key)) asiTotals[key] += val;
-              }
-            });
-          }
-        });
-      }
-    };
-
-    extractASIs(selectedRaceObj);
-    extractASIs(selectedSubraceObj);
-    extractASIs(selectedBackgroundObj);
-    selectedFeats.forEach(f => extractASIs(f));
-
-    const finalCon = Math.floor((conScore + asiTotals.constitution - 10) / 2);
-    const estHp = hdFaces + finalCon + (Number(level) - 1) * Math.max(1, Math.floor(hdFaces / 2) + 1 + finalCon)
-      + (selectedFeats.some(f => f.name === "Tough") ? 2 * Number(level) : 0);
-    let statBreakdownHTML = '<div class="grid grid-cols-2 md:grid-cols-3 gap-2 mt-2">';
-    ABILITIES.forEach(st => {
-      const baseVal = parseInt(document.getElementById(`stat_${st}`)?.value) || 10;
-      const bonus = asiTotals[st] || 0;
-      const total = baseVal + bonus;
-      const mod = Math.floor((total - 10) / 2);
-      const modStr = (mod >= 0 ? '+' : '') + mod;
-      const dispName = st.charAt(0).toUpperCase() + st.slice(1, 3).toUpperCase();
-      statBreakdownHTML += `
-        <div class="p-2 bg-slate-900/80 rounded border border-slate-800 flex justify-between items-center text-xs">
-          <span class="font-bold text-gray-300">${dispName}</span>
-          <span><strong class="text-white">${total}</strong> <span class="text-yellow-400">(${modStr})</span> ${bonus > 0 ? `<span class="text-emerald-400 text-[10px]">(+${bonus})</span>` : ''}</span>
-        </div>
-      `;
-    });
-    statBreakdownHTML += '</div>';
-
-    // Feat Descriptions Breakdown
-    let featsBreakdownHTML = '';
-    if (selectedFeats.length > 0) {
-      featsBreakdownHTML += '<div class="mt-3"><strong class="text-yellow-500 block text-xs mb-1 uppercase tracking-wider">Feat Descriptions & Benefits</strong><div class="space-y-2">';
-      selectedFeats.forEach(f => {
-        const featDesc = f.entries ? flattenEntries(f.entries) : (f.description || 'Feat benefit.');
-        featsBreakdownHTML += `
-          <div class="p-2.5 bg-slate-900/80 rounded border border-slate-800 text-xs">
-            <div class="flex justify-between items-center mb-1">
-              <strong class="text-indigo-400">${f.name}</strong>
-              <span class="text-[10px] text-gray-500 bg-slate-800 px-1.5 py-0.5 rounded">${f.source || 'PHB'}</span>
-            </div>
-            <div class="text-gray-300 leading-relaxed text-[11px]">${featDesc}</div>
-          </div>
-        `;
-      });
-      featsBreakdownHTML += '</div></div>';
-    }
-
-    // Auto-granted Traits Breakdown
-    let traitsBreakdownHTML = '';
-    const raceEntries = selectedRaceObj?.entries ? flattenEntries(selectedRaceObj.entries) : '';
-    if (raceEntries) {
-      traitsBreakdownHTML += `
-        <div class="mt-3">
-          <strong class="text-yellow-500 block text-xs mb-1 uppercase tracking-wider">Racial Traits & Heritage (${raceName})</strong>
-          <div class="p-2.5 bg-slate-900/80 rounded border border-slate-800 text-xs text-gray-300 leading-relaxed max-h-[140px] overflow-y-auto">${raceEntries}</div>
-        </div>
-      `;
-    }
-
-    // Granted Spells Breakdown (Background / Feats / Race)
-    let spellsBreakdownHTML = '';
-    const allSpellSources = [selectedRaceObj, selectedBackgroundObj, ...selectedFeats].filter(Boolean);
-    const detectedSpells = [];
-    allSpellSources.forEach(entity => {
-      if (entity.additionalSpells) {
-        entity.additionalSpells.forEach(addSp => {
-          if (addSp.expanded) {
-            Object.values(addSp.expanded).forEach(list => {
-              if (Array.isArray(list)) {
-                list.forEach(sStr => {
-                  const spName = typeof sStr === 'string' ? sStr.split('|')[0].replace(/#c$/i, '') : '';
-                  if (spName) detectedSpells.push({ name: spName, source: entity.name, type: 'Expanded Spell' });
-                });
-              }
-            });
-          }
-          ["innate", "known", "prepared"].forEach(key => {
-            if (addSp[key]) {
-              const findSpells = (obj) => {
-                if (typeof obj === 'string') {
-                  const spName = obj.split('|')[0].replace(/#c$/i, '');
-                  if (spName) detectedSpells.push({ name: spName, source: entity.name, type: 'Innate / Granted' });
-                } else if (Array.isArray(obj)) {
-                  obj.forEach(findSpells);
-                } else if (typeof obj === 'object') {
-                  if (obj.choose) {
-                    detectedSpells.push({ name: `Choice: ${obj.choose}`, source: entity.name, type: 'Selectable Spell Choice' });
-                  } else {
-                    Object.values(obj).forEach(findSpells);
-                  }
-                }
-              };
-              findSpells(addSp[key]);
-            }
-          });
-        });
-      }
-    });
-
-    if (detectedSpells.length > 0) {
-      spellsBreakdownHTML += `
-        <div class="mt-3">
-          <strong class="text-purple-400 block text-xs mb-1 uppercase tracking-wider">Spells & Spell Lists (Background / Feat / Race)</strong>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-1.5 max-h-[140px] overflow-y-auto pr-1">
-            ${detectedSpells.map(s => `
-              <div class="p-1.5 bg-purple-950/40 rounded border border-purple-800/40 text-[11px] flex justify-between items-center">
-                <span class="text-purple-200 font-medium">✨ ${s.name}</span>
-                <span class="text-[9px] text-gray-400 italic">${s.source} (${s.type})</span>
-              </div>
-            `).join('')}
-          </div>
-        </div>
-      `;
-    }
-
-    const cerberusBox = document.getElementById('cerberus-review-box');
-    if (cerberusBox) {
-      cerberusBox.innerHTML = `
-        <div class="flex items-center gap-2 text-emerald-400 font-bold mb-2">
-          <span>✓ Cerberus Watchdog Inspection & Source Analysis</span>
-        </div>
-        <div class="text-[11px] text-gray-300 space-y-2">
-          <div>• <strong>Hit Points:</strong> ${estHp} HP (level ${level}, CON modifier ${finalCon})</div>
-          <div>• <strong>Ability Score & Stat Increase Breakdown:</strong></div>
-          ${statBreakdownHTML}
-          ${spellsBreakdownHTML}
-          ${featsBreakdownHTML}
-          ${traitsBreakdownHTML}
-        </div>
-      `;
-    }
-
+    refreshChoices();
     // Live JSON Preview Panel
     const jsonPayload = getFormPayload();
     const preEl = document.getElementById('characterJson');
@@ -1631,6 +1822,7 @@
       return alert("Use each standard array value once.");
     }
     const button = document.getElementById("wizard-btn-submit");
+    if (window.currentStep !== 8) return goToStep(8);
     if (button.disabled) return;
     button.disabled = true;
     const payload = getFormPayload();
@@ -1659,6 +1851,28 @@
   // Initialization
   document.addEventListener('DOMContentLoaded', () => {
     document.getElementById("ruleset").addEventListener("change", (event) => {
+      if (event.target.value !== "5e") selectedFeats.length = 0;
+      if (event.target.value === "2014") {
+        if (selectedRaceObj?.source === "XPHB" || selectedSubraceObj?.source === "XPHB") {
+          selectedRaceObj = selectedSubraceObj = null;
+          document.getElementById("race").value = "";
+          document.getElementById("subraceContainer").classList.add("hidden");
+        }
+        if (selectedBackgroundObj?.source === "XPHB") {
+          selectedBackgroundObj = null;
+          document.getElementById("background").value = "";
+        }
+      }
+      if (event.target.value === "2024" && selectedClassObj?.source !== "XPHB" ||
+          event.target.value === "2014" && selectedClassObj?.source === "XPHB") {
+        selectedClassObj = selectedSubclassObj = null;
+        document.getElementById("className").value = "";
+        document.getElementById("subclassContainer").classList.add("hidden");
+      }
+      variants = [];
+      featureSelections = {};
+      drafts.clear();
+      selectedSpells.length = selectedCantrips.length = 0;
       const preferred = event.target.value === "2024" ? "XPHB" : "PHB";
       for (const list of [rawRaces, rawClasses, rawBackgrounds, allFeats, rawSubclasses, rawSubraces]) {
         list.sort((a, b) => Number(b.source === preferred) - Number(a.source === preferred));

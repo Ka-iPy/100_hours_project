@@ -13,24 +13,6 @@ const SELECTABLE_PATTERNS = [
   /\bgain\s+(?:proficiency|expertise)\s+in\s+(?:one|two|\d+)\s+(?:skill|tool|language)s?\s+of\s+your\s+choice/i,
 ];
 
-const AUTO_GRANTED_PATTERNS = [
-  /\byou\s+gain\b/,
-  /\byou\s+have\b/,
-  /\byou\s+can\b/,
-  /\byou\s+know\b/,
-  /\byou\s+proficient\b/,
-  /\byou\s+are\s+(?:proficient|immune|resistant)/,
-  /\byou\s+(?:start|begin|become)/,
-  /\byour\s+\w+\s+(?:increases?|decreases?|becomes?)\b/,
-  /\bwhen\s+you\s+(?:cast|hit|take|use|make|finish|start|attack)/,
-  /\bstarting\s+at\s+\d+(?:st|nd|rd|th)\s+level\b/,
-  /\bat\s+\d+(?:st|nd|rd|th)\s+level[,.]?\s+you\b/,
-  /\byou\s+reappear\b/,
-  /\bthe\s+\w+\s+(?:grants?|provides?|gives?)\b/,
-  /\bcounts?\s+as\b/,
-  /\bwhile\s+(?:you(?:'re|'re)|you're)\b/,
-];
-
 const SUBOPTION_PATTERNS = [
   /{@filter[^}]*}\s+of\s+your\s+choice/i,
   /choose\s+one\s+of\s+the\s+following/i,
@@ -41,11 +23,10 @@ const SUBOPTION_PATTERNS = [
 export function isFeatureSelectable(name, description) {
   if (!description) return false;
   
-  const lowerDesc = description.toLowerCase();
-  const lowerName = name.toLowerCase();
+  if (typeof description !== "string") return !!extractAvailableOptions(description, name)?.length;
   
   for (const pattern of SELECTABLE_PATTERNS) {
-    if (pattern.test(description) || pattern.test(lowerDesc)) {
+    if (pattern.test(description)) {
       return true;
     }
   }
@@ -72,55 +53,31 @@ export function isFeatureSelectable(name, description) {
   return false;
 }
 
-export function extractAvailableOptions(description, featureName) {
+export function selectionId(source, featureName) {
+  return [source.category, source.sourceId, source.level, featureName].join("|");
+}
+
+export function extractAvailableOptions(description, featureName, loader) {
   if (!description) return null;
-  
+  if (typeof description !== "string") {
+    const entity = Array.isArray(description) ? { name: featureName, entries: description } : description;
+    const options = featureGroups(entity, loader).flatMap(group => group.options);
+    return options.length ? options : null;
+  }
   const options = [];
-  
-  const listItemRegex = /{@filter[^}]*feature\s+type\s*=\s*([^}|]+)[^}]*}/gi;
-  let match;
-  while ((match = listItemRegex.exec(description)) !== null) {
-    options.push({
-      type: 'filter',
-      filterType: match[1],
-      raw: match[0]
-    });
+  for (const [raw, filterType] of description.matchAll(/{@filter[^}]*feature\s+type\s*=\s*([^}|]+)[^}]*}/gi)) {
+    options.push({ type: "filter", filterType, raw });
   }
-  
-  const itemListRegex = /{(?:type)?["']?item["']?,\s*(?:name|nameDisplay):\s*["']?([^"']+)["']?(?:,\s*(?:entries|desc):\s*\[[^\]]*\])?}/gi;
-  while ((match = itemListRegex.exec(description)) !== null) {
-    options.push({
-      type: 'item',
-      name: match[1],
-      raw: match[0]
-    });
+  for (const [raw, name] of description.matchAll(/^\s*[-*]\s+(.+)$/gm)) {
+    options.push({ type: "bullet", name: name.trim(), raw });
   }
-  
-  const listMatch = description.match(/(?:type|item)["']?\s*:\s*["']?(?:list|options)["']?/i);
-  if (listMatch) {
-    const parts = description.split(listMatch[0]);
-    if (parts.length > 1) {
-      const listSection = parts[1];
-      const bulletItems = listSection.match(/^\s*[-*]\s+(.+)$/gm);
-      if (bulletItems) {
-        for (const item of bulletItems) {
-          const cleanItem = item.replace(/^[-*]\s+/, '').trim();
-          options.push({
-            type: 'bullet',
-            name: cleanItem,
-            raw: item
-          });
-        }
-      }
-    }
-  }
-  
-  return options.length > 0 ? options : null;
+  return options.length ? options : null;
 }
 
 export function needsSubOptionSelection(description) {
   if (!description) return false;
   
+  if (typeof description !== "string") return !!extractAvailableOptions(description)?.length;
   const hasList = description.includes('type":"list') || 
                   description.includes('type":"item') ||
                   description.includes('"type":"list"') ||
@@ -139,3 +96,155 @@ export default {
   extractAvailableOptions,
   needsSubOptionSelection
 };
+
+// Keep the tree intact until choices have been identified. In particular, an
+// "options" block without a count can just describe powers granted together.
+export function formatEntries(node) {
+  if (node == null) return "";
+  if (Array.isArray(node)) return node.map(formatEntries).filter(Boolean).join("\n");
+  if (typeof node !== "object") return String(node);
+  if (node.roll) return String(node.roll.exact ?? [node.roll.min, node.roll.max].join("–"));
+  if (node.rows) {
+    return [node.caption, node.colLabels, ...node.rows].filter(Boolean)
+      .map(row => (row.row || row).map?.(formatEntries).join(" | ") ?? formatEntries(row)).join("\n");
+  }
+  return [node.name, node.entries, node.entry, node.items, node.text, node.optionalfeature]
+    .map(formatEntries).filter(Boolean).join("\n");
+}
+
+// The loader also indexes dereferenced alternatives as standalone features.
+// Grant only the parent until the player has picked a branch.
+export function grantedFeatures(records, variants = []) {
+  const selected = new Set(variants);
+  const replaces = new Map([
+    ["Natural Explorer","Deft Explorer"], ["Natural Explorer improvement","Deft Explorer"],
+    ["Favored Enemy","Favored Foe"], ["Favored Enemy improvement","Favored Foe"],
+    ["Primeval Awareness","Primal Awareness"], ["Hide in Plain Sight","Nature's Veil"],
+    ["Ranger's Companion","Primal Companion"], ["Divine Strike","Blessed Strikes"],
+    ["Potent Spellcasting","Blessed Strikes"],
+  ]);
+  records = records.filter(f => {
+    if (f.isClassFeatureVariant) return selected.has(f.name === "Deft Explorer Improvement" ? "Deft Explorer" : f.name);
+    if (f.name === "Favored Enemy and Natural Explorer improvements")
+      return !selected.has("Favored Foe") || !selected.has("Deft Explorer");
+    return !selected.has(replaces.get(f.name));
+  }).map(f => {
+    if (f.name === "Deft Explorer Improvement" && f.source === "TCE") {
+      const benefit = f.entries.find(e => e.name);
+      if (benefit) return { ...f, name: benefit.name, entries: benefit.entries };
+    }
+    if (f.name === "Favored Enemy and Natural Explorer improvements") {
+      if (selected.has("Favored Foe")) return { ...f, name: "Natural Explorer improvement", entries: ["Choose an additional favored terrain."] };
+      if (selected.has("Deft Explorer")) return { ...f, name: "Favored Enemy improvement", entries: ["Choose an additional favored enemy and language."] };
+    }
+    return f;
+  });
+  const alternatives = new Set();
+  function collect(node, level) {
+    if (!node || typeof node !== "object") return;
+    const entries = node.entries || [];
+    if (!Array.isArray(entries)) return;
+    if (node.type === "options" && node.count) {
+      for (const option of entries) alternatives.add([level, option.name].join("|"));
+    }
+    for (const entry of entries) collect(entry, level);
+  }
+  for (const record of records) {
+    collect(record, record.level);
+    if (record.name === "Blessed Strikes" && record.source === "XPHB") {
+      for (const opt of record.entries.flatMap(e => e.entries || [])) alternatives.add(record.level + "|" + opt.name);
+    }
+    if (record.name === "Storm Aura" && record.source === "XGE") {
+      for (const level of [3, 6, 14]) {
+        for (const name of ["Desert", "Sea", "Tundra"]) alternatives.add(level + "|" + name);
+      }
+    }
+  }
+  return records.filter(f => !alternatives.has(f.level + "|" + f.name));
+}
+
+export function featureGroups(entity, loader, level = entity.level || 1, owner) {
+  const groups = [];
+  const progression = owner?.optionalfeatureProgression || [];
+  function add(name, entries, count, rule) {
+    const step = rule?.progression;
+    if (step) {
+      count = Array.isArray(step) ? step[level - 1] :
+        Object.entries(step).filter(([at]) => Number(at) <= level).at(-1)?.[1];
+    }
+    if (!Number.isInteger(count) || count < 1) return;
+    const options = new Map();
+    for (let item of entries) {
+      if (item.optionalfeature) {
+        const [title, book = "PHB"] = item.optionalfeature.split("|");
+        item = loader?.getOptionalFeatures().find(o => o.name === title && o.source === book);
+      }
+      if (!item?.name || options.has(item.name)) continue;
+      const required = item.prerequisite?.map(p => p.level?.level || p.level || 0);
+      if (required?.length && required.every(min => min > level)) continue;
+      options.set(item.name, {
+        name: item.name, source: item.source,
+        description: formatEntries(item.entries || item.entry), entity: item,
+      });
+    }
+    if (options.size) groups.push({
+      id: "feature_choice_" + name, name, type: "FEATURE", count,
+      options: [...options.values()], description: formatEntries(entity.entries),
+    });
+  }
+
+  function walk(node, title) {
+    const name = node.name || title;
+    const entries = node.entries || [];
+    if (!Array.isArray(entries)) return;
+    const text = entries.filter(e => typeof e === "string").join(" ");
+    const rule = progression.find(p => (name === "Infusions Known" && p.name === "Infusions") || (name === "Rune Carver" && p.name === "Runes") || p.name === name || p.name + " Options" === name ||
+      p.name.replace(/s$/, "") + " Options" === name);
+    if (/you gain one of the following (?:feature )?options of your choice/i.test(text)) {
+      const named = entries.flatMap(e => e.type === "entries" ? e.entries || [] : []).filter(e => e.name);
+      if (named.length >= 2) add(name, named, 1);
+    }
+    for (const child of entries) {
+      if (!child || typeof child !== "object") continue;
+      if (child.type === "options") {
+        if (child.count) add(rule?.name || name, child.entries, child.count, rule);
+        if (name === "Storm Aura" && entity.name === name) add(name, child.entries, 1);
+      } else if (child.type === "table" && child.colLabels?.[0] === "Dragon" &&
+          child.colLabels[1] === "Damage Type" && /choose/i.test(text)) {
+        add(name, child.rows.map(([dragon, damage, breath]) => ({
+          name: dragon, entry: [damage, breath].filter(Boolean).join(" · "), resist: [damage.toLowerCase()],
+        })), 1);
+      } else if (child.type === "list" && /(?:choose|select) one of the following/i.test(text)) {
+        add(name, child.items, 1);
+      } else if (child.entries) walk(child, name);
+    }
+    if (!loader || entries.some(e => e.type === "options")) return;
+    if (/\|feats\|category=FS\b/i.test(text)) {
+      const extra = { Paladin: "FS:P", Ranger: "FS:R" }[entity.className];
+      add(name, loader.getFeats().filter(f => f.category === "FS" || (extra && f.category === extra)), 1);
+    }
+    // Dedicated option blocks on the same class take priority over links.
+    if (rule && (name === "Infusions Known" || /\|optionalfeatures\|feature type=/i.test(text)) &&
+        !/\|source=XPHB/i.test(text)) {
+      add(name, rule.featureType.flatMap(type => loader.getOptionalFeatures(type))
+        .filter(o => o.source !== "XPHB"), 1, rule);
+    }
+  }
+  if (entity.name === "Weapon Mastery" && owner && loader) {
+    const table = owner.classTableGroups?.find(t => t.colLabels?.includes("Weapon Mastery"));
+    const count = Number(table?.rows[level - 1]?.[table.colLabels.indexOf("Weapon Mastery")] || 2);
+    const options = loader.items.filter(item => {
+      if (item.source !== "XPHB" || !item.mastery?.every(m => typeof m === "string") || !item.weaponCategory) return false;
+      if (owner.name === "Barbarian") return item.type === "M|XPHB";
+      if (owner.name === "Rogue" && item.weaponCategory === "martial") {
+        return item.property?.some(p => ["L|XPHB", "F|XPHB"].includes(p));
+      }
+      return true;
+    });
+    add(entity.name, options.map(item => ({
+      name: item.name, entry: item.mastery.map(m => m.split("|")[0]).join(", "), source: item.source,
+    })), count);
+  }
+  walk(entity, entity.name);
+  return groups;
+}

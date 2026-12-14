@@ -317,11 +317,11 @@ export class TracedValue {
 }
 
 export class TracedResource {
-  constructor({ name, maxUses = null, currentUses = null, rechargeType = 'longRest' }) {
+  constructor({ name, maxUses = null, currentUses = null, rechargeType = 'longRest', partial = 0, detail = '', managed = false }) {
     this.name = name;
     this.maxUses = maxUses !== null ? new TracedValue(maxUses) : null;
     this.currentUses = currentUses ?? maxUses;
-    this.rechargeType = rechargeType;
+    Object.assign(this, { rechargeType, partial, detail, managed });
     this.sources = [];
   }
 
@@ -344,7 +344,7 @@ export class TracedResource {
       name: this.name,
       maxUses: this.maxUses?.toJSON() ?? null,
       currentUses: this.currentUses,
-      rechargeType: this.rechargeType,
+      rechargeType: this.rechargeType, partial: this.partial, detail: this.detail, managed: this.managed,
       sources: this.sources.map(s => s.toJSON()),
     };
   }
@@ -354,7 +354,7 @@ export class TracedResource {
       name: json.name,
       maxUses: json.maxUses?.baseValue ?? null,
       currentUses: json.currentUses,
-      rechargeType: json.rechargeType,
+      rechargeType: json.rechargeType, partial: json.partial, detail: json.detail, managed: json.managed,
     });
     if (json.maxUses) {
       tr.maxUses = TracedValue.fromJSON(json.maxUses);

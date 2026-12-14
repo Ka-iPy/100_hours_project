@@ -1,3 +1,5 @@
+import { resolveRuleset, casterLevels } from "./rules/RulesetResolver.js";
+import { syncResources } from "./rules/ResourceEngine.js";
 import {
   Character,
   ABILITY_ABBREVS,
@@ -11,10 +13,8 @@ import {
   TracedModifier,
   SOURCE_CATEGORIES,
 } from "./TracedModifier.js";
-import {
-  isFeatureSelectable,
-  extractAvailableOptions,
-} from "../utils/featureSelectability.js";
+import { formatEntries, grantedFeatures } from "../utils/featureSelectability.js";
+import { FeatureResolver } from "./FeatureResolver.js";
 import {
   categorizeFeature,
 } from "../utils/featureCategory.js";
@@ -26,6 +26,7 @@ const abilityName = (key) => Object.keys(ABILITY_ABBREVS).find((name) => ABILITY
 export class CharacterBuilder {
   constructor(loader) {
     this.loader = loader;
+    this.catalog = new WeakMap();
     this.resolver = new SpellListResolver(loader);
   }
 
@@ -56,9 +57,11 @@ export class CharacterBuilder {
     character.playerID = playerID;
     character.alignment = alignment;
 
-    const raceData = this.loader.getRace(race, raceSource);
+    character.revised = resolveRuleset(options).id === "2024";
+    const species = data => character.revised && data ? { ...data, ability: undefined } : data;
+    const raceData = species(this.loader.getRace(race, raceSource));
     const subraceData = subrace
-      ? this.loader.getSubrace(subrace, subraceSource || raceSource, race, raceSource)
+      ? species(this.loader.getSubrace(subrace, subraceSource || raceSource, race, raceSource))
       : null;
 
     this.applyRace(character, raceData, raceSource, subraceData, subraceSource);
@@ -68,6 +71,8 @@ export class CharacterBuilder {
     this.applyClasses(character, classes);
     this.applyCharCreationOptions(character, charCreationOptions);
 
+    new FeatureResolver(character, this, options.featureSelections, options.preview).resolve(options, raceData, subraceData);
+
     this.applyStartingEquipment(
       character,
       startingEquipment,
@@ -76,6 +81,15 @@ export class CharacterBuilder {
       equipmentChoices,
     );
 
+    for (const entry of character.equipment) {
+      const type = entry.item.type?.split("|")[0];
+      if (["LA", "MA", "HA"].includes(type)) entry.equipped = options.wearArmor !== false;
+      if (type === "S") entry.equipped = options.wearShield !== false;
+    }
+    if (options.preview) {
+      this.calculateDerivedStats(character);
+      return character;
+    }
     this.applySpellSelections(
       character,
       classes,
@@ -83,6 +97,33 @@ export class CharacterBuilder {
       selectedSpells,
     );
 
+    for (const secondary of classes.slice(1)) {
+      this.applySpellSelections(character, [secondary], secondary.selectedCantrips, secondary.selectedSpells);
+    }
+    if (classes.length > 1) {
+      const casters = classes.map(c => {
+        const sub = c.subclass && this.loader.getSubclass(c.name, c.subclass, c.subclassSource || c.source, c.source);
+        const progression = sub?.casterProgression || this.loader.getClass(c.name, c.source)?.casterProgression;
+        return { ...c, progression };
+      }).filter(c => c.progression && c.progression !== "pact" && this.resolver.getMaxSpellLevel(c.progression, c.level));
+      if (casters.length > 1) {
+        const shared = this.resolver.getSpellSlots("full", casterLevels(casters));
+        const owner = casters[0].name;
+        for (const caster of casters) {
+          const book = character.spellbooks[caster.name];
+          if (caster.name !== owner) book.sharedSlots = owner;
+          for (let n = 1; n <= 9; n++) {
+            book.slots.setMax(n, book.sharedSlots ? 0 : shared[n - 1] || 0);
+            book.slots.sources[n] = book.slots.getAvailable(n) ? character.classes.filter(c => casters.some(x => x.name === c.className)).map(c => c.source) : [];
+          }
+        }
+      }
+    }
+    // Class spellbooks stay first for the sheet and automatic spell grants.
+    const primary = classes[0]?.name;
+    if (character.spellbooks[primary]) {
+      character.spellbooks = { [primary]: character.spellbooks[primary], ...character.spellbooks };
+    }
     // Cerberus Watchdog recursive evaluation
     character.cerberusReport = Cerberus.watchCharacter(character, this.loader);
     this.applyCerberusAutoGrantedSpells(character);
@@ -106,7 +147,8 @@ export class CharacterBuilder {
     }
 
     grantedSpells.forEach((sp) => {
-      if (sp.expanded) return;
+      if (sp.expanded || Object.values(character.spellbooks).some(book =>
+        [...book.cantripsKnown, ...book.known].some(spell => spell.origin && spell.name === sp.name))) return;
       const spellData = this.loader.getSpell(sp.name, sp.source);
       const spellInfo = {
         name: spellData ? spellData.name : sp.name,
@@ -252,14 +294,6 @@ export class CharacterBuilder {
           );
         }
 
-        if (bgData.toolProficiencies) {
-          this.applyToolProficiencies(
-            character,
-            bgData.toolProficiencies,
-            bgRef,
-          );
-        }
-
         if (bgData.entries) {
           this.extractFeaturesFromEntries(character, bgData.entries, bgRef);
         }
@@ -275,6 +309,7 @@ export class CharacterBuilder {
         level = 1,
         subclass = null,
         subclassSource = null,
+        variants = [],
         asiSelections = {},
       }) => {
         const classData = this.loader.getClass(name, source);
@@ -288,13 +323,21 @@ export class CharacterBuilder {
           subclassSource: subclassSource,
         });
 
-        this.applyClassFeatures(character, classLevel, classData);
+        if (!Array.isArray(variants) || variants.some(v => typeof v !== "string"))
+          throw Object.assign(new Error("Invalid optional class features"), { status: 400 });
+        const features = this.loader.getClassFeaturesUpToLevel(name, source, level);
+        const subFeatures = subclass ? this.loader.getSubclassFeaturesUpToLevel(name, source, subclass, subclassSource || source, level) : [];
+        const options = [...features, ...subFeatures].filter(f => f.isClassFeatureVariant && f.name !== "Deft Explorer Improvement");
+        classLevel.variants = options.map(f => f.name).filter(n => variants.includes(n));
+        classLevel.variantOptions = options.map(f => ({ name: f.name, level: f.level, source: f.source,
+          description: this.formatEntries(f.entries).replace(/\{@\w+ ([^{}]+)\}/g, (_, tag) => tag.split("|")[2] || tag.split("|")[0]) }));
+        this.applyClassFeatures(character, classLevel, classData, features);
 
         if (subclass) {
           this.applySubclassFeatures(
             character,
             classLevel,
-            classData,
+            subFeatures,
             subclass,
             subclassSource || source,
           );
@@ -313,26 +356,16 @@ export class CharacterBuilder {
     );
   }
 
-  applyClassFeatures(character, classLevel, classData) {
+  applyClassFeatures(character, classLevel, classData, features) {
     const { className, classSource, level } = classLevel;
-
-    const features = this.loader.getClassFeaturesUpToLevel(
-      className,
-      classSource,
-      level,
-    );
-    features.forEach((featureData) => {
+    grantedFeatures(features, classLevel.variants).forEach((featureData) => {
       const featureRef = SourceReference.classFeature(
         className,
-        classSource,
+        featureData.source || classSource,
         featureData.name,
         featureData.level,
       );
       const description = this.formatEntries(featureData.entries);
-      const selectable = isFeatureSelectable(featureData.name, description);
-      const availableOptions = selectable
-        ? extractAvailableOptions(description)
-        : null;
       const category = categorizeFeature(
         featureData.name,
         description,
@@ -344,37 +377,19 @@ export class CharacterBuilder {
         name: featureData.name,
         description,
         source: featureRef,
-        selectable,
-        availableOptions,
         category,
       });
 
-      this.processFeatureEffects(character, feature, featureData);
-
-      if (selectable) {
-        character.addPendingSelection({
-          id: `${className}|${classSource}|${featureData.name}|${featureData.level}`,
-          featureName: featureData.name,
-          source: featureRef,
-          description,
-          availableOptions,
-          effects: [],
-        });
-      }
-
+      this.catalog.set(feature, featureData);
       classLevel.addFeature(feature);
       character.features.push(feature);
     });
 
     const die = "d" + (classData.hd?.faces || 8);
     character.hitDice[die] = (character.hitDice[die] || 0) + level;
-    const starting = classData.startingProficiencies || {};
+    const starting = (character.classes.length ? classData.multiclassing?.proficienciesGained : classData.startingProficiencies) || {};
     for (const armor of starting.armor || []) character.proficiencies.addArmorProficiency(armor.full || armor, classLevel.source);
     for (const weapon of starting.weapons || []) character.proficiencies.addWeaponProficiency(weapon.full || weapon, classLevel.source);
-    const hp = this.calculateHitPointsFromClass(character, classData, level);
-    character.maxHitPoints += hp;
-    character.currentHitPoints = character.maxHitPoints;
-
     if (!character.classes.length && classData.proficiency) {
       classData.proficiency.forEach((prof) => {
         character.proficiencies.addSavingThrowProficiency(
@@ -385,35 +400,17 @@ export class CharacterBuilder {
     }
   }
 
-  applySubclassFeatures(
-    character,
-    classLevel,
-    classData,
-    subclassName,
-    subclassSource,
-  ) {
-    const { className, classSource, level } = classLevel;
-
-    const features = this.loader.getSubclassFeaturesUpToLevel(
-      className,
-      classSource,
-      subclassName,
-      subclassSource,
-      level,
-    );
-    features.forEach((featureData) => {
+  applySubclassFeatures(character, classLevel, features, subclassName, subclassSource) {
+    const { className } = classLevel;
+    grantedFeatures(features, classLevel.variants).forEach((featureData) => {
       const featureRef = SourceReference.subclassFeature(
         className,
         subclassName,
-        subclassSource,
+        featureData.source || subclassSource,
         featureData.name,
         featureData.level,
       );
       const description = this.formatEntries(featureData.entries);
-      const selectable = isFeatureSelectable(featureData.name, description);
-      const availableOptions = selectable
-        ? extractAvailableOptions(description)
-        : null;
       const category = categorizeFeature(
         featureData.name,
         description,
@@ -425,24 +422,10 @@ export class CharacterBuilder {
         name: featureData.name,
         description,
         source: featureRef,
-        selectable,
-        availableOptions,
         category,
       });
 
-      this.processFeatureEffects(character, feature, featureData);
-
-      if (selectable) {
-        character.addPendingSelection({
-          id: `${className}|${subclassName}|${subclassSource}|${featureData.name}|${featureData.level}`,
-          featureName: featureData.name,
-          source: featureRef,
-          description,
-          availableOptions,
-          effects: [],
-        });
-      }
-
+      this.catalog.set(feature, featureData);
       classLevel.addFeature(feature);
       character.features.push(feature);
     });
@@ -491,6 +474,10 @@ export class CharacterBuilder {
   applyFeatToCharacter(character, featName, sourceRef) {
     const featData = this.loader.getFeat(featName, sourceRef.category === "feat" ? sourceRef.sourceId.split("|").at(-1) : null);
     if (!featData) return;
+    const duplicate = character.feats.some(f => f.name === featData.name && f.source.sourceId === sourceRef.sourceId);
+    if (duplicate && featData.name === "Skilled" && featData.repeatable) {
+      sourceRef.sourceId = ["Skilled", sourceRef.description, sourceRef.level, featData.source].join("|");
+    } else if (duplicate) return;
 
     const feature = new TracedFeature({
       name: featData.name,
@@ -501,20 +488,23 @@ export class CharacterBuilder {
     if (featData.ability) {
       featData.ability.forEach((ability) => {
         Object.entries(ability).forEach(([score, bonus]) => {
-          if (score !== "choose") {
+          if (Object.values(ABILITY_ABBREVS).includes(score)) {
+            const current = character.abilityScores.getTotal(abilityName(score));
+            const value = Math.min(bonus, Math.max(0, (ability.max || 20) - current));
             character.abilityScores.addModifier(
               abilityName(score),
-              new TracedModifier({ value: bonus }).addSource(sourceRef),
+              new TracedModifier({ value }).addSource(sourceRef),
             );
           }
         });
       });
     }
 
-    this.processFeatureEffects(character, feature, featData);
+    this.catalog.set(feature, featData);
 
     character.feats.push(feature);
     character.features.push(feature);
+    return feature;
   }
 
   applyCharCreationOptions(character, options) {
@@ -604,26 +594,36 @@ export class CharacterBuilder {
 
   calculateDerivedStats(character) {
     const totalLevel = character.getTotalLevel();
-    character.proficiencyBonus.baseValue = Math.floor((totalLevel - 1) / 4) + 2;
-
-    character.initiative.baseValue =
-      character.abilityScores.getModifier("dexterity");
-
+    character.recalculateDerivedStats();
     character.armorClass.baseValue = 10 + character.initiative.baseValue;
-    if (character.feats.some((f) => f.name === "Tough")) {
-      character.maxHitPoints += totalLevel * 2;
-      character.currentHitPoints = character.maxHitPoints;
+    character.maxHitPoints = character.classes.reduce((sum, cls, index) => sum +
+      this.calculateHitPointsFromClass(character, this.loader.getClass(cls.className, cls.classSource), cls.level, index === 0), 0);
+    for (const { name, source } of character.features) {
+      const bonus = value => new TracedModifier({ value }).addSource(source);
+      if (source.category === "feat" && name === "Alert") {
+        character.initiative.add(bonus(source.sourceId.endsWith("|XPHB") ? character.calculateProficiencyBonus() : 5));
+      }
+      if (source.category === "feat" && ["Mobile", "Boon of Speed"].includes(name)) {
+        character.speed.add(bonus(name === "Mobile" ? 10 : 30));
+      }
+      if (name === "Draconic Resilience" && source.category === "subclass") {
+        const value = character.getClassLevel("Sorcerer");
+        character.maxHitPoints += value;
+        character.traitGrants.push({ key: "hp", value, source });
+      }
+      if (name === "Boon of Fortitude" && source.category === "feat") {
+        character.maxHitPoints += 40;
+        character.traitGrants.push({ key: "hp", value: 40, source });
+      }
+      const perLevel = name === "Tough" && source.category === "feat" ? 2 : name === "Dwarven Toughness" ? 1 : 0;
+      if (perLevel) {
+        character.maxHitPoints += totalLevel * perLevel;
+        character.traitGrants.push({ key: "hp", value: totalLevel * perLevel, source });
+      }
     }
-
-    if (character.currentHitPoints === 0) {
-      character.currentHitPoints = character.maxHitPoints;
-    }
-
-    character.passivePerception =
-      10 + character.abilityScores.getModifier("wisdom");
-    if (character.proficiencies.skills["perception"]?.proficient) {
-      character.passivePerception += character.proficiencyBonus.calculate();
-    }
+    character.currentHitPoints = character.maxHitPoints;
+    character.refreshEquipmentModifiers();
+    syncResources(character, this.loader);
 
     // Calculate spell save DC and spell attack bonus for each spellbook
     const profBonus = character.proficiencyBonus.calculate();
@@ -652,7 +652,7 @@ export class CharacterBuilder {
       ? this.loader.getSubclass(
         mainClass.name,
         mainClass.subclass,
-        mainClass.subclassSource || mainClass.source,
+        mainClass.subclassSource || mainClass.source, mainClass.source,
       )
       : null;
 
@@ -775,10 +775,6 @@ export class CharacterBuilder {
         Object.entries(prof).forEach(([lang, value]) => {
           if (value === true) {
             character.proficiencies.addLanguage(lang, source);
-          } else if (lang === "anyStandard" && typeof value === "number") {
-            for (let i = 0; i < value; i++) {
-              character.proficiencies.addLanguage(`any${i}`, source);
-            }
           }
         });
       }
@@ -827,10 +823,6 @@ export class CharacterBuilder {
     entries.forEach((entry) => {
       if (entry.type === "entries" && entry.name && entry.entries) {
         const description = this.formatEntries(entry.entries);
-        const selectable = isFeatureSelectable(entry.name, description);
-        const availableOptions = selectable
-          ? extractAvailableOptions(description)
-          : null;
         const category = categorizeFeature(
           entry.name,
           description,
@@ -842,51 +834,22 @@ export class CharacterBuilder {
           name: entry.name,
           description,
           source,
-          selectable,
-          availableOptions,
           category,
         });
 
-        if (selectable) {
-          character.addPendingSelection({
-            id: `${source.sourceId}|${entry.name}`,
-            featureName: entry.name,
-            source,
-            description,
-            availableOptions,
-            effects: [],
-          });
-        }
-
+        this.catalog.set(feature, entry);
         character.features.push(feature);
       }
     });
   }
 
-  processFeatureEffects(character, feature, featureData) {
-    if (featureData.entries) {
-      const desc = this.formatEntries(featureData.entries);
-
-      if (desc.toLowerCase().includes("darkvision")) {
-        const match = desc.match(/(\d+)\s*feet?/);
-        if (match) {
-          feature.addEffect({
-            type: "sense",
-            target: "darkvision",
-            value: parseInt(match[1]),
-          });
-        }
-      }
-    }
-  }
-
-  calculateHitPointsFromClass(character, classData, level) {
+  calculateHitPointsFromClass(character, classData, level, primary) {
     const hitDie = classData.hd?.faces || 8;
     const conMod = character.abilityScores.getModifier("constitution");
     const averageRoll = Math.floor(hitDie / 2) + 1;
 
     // Level 1: max hit die + CON mod. Subsequent levels: average + CON mod.
-    let total = (character.classes.length ? averageRoll : hitDie) + conMod;
+    let total = (primary ? hitDie : averageRoll) + conMod;
     for (let i = 1; i < level; i++) {
       total += Math.max(1, averageRoll + conMod);
     }
@@ -894,34 +857,7 @@ export class CharacterBuilder {
   }
 
   formatEntries(entries) {
-    if (!entries) return "";
-    if (typeof entries === "string") return entries;
-    if (Array.isArray(entries)) {
-      return entries.map((e) => this.formatEntry(e)).join("\n");
-    }
-    return String(entries);
-  }
-
-  formatEntry(entry) {
-    if (typeof entry === "string") return entry;
-    if (entry.type === "list") {
-      return (
-        entry.items
-          ?.map((item) => {
-            if (typeof item === "string") return `- ${item}`;
-            if (item.entry) return `- ${item.entry}`;
-            return "";
-          })
-          .join("\n") || ""
-      );
-    }
-    if (entry.entries) {
-      return this.formatEntries(entry.entries);
-    }
-    if (entry.name && entry.entry) {
-      return `**${entry.name}**: ${entry.entry}`;
-    }
-    return String(entry);
+    return formatEntries(entries);
   }
 }
 

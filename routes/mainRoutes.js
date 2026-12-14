@@ -19,6 +19,7 @@ router.get("/login", mainController.loginPage);
 router.get("/signup", mainController.signupPage);
 router.get("/hall", requireLogin, mainController.hall);
 router.get("/createCharacter", requireLogin, characterController.getCharacterCreator);
+router.post("/createCharacter/preview", requireLogin, characterController.previewCharacter);
 router.post("/createCharacter", requireLogin, characterController.createCharacter);
 router.get("/character/:id", characterController.getCharacter);
 router.get("/character/:id/markdown", characterController.downloadMarkdown);

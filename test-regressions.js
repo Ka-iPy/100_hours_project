@@ -72,6 +72,13 @@ try {
     }
   }
 
+  const ruleAction = { type: "spend", name: "Second Wind" };
+  assert.equal((await request("updateCharacter", { ruleAction })).code, 409);
+  assert.equal((await request("updateCharacter", { ruleAction, revision: hero.revision }, "other")).code, 404);
+  const simulation = await request("updateCharacter", { ruleAction, revision: hero.revision, simulate: true });
+  assert.equal(simulation.body.resources["Second Wind"].currentUses, 0);
+  assert.equal((await Character.load(id)).resources["Second Wind"].currentUses, 1);
+  assert.equal((await request("updateCharacter", { ruleAction: { type: "unknown" }, revision: hero.revision })).code, 400);
   const changed = await request("updateCharacter", {
     name: "Renamed", revision: hero.revision, abilityTotals: true, abilityScores: { dexterity: 16 },
     spells: [], cantrips: [],
@@ -99,6 +106,101 @@ try {
   assert.equal(saved.spellbooks.Wizard.slots.slots[1].used, 1);
   assert.deepEqual(saved.spellbooks.Wizard.known, wizard.body.spellbooks.Wizard.known);
   assert.deepEqual(saved.features, wizard.body.features);
+
+  const revised = { ...base, race: "Orc", raceSource: "XPHB", background: "Guard", backgroundSource: "XPHB",
+    className: "Wizard", level: 1, classSource: "XPHB", ruleset: "2024" };
+  const wizardPreview = await request("previewCharacter", revised);
+  assert.deepEqual(wizardPreview.body.spellLimits, { cantrips: 3, spells: 6 });
+  assert.deepEqual(wizardPreview.body.feats, ["Alert"]);
+  assert.equal((await request("createCharacter", { ...revised, feats: [{ name: "Tough", source: "XPHB" }] })).code, 400);
+  assert.equal((await request("createCharacter", { ...revised, subclass: "Evoker", subclassSource: "XPHB" })).code, 400);
+  const goliath = {
+    ...base, race: "Goliath", raceSource: "XPHB", level: 3, subclass: "Battle Master",
+    background: "Acolyte", backgroundSource: "XPHB",
+  };
+  const preview = (await request("previewCharacter", goliath)).body;
+  assert.equal(Character.summariesForPlayer("owner").length, 1);
+  const choice = name => preview.choices.find(c => c.featureName === name);
+  assert.deepEqual(preview.feats, ["Magic Initiate; Cleric"]);
+  assert.equal(choice("Feat"), undefined);
+  assert.equal(choice("Giant Ancestry").availableOptions.length, 6);
+  assert.equal(choice("Fighting Style").availableOptions.length, 11);
+  assert.equal(choice("Maneuvers").availableOptions.length, 16);
+  assert.equal(choice("Maneuvers").count, 3);
+  assert.equal(choice("Skills").count, 2);
+  assert.equal(choice("Ability Score Improvement").availableOptions.length, 7);
+  const cantrips = preview.choices.find(c => c.featureName.includes("Cantrip"));
+  assert.equal(cantrips.count, 2);
+  assert.ok(cantrips.availableOptions.every(o =>
+    loader.filteredSpells.some(s => s.name === o.name && s.classes.includes("cleric"))));
+  const featureSelections = Object.fromEntries(preview.choices.map(c =>
+    [c.id, c.availableOptions.slice(0, c.count).map(o => o.name)]));
+  const skillsId = choice("Skills").id;
+  for (const invalid of [{ bogus: ["one"] }, { [skillsId]: ["history"] },
+    { [skillsId]: ["history", "history"] }, { [skillsId]: ["history", "fake"] }]) {
+    assert.equal((await request("createCharacter", { ...goliath, featureSelections: invalid })).code, 400);
+  }
+  const complete = await request("createCharacter", { ...goliath, featureSelections });
+  assert.equal(complete.code, 201);
+  id = complete.body.id;
+  const fighter = await Character.load(id);
+  assert.deepEqual(fighter.featureSelections, featureSelections);
+  assert.equal(fighter.pendingFeatureSelections.length, 0);
+  assert.equal(fighter.spellbooks["Magic Initiate; Cleric"].cantripsKnown.length, 2);
+  assert.equal(fighter.proficiencies.getSkillSources(featureSelections[skillsId][0])[0].sourceId, "Fighter|PHB");
+  for (const selected of featureSelections[choice("Maneuvers").id]) {
+    assert.ok(fighter.getFeature(selected));
+  }
+
+  const { CharacterBuilder } = await import("./models/CharacterBuilder.js");
+  const builder = new CharacterBuilder(loader);
+  const build = (name, level, extra = {}) => builder.build({
+    race: "Human", classes: [{ name, level }], abilityScores: { dexterity: 14, constitution: 16 }, ...extra,
+  });
+  const elf = { race: "Elf", raceSource: "XPHB" };
+  const lineage = build("Fighter", 5, elf).featureChoices.find(c => c.featureName === "Spell list");
+  const drow = build("Fighter", 5, { ...elf, featureSelections: {
+    [lineage.id]: ["Drow"], "race|Elf|XPHB||Spellcasting Ability": ["wis"],
+  } });
+  assert.equal(drow.spellbooks.Elf.spellcastingAbility, "wisdom");
+  assert.deepEqual(drow.spellbooks.Elf.known.map(s => s.name), ["Faerie Fire", "Darkness"]);
+  assert.deepEqual(drow.spellbooks.Elf.cantripsKnown.map(s => s.name), ["Dancing Lights"]);
+  const expert = build("Expert Sidekick", 3, { classes: [{ name: "Expert Sidekick", source: "TCE", level: 3 }] });
+  assert.equal(expert.featureChoices.find(c => c.featureName === "Skills").count, 5);
+  assert.equal(expert.featureChoices.find(c => c.featureName === "Saving Throw").availableOptions.length, 3);
+  const rogueSkills = build("Rogue", 1).featureChoices.find(c => c.featureName === "Skills");
+  const rogueOptions = { [rogueSkills.id]: ["stealth", "perception", "investigation", "acrobatics"] };
+  const expertise = build("Rogue", 1, { featureSelections: rogueOptions }).featureChoices.find(c => c.featureName === "Expertise");
+  const rogue = build("Rogue", 1, { featureSelections: { ...rogueOptions, [expertise.id]: ["stealth", "perception"] } });
+  assert.ok(rogue.proficiencies.skills.stealth.expertise);
+  assert.equal(rogue.passivePerception, 14);
+  assert.equal(build("Warlock", 2).featureChoices.find(c => c.featureName === "Eldritch Invocations").count, 2);
+  assert.equal(build("Sorcerer", 3).featureChoices.find(c => c.featureName === "Metamagic").count, 2);
+  const dragon = build("Fighter", 1, { race: "Dragonborn" }).featureChoices.find(c => c.featureName === "Draconic Ancestry");
+  assert.equal(dragon.availableOptions.length, 10);
+  const red = build("Fighter", 1, { race: "Dragonborn", featureSelections: { [dragon.id]: ["Red"] } });
+  assert.ok(red.traitGrants.some(t => t.key === "resist" && t.value === "fire"));
+  const dwarf = build("Fighter", 1, { race: "Dwarf", subrace: "Hill", feats: [{ name: "Alert" }],
+    abilityScores: { dexterity: 14, constitution: 14 } });
+  assert.equal(dwarf.maxHitPoints, 14);
+  assert.equal(dwarf.calculateInitiative(), 7);
+  assert.equal(dwarf.initiative.getAllSources()[0].sourceId, "Alert|PHB");
+  assert.ok(dwarf.traitGrants.some(t => t.key === "resist" && t.value === "poison"));
+  assert.ok(dwarf.traitGrants.some(t => t.key === "darkvision" && t.value === 60));
+
+  id = (await request("createCharacter", {
+    ...base, className: "Barbarian", race: "Dwarf", level: 1, feats: [{ name: "Alert" }],
+    stats: { dexterity: 14, constitution: 14 },
+  })).body.id;
+  const barbarian = await Character.load(id);
+  assert.equal(barbarian.calculateArmorClass(), 15);
+  await request("updateCharacter", { armorClass: 15, initiative: 7 });
+  await request("updateCharacter", { abilityTotals: true, abilityScores: { constitution: 18 } });
+  const edited = await Character.load(id);
+  assert.equal(edited.calculateArmorClass(), 16);
+  assert.equal(edited.calculateInitiative(), 7);
+  id = (await request("createCharacter", { ...base, className: "Druid", level: 2 })).body.id;
+  assert.ok((await request("getCharacter")).locals.features.some(f => f.name === "Wild Shape"));
 
   const resolver = new SpellListResolver(loader);
   for (const sc of loader.getSubclasses()) {

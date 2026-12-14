@@ -1,0 +1,54 @@
+<% const { reactions, rescues, wardMax, project } = rules.defenses; %>
+<% if (wardMax) { %>
+  <div class="rule-card">
+    <strong>Arcane Ward · <%= state.ward ?? 0 %> / <%= wardMax %> HP</strong>
+    <progress aria-label="Arcane Ward" value="<%= state.ward ?? 0 %>" max="<%= wardMax %>"></progress>
+    <% if (state.ward == null) { %>
+      <small>Cast a qualifying Abjuration spell to create the ward.</small>
+    <% } else { %>
+      <% if (character.revised && state.ward < wardMax) { %>
+        <div class="rule-line">
+          <label>Slot level <input id="ward-level" type="number" min="1" max="9" value="1"></label>
+          <button type="button" data-act="wardSlot">Spend slot to restore ward</button>
+        </div>
+      <% } %>
+      <% if (project && state.ward > 0) { %>
+        <div class="rule-line">
+          <label>Ally damage <input id="ward-damage" type="number" min="1"></label>
+          <button type="button" data-act="project">Project ward · reaction</button>
+        </div>
+      <% } %>
+    <% } %>
+  </div>
+<% } %>
+<% if (state.lastDefense) { %><p>Last damage · <%= state.lastDefense %></p><% } %>
+<div class="rule-line">
+  <label>Incoming <%= state.damage %> damage <input type="number" id="damage-amount" min="1" placeholder="Before modifiers"></label>
+  <label>Dexterity save for half damage
+    <select id="damage-save">
+      <option value="">Not applicable</option>
+      <option value="passed">Passed</option>
+      <option value="failed">Failed</option>
+    </select>
+  </label>
+  <% if (reactions.length) { %>
+    <label>Reaction for a qualifying event
+      <select id="damage-reaction"><option value="">None</option>
+        <% for (const name of reactions) { %><option><%= name %></option><% } %>
+      </select>
+    </label>
+  <% } %>
+  <% if (rescues.length) { %>
+    <label>If reduced to 0 HP
+      <select id="damage-rescue"><option value="">None</option>
+        <% for (const name of rescues) { %><option><%= name %></option><% } %>
+      </select>
+    </label>
+    <% if (rescues.includes("Relentless Rage")) { %>
+      <label>Relentless Rage · Constitution save total vs DC <%= state.rageDC || 10 %>
+        <input id="rage-save" type="number" placeholder="Roll at the table">
+      </label>
+    <% } %>
+  <% } %>
+  <button type="button" data-act="damage">Apply damage</button>
+</div>

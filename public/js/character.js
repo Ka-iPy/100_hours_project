@@ -127,6 +127,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const isExp = expCb ? expCb.checked : false;
 
             let total = mod;
+            if (el.dataset.jack === "true" && !isProf && !isExp) total += Math.floor(pb / 2);
+            if (el.dataset.order === "true") total += Math.max(1, mods.wisdom || 0);
             if (isExp) {
                 total += (2 * pb);
             } else if (isProf) {
@@ -169,6 +171,7 @@ document.addEventListener('DOMContentLoaded', () => {
             equipment: Array.from(equipmentList.querySelectorAll('.equipment-item'), (row) => ({
                 index: row.dataset.original,
                 name: row.querySelector('[name$="[name]"]').value,
+                equipped: row.querySelector('[data-worn]')?.checked,
                 quantity: Number(row.querySelector('[name$="[quantity]"]').value),
             })).filter(row => row.name),
             features: Array.from(featuresList.querySelectorAll('.feature-item'), (row) => ({
@@ -186,7 +189,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function enableEditing() {
         originalValues = snapshotRows();
-        for (const key of ["initiative", "armorClass", "passivePerception", "otherProficienciesText", "portrait"]) {
+        for (const key of ["initiative", "armorClass", "speed", "passivePerception", "otherProficienciesText", "portrait"]) {
             originalValues[key] = form.elements.namedItem(key).value;
         }
         form.querySelectorAll('textarea[readonly]').forEach(el => el.removeAttribute('readonly'));
@@ -197,6 +200,7 @@ document.addEventListener('DOMContentLoaded', () => {
             el.classList.add('edit-active');
         });
         equipmentList.querySelectorAll('input').forEach(el => {
+            if (el.hasAttribute('data-worn')) el.disabled = false;
             el.removeAttribute('readonly');
             el.classList.add('edit-active');
         });
@@ -249,16 +253,18 @@ document.addEventListener('DOMContentLoaded', () => {
             el.classList.remove('edit-active');
         });
         equipmentList.querySelectorAll('input').forEach(el => {
+            if (el.hasAttribute('data-worn')) el.disabled = true;
             el.setAttribute('readonly', '');
             el.classList.remove('edit-active');
         });
         form.querySelectorAll('input:not([type="checkbox"]):not([type="radio"])').forEach(input => {
-            if (!input.closest('.equipment-item') && !input.closest('.feature-item')) {
+            if (!input.closest('#tab-rules, .equipment-item, .feature-item')) {
                 input.setAttribute('readonly', '');
                 input.classList.remove('edit-active');
             }
         });
         form.querySelectorAll('select').forEach(select => {
+            if (select.closest('#tab-rules')) return;
             select.setAttribute('disabled', '');
             select.classList.remove('edit-active');
         });
@@ -560,7 +566,7 @@ document.addEventListener('DOMContentLoaded', () => {
             else data[key] = rows;
         }
 
-        for (const key of ["initiative", "armorClass", "passivePerception", "portrait"]) {
+        for (const key of ["initiative", "armorClass", "speed", "passivePerception", "portrait"]) {
             if (data[key] === originalValues[key]) delete data[key];
         }
         if (data.otherProficienciesText === originalValues.otherProficienciesText) delete data.otherProficiencies;

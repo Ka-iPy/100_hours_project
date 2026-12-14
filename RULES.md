@@ -1,0 +1,67 @@
+# Character rules
+
+The creator offers three modes. Standard keeps the existing mixed catalog and derives the rules from the selected class. The 2014 mode uses legacy classes and origins with PHB feat alternatives at advancement. The 2024 mode uses XPHB classes and allows older origins. When reviewing 2024 behavior, the main reference is the [official SRD 5.2.1](https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf).
+
+## Creating a character
+
+Select a category counter to jump to its next open group. A group applies when it has all its picks. Changing an earlier selection can remove options that depended on it. The review shows remaining choices, spell limits, resource counts, stat sources and warnings. Characters can still be saved with incomplete groups. Partial drafts stay in the wizard. A completed group with an unmet recognized prerequisite fails validation.
+
+For legacy classes, expand **Optional class features** in the feature picker. The list is filtered by class, subclass and level. Selecting a replacement removes the original grant. For example, a Ranger can replace Natural Explorer with Deft Explorer and gain Roving and Tireless at later levels. New builds start with optional features off. Previously saved characters retain their existing grants.
+
+## Playing from a saved sheet
+
+Use **Rules & Resources** after saving any ordinary sheet edits.
+
+- Set the roll, ability, damage type and relevant circumstances under **Change encounter**. The result shows situational adjustments. The stat breakdown lists the base numbers separately.
+- **Use** spends one use. **Restore** corrects a counter. An action such as starting Rage or healing with Second Wind already spends its cost.
+- **Next turn** resets turn counters. **Next round** also advances a turn and reduces durations. Use the extension control when the requirements to maintain a revised Rage are met.
+- Applying incoming damage handles the selected damage type, temporary HP and a pending concentration save. Record the result of that save before applying another hit. Starting another concentration effect replaces the first.
+- Enter incoming damage before modifiers. Choose a Dexterity save outcome only when a successful save normally halves the damage. Select a reaction only when the triggering event qualifies. The sheet accounts for Evasion, resistance, ward absorption, temporary HP and form HP. Record the total Constitution save when using Relentless Rage. Projected Ward takes the ally's incoming damage as entered and returns the remainder for their player.
+- Use recovery buttons to spend resources and apply healing to yourself. Select the number of dice or points where available. Lay on Hands offers separate actions for eligible conditions. The general resource buttons only change the counters.
+- A short rest advances 600 rounds. A long rest advances 4,800. Dawn, dusk and midnight are separate recharge events. Item charge dice use server-side rolls when the recharge expression is supported.
+- Use a named custom modifier for a table ruling. Select its trigger and duration. A duration of zero lasts until removal. Identical sources of the same modifier type use only the strongest active value.
+
+## Using catalog rules
+
+- Search by name, class or book in the rule library. Choose a result to inspect its source, prerequisites, dice and supported tables. A table roll shows the matching outcome. Pin a rule to save choices, a note or a counter. Removing the ruling also removes its linked modifiers.
+- Supply campaign and House renown when relevant. The engine checks those values against the requirement. Players establish the story facts at the table.
+- Add items from the library. Open **Equipment and attunement** to unpack a kit, equip an item, attune, or drink a supported potion. Inventory totals exclude unknown values. A stack shares its charge and use counters. Add separately tracked items as separate entries.
+- **Buy** pays the catalog price from your purse and makes change. **Add to inventory** records an item received without payment. Use **Exchange** to convert treasure, trade goods and local currency at listed value when your table permits. The latest transaction shows the quantity and change in copper pieces.
+- For a tool with listed tasks, choose the task and any skill the table considers applicable. The 2024 check uses the tool ability and grants advantage for overlapping proficiencies. Expertise doubles the proficiency bonus only once.
+- Casting options depend on the character's spellbooks, slots, resources and active equipment. The sheet tracks supported item charge costs, uses and recharge events. Select the target carefully. Casting for another target tracks the caster's costs and concentration, leaving target changes to that player.
+- For self-casts, choose the affected skill, ability or damage type when offered. Legacy Guidance and Resistance apply to the next eligible sheet roll. For cantrips with several outcomes, use the roll that matches the target or trigger. The sheet automatically creates Arcane Ward on a qualifying cast and Expert Divination recovers the highest eligible expended regular slot.
+- Learn an eligible beast before starting Wild Shape. The form card holds temporary statistics. The sheet uses the form for AC, movement and relevant rolls, keeping the original character underneath. Self-targeted Polymorph also changes mental ability checks. Legacy beast HP and revised temporary HP follow separate damage paths.
+
+## Coverage and limits
+
+The catalog audit counts named records and nested entries, including reference material, repeated names and parent headings. A count of entries is not a count of distinct mechanics. The classification uses explicit handlers and structured fields. It can miss a grant applied by a parent. Only narrowly tested exact grants receive the automated label.
+
+| Label | Meaning |
+| --- | --- |
+| Automated | The specified grant has a dedicated regression check for this edition. |
+| Partial | A counter, structured field or part of the feature is handled. |
+| Choice | The entry contains options. Inspect the selected benefit separately. |
+| Situational | A handler evaluates some circumstances supplied on the sheet. |
+| Descriptive | Reference material. |
+| Unsupported | The audit could not identify a verified handler for this entry. |
+
+The runtime sweep tests payment, duration and persistence across the loaded spells, forms and supported item actions. It does not verify every effect described by each entry. For example, a spell can have working slot and concentration tracking while requiring the table to resolve movement or conditions on other creatures.
+
+The app tracks one character. Players supply target state, timing, attack eligibility and narrative facts. Some subclass riders, beast actions, special item activation requirements and spell outcomes still require a ruling. Use a linked modifier for numeric effects. The builder can share multiclass slots while the creator still selects one class. Existing saves gain encounter defaults on load. Features missing from an old save are not reconstructed from prose.
+
+## Engineering checks
+
+| Command | Purpose |
+| --- | --- |
+| `npm test` | Persistence, authorization, rules, prerequisites, feature selection, loader and Cerberus regression checks |
+| `node test-defense.js` | Edition-specific damage, recovery, spell choices and class replacements |
+| `node test-trade.js` | Catalog purchases, treasure exchange, change and tool checks |
+| `node scripts/audit_coverage.js` | Category totals by collection, with separate top-level and nested counts |
+| `node scripts/audit_runtime.js` | Exercise spell payment, form reversion, dice, tables, packs, potions and item spell usage |
+| `node scripts/audit_coverage.js --json` | Write the entry inventory to `rules-coverage.json` in the working directory |
+| `node scripts/audit_rules.js` | Round trips, conditions and rests over levels 1–20, followed by seeded scenarios |
+| `node scripts/audit_revised.js` | Compare revised builds with previews after choosing options and serializing |
+| `node scripts/audit_features.js --sweep` | Check feature extraction and preview combinations |
+| `node scripts/audit.js --sweep` | Check spell selection contexts |
+
+The owner can search `GET /api/character/:id/sources/catalog` with q, collection, status and offset, or request one record by id. The owner can inspect `GET /api/character/:id/sources/rules` and `GET /api/character/:id/sources/resources`. Rules actions use `PUT /character/:id` with the current numeric revision and a ruleAction object. Set simulate to true to inspect the result without persisting it. A stale revision returns HTTP 409. Invalid actions return HTTP 400.

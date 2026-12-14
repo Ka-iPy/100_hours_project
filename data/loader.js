@@ -1,6 +1,8 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+
+import { resolveCopies } from "../utils/catalog_copies.js";
 import Parser from "../utils/parser.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -257,6 +259,10 @@ class DataLoader {
         );
       }
 
+      this.resolvedCopies = 0;
+      for (const collection of [this.races, this.subraces, this.backgrounds, this.items, this.subclasses, this.subclassFeatures]) {
+        this.resolvedCopies += resolveCopies(collection);
+      }
       this.mapRelationships();
       this._pPopulateCache();
       this._dereferenceAll();
@@ -962,9 +968,10 @@ class DataLoader {
     );
   }
 
-  getSubclass(className, subclassName, source = "PHB") {
+  getSubclass(className, subclassName, source = "PHB", classSource = null) {
     const exact = this.subclasses.find(
       (sc) =>
+        (!classSource || sc.classSource === classSource) &&
         sc.className?.toLowerCase() === className.toLowerCase() &&
         (sc.name?.toLowerCase() === subclassName.toLowerCase() ||
           (sc.shortName || sc.subclassShortName)?.toLowerCase() ===
@@ -1043,12 +1050,27 @@ class DataLoader {
     const features = this.subclassFeatures.filter(
       (f) =>
         f.className?.toLowerCase() === className.toLowerCase() &&
-        f.source?.toLowerCase() === (subclassSource || "").toLowerCase() &&
+        (f.isClassFeatureVariant ? f.subclassSource : f.source)?.toLowerCase() === (subclassSource || "").toLowerCase() &&
         (f.subclassShortName?.toLowerCase() === shortName ||
           f.subclassName?.toLowerCase() === subclassName.toLowerCase()) &&
         f.level <= maxLevel,
     );
     const matching = features.filter((f) => f.classSource === classSource);
+    if (subclass?._copy?.classSource && subclass._copy.classSource !== classSource) {
+      const inherited = this.subclassFeatures.filter(f =>
+        f.className === className && f.classSource === subclass._copy.classSource &&
+        !f.isClassFeatureVariant && f.source === subclass._copy.source && f.subclassShortName === subclass._copy.shortName);
+      const minimum = classSource === "XPHB" ? 3 : 1;
+      for (const original of inherited) {
+        const level = Math.max(minimum, original.level);
+        if (level > maxLevel || matching.some(f => f.name === original.name && f.level === level)) continue;
+        // Revised clerics receive the class's Blessed Strikes choice instead.
+        if (classSource === "XPHB" && className === "Cleric" && original.level === 8 &&
+            ["Divine Strike","Potent Spellcasting","Blessed Strikes"].includes(original.name)) continue;
+        matching.push({ ...original, classSource, level });
+      }
+      return matching.sort((a, b) => a.level - b.level);
+    }
     return (matching.length ? matching : features).sort((a, b) => a.level - b.level);
   }
 

@@ -333,6 +333,7 @@ export function getSpellContext(req, res) {
     spellList,
     dc: 8 + profBonus + abilityMod,
     attackBonus: profBonus + abilityMod,
+    alwaysPrepared: context.alwaysPrepared,
     subclassAlwaysPrepared: context.subclassAlwaysPrepared || [],
     subclassExpandedList: context.subclassExpandedList || [],
   });

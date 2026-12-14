@@ -4,7 +4,7 @@
   "description": "",
   "main": "server.js",
   "scripts": {
-    "test": "node test-regressions.js && node test-loader.js && node test-feature-select.js && node test-cerberus.js",
+    "test": "node test-regressions.js && node test-revised.js && node test-rules.js && node test-catalog.js && node test-defense.js && node test-trade.js && node test-loader.js && node test-feature-select.js && node test-cerberus.js",
     "dev": "nodemon server.js",
     "start": "node server"
   },

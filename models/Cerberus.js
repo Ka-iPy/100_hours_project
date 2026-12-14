@@ -1,4 +1,4 @@
-import { isFeatureSelectable, extractAvailableOptions } from "../utils/featureSelectability.js";
+import { isFeatureSelectable, featureGroups, formatEntries, selectionId, grantedFeatures } from "../utils/featureSelectability.js";
 import { categorizeFeature, FEATURE_CATEGORIES } from "../utils/featureCategory.js";
 import { Tags, Parser } from "../utils/parser.js";
 
@@ -78,7 +78,7 @@ export class Cerberus {
 
     const entityName = entity.name || entity.sourceName || "Unnamed Entity";
     const entityType = this.determineEntityType(entity);
-    const entityKey = `${entityType}:${entityName}:${entity.source || ""}:${depth}`;
+    const entityKey = `${entityType}:${entityName}:${entity.source || ""}:${entity.className}:${entity.subclassShortName}:${entity.level}`;
 
     if (visited.has(entityKey) || depth > maxDepth) {
       return this.createEmptyReport(entityName, entityType);
@@ -109,7 +109,7 @@ export class Cerberus {
     this.detectAutoGrants(entity, descriptionText, report, loader);
 
     // 2. Detect Selectable Choices
-    this.detectSelectableChoices(entity, descriptionText, report, loader);
+    this.detectSelectableChoices(entity, descriptionText, report, loader, options);
 
     // 3. Parse 5etools additionalSpells structure
     this.parseAdditionalSpells(entity, descriptionText, report, loader, options.level);
@@ -118,26 +118,18 @@ export class Cerberus {
     if (loader) {
       if (entityType === "Class") {
         const classSrc = entity.source || "PHB";
-        const classFeatures = loader.classFeatures.filter(
-          (f) => f.className?.toLowerCase() === entity.name.toLowerCase() &&
-                 (!f.classSource || f.classSource.toLowerCase() === classSrc.toLowerCase()) &&
-                 (f.level <= (options.level || 20))
-        );
-        classFeatures.forEach((cf) => {
-          const cfReport = this.watchChoice(cf, loader, { ...options, depth: depth + 1, visitedEntities: visited });
+        const classFeatures = loader.getClassFeaturesUpToLevel(entity.name, classSrc, options.level || 20);
+        grantedFeatures(classFeatures, options.variants).forEach((cf) => {
+          const cfReport = this.watchChoice(cf, loader, { ...options, owner: entity, depth: depth + 1, visitedEntities: visited });
           this.mergeReportChildResults(report, cfReport);
         });
       } else if (entityType === "Subclass") {
         const scSrc = entity.source || "PHB";
-        const scName = entity.shortName || entity.subclassShortName || entity.name;
-        const scFeatures = loader.subclassFeatures.filter(
-          (f) => f.className?.toLowerCase() === entity.className?.toLowerCase() &&
-                 (!f.source || f.source.toLowerCase() === scSrc.toLowerCase()) &&
-                 (f.subclassShortName?.toLowerCase() === scName.toLowerCase() || f.subclassName?.toLowerCase() === scName.toLowerCase()) &&
-                 (f.level <= (options.level || 20))
+        const scFeatures = loader.getSubclassFeaturesUpToLevel(
+          entity.className, entity.classSource, entity.name, scSrc, options.level || 20,
         );
-        scFeatures.forEach((sf) => {
-          const sfReport = this.watchChoice(sf, loader, { ...options, depth: depth + 1, visitedEntities: visited });
+        grantedFeatures(scFeatures, options.variants).forEach((sf) => {
+          const sfReport = this.watchChoice(sf, loader, { ...options, owner: entity, depth: depth + 1, visitedEntities: visited });
           this.mergeReportChildResults(report, sfReport);
         });
       }
@@ -177,6 +169,13 @@ export class Cerberus {
     };
 
     const level = character.getTotalLevel?.() || 1;
+    const watchSource = (data, source) => {
+      if (data.additionalSpells?.length > 1 && data.additionalSpells.every(list => list.name)) {
+        const selected = source && character.featureSelections?.[selectionId(source, "Spell list")]?.[0];
+        data = { ...data, additionalSpells: data.additionalSpells.filter(list => list.name === selected) };
+      }
+      return this.watchChoice(data, loader, { level });
+    };
     if (character.race) {
       const raceName = character.race.sourceName || character.race.name;
       const raceSource = (character.race.sourceId && character.race.sourceId.includes("|"))
@@ -184,7 +183,7 @@ export class Cerberus {
         : (character.race.source || "PHB");
       const raceData = loader.getRace(raceName, raceSource);
       if (raceData) {
-        fullReport.raceReport = this.watchChoice(raceData, loader, { level });
+        fullReport.raceReport = watchSource(raceData, character.race);
       }
     }
 
@@ -195,7 +194,7 @@ export class Cerberus {
         : (character.subrace.source || "PHB");
       const srData = loader.getSubrace(srName, srSource, character.race?.sourceName);
       if (srData) {
-        fullReport.subraceReport = this.watchChoice(srData, loader, { level });
+        fullReport.subraceReport = watchSource(srData, character.subrace);
       }
     }
 
@@ -207,7 +206,7 @@ export class Cerberus {
           : (bg.source || "PHB");
         const bgData = loader.getBackground(bgName, bgSource);
         if (bgData) {
-          fullReport.backgroundReports.push(this.watchChoice(bgData, loader, { level }));
+          fullReport.backgroundReports.push(watchSource(bgData, bg));
         }
       });
     }
@@ -219,13 +218,23 @@ export class Cerberus {
         const cLevel = c.level || 1;
         const cData = loader.getClass(cName, cSource);
         if (cData) {
-          fullReport.classReports.push(this.watchChoice(cData, loader, { level: cLevel }));
+          fullReport.classReports.push(this.watchChoice(cData, loader, { level: cLevel, variants: c.variants }));
         }
 
         if (c.subclassName || c.subclass) {
-          const scData = loader.getSubclass(cName, c.subclassName || c.subclass, c.subclassSource || cSource);
+          const scData = loader.getSubclass(cName, c.subclassName || c.subclass, c.subclassSource || cSource, cSource);
           if (scData) {
-            fullReport.classReports.push(this.watchChoice(scData, loader, { level: cLevel }));
+            let selected = scData;
+            const lists = scData.additionalSpells;
+            if (lists?.length > 1 && lists.every(list => list.name)) {
+              const choice = scData.name === "The Genie"
+                ? c.features.find(f => f.name === "The Genie")?.selectedOption?.[0]
+                : character.featureSelections?.[selectionId(c.source, "Subclass spell list")]?.[0];
+              selected = { ...scData, additionalSpells: lists.filter(list => list.name === choice) };
+            }
+            if (c.features?.some(f => f.source?.category === "subclass")) {
+              fullReport.classReports.push(this.watchChoice(selected, loader, { level: cLevel, variants: c.variants }));
+            }
           }
         }
       });
@@ -237,7 +246,7 @@ export class Cerberus {
         const fSource = typeof f === "object" ? (f.source?.sourceId?.split("|").at(-1) || f.source || "PHB") : "PHB";
         const fData = loader.getFeat(fName, fSource);
         if (fData) {
-          fullReport.featReports.push(this.watchChoice(fData, loader, { level }));
+          fullReport.featReports.push(watchSource(fData, f.source));
         }
       });
     }
@@ -264,7 +273,8 @@ export class Cerberus {
     if (entity.raceName || (entity._copy && entity._copy.raceName)) return "Subrace";
     if (entity.traitTags || (entity.entries && entity.ability && entity.speed)) return "Race";
     if (entity.hd || entity.classFeatures) return "Class";
-    if (entity.subclassShortName || entity.subclassFeatures) return "Subclass";
+    if (entity.className && entity.level != null) return "Feature";
+    if (entity.subclassFeatures) return "Subclass";
     if (entity.skillProficiencies && entity.startingEquipment) return "Background";
     if (entity.prerequisite || entity.featureType?.includes("FEAT")) return "Feat";
     if (entity.school || entity.level !== undefined && entity.time) return "Spell";
@@ -382,22 +392,16 @@ export class Cerberus {
       });
     }
 
-    // D. Auto Spells (e.g. Tiefling Thaumaturgy, racial cantrips, granted spells)
-    const spellTags = CerberusTagParser.parseTags(descText).filter((t) => t.tag === "spell");
-    spellTags.forEach((st) => {
-      const isAutoGranted =
-        /you\s+(?:know|learn|gain)\s+(?:the\s+)?{@spell/i.test(descText) ||
-        /can\s+cast\s+{@spell/i.test(descText) ||
-        /is\s+added\s+to\s+your\s+known\s+spells/i.test(descText);
-
-      if (!entity.additionalSpells && isAutoGranted && !/choose\s+one\s+spell/i.test(descText)) {
-        grants.spells.push({
-          name: st.name,
-          source: st.source || "PHB",
-          autoGranted: true,
-        });
+    // A spell mentioned in an alternative, table, or example is not a grant.
+    // Only accept explicit, local grants when structured spell data is absent.
+    if (!entity.additionalSpells) {
+      const paragraphs = Array.isArray(entity.entries) ? entity.entries.filter(e => typeof e === "string") : [descText];
+      for (const text of paragraphs) {
+        for (const [, name, source] of text.matchAll(/you (?:know|learn|can cast|always have) (?:the )?{@spell ([^|}]+)(?:\|([^|}]+))?[^}]*}/gi)) {
+          if (!grants.spells.some(s => s.name === name)) grants.spells.push({ name, source: source || "PHB", autoGranted: true });
+        }
       }
-    });
+    }
 
     // E. Hardcoded Sub-Traits / Features
     if (entity.entries && Array.isArray(entity.entries)) {
@@ -461,7 +465,7 @@ export class Cerberus {
       }
       if (typeof obj === "object") {
         if (obj.choose) {
-          this.processSpellQueryChoice(entity, obj.choose, choices, loader);
+          this.processSpellQueryChoice(entity, obj.choose, choices, loader, obj.count);
         } else {
           Object.values(obj).forEach((val) => extractSpellsAndChoices(val));
         }
@@ -502,7 +506,7 @@ export class Cerberus {
   /**
    * Helper to parse 5etools choose query string e.g. "level=1|school=D|school=E" or "level=0|class=Sorcerer"
    */
-  static processSpellQueryChoice(entity, chooseQuery, choices, loader) {
+  static processSpellQueryChoice(entity, chooseQuery, choices, loader, count = 1) {
     if (!chooseQuery || typeof chooseQuery !== "string") return;
 
     const params = {};
@@ -522,8 +526,11 @@ export class Cerberus {
 
     let availableSpells = loader ? loader.getSpells() : [];
 
+    const allowed = targetClasses && new Set((loader?.filteredSpells || [])
+      .filter(s => s.classes?.some(c => targetClasses.includes(c.toLowerCase()))).map(s => s.name));
     availableSpells = availableSpells.filter((s) => {
       if (s.level === undefined || s.level === null) return false;
+      if (params["components & miscellaneous"]?.includes("ritual") && !s.meta?.ritual) return false;
       if (targetLevels.length > 0 && !targetLevels.includes(s.level)) {
         return false;
       }
@@ -531,7 +538,8 @@ export class Cerberus {
         const sSchool = (s.school || "").toUpperCase();
         if (!targetSchools.includes(sSchool)) return false;
       }
-      if (targetClasses && targetClasses.length > 0 && s.classes?.fromClassList) {
+      if (targetClasses) {
+        if (!s.classes?.fromClassList) return allowed.has(s.name);
         const classList = (s.classes.fromClassList || []).map((c) => (c.name || "").toLowerCase());
         if (!targetClasses.some((tc) => classList.includes(tc))) return false;
       }
@@ -546,8 +554,8 @@ export class Cerberus {
         id: choiceId,
         type: "SPELL",
         name: `${entity.name} ${levelLabel} Selection`,
-        description: `Choose 1 ${levelLabel.toLowerCase()} (${chooseQuery}).`,
-        count: 1,
+        description: `Choose ${count} ${levelLabel.toLowerCase()} (${chooseQuery}).`,
+        count,
         options: availableSpells.map((s) => ({
           name: s.name,
           source: s.source,
@@ -562,7 +570,7 @@ export class Cerberus {
   /**
    * Detect selectable choices for an entity
    */
-  static detectSelectableChoices(entity, descText, report, loader) {
+  static detectSelectableChoices(entity, descText, report, loader, options = {}) {
     const choices = report.selectableChoices;
 
     // A. Flexible Ability Score Choices (JSON .ability with choose or weighted or text)
@@ -653,8 +661,16 @@ export class Cerberus {
       }
     });
 
+    // A named grant is distinct from an unrestricted feat choice.
+    for (const row of entity.feats || []) {
+      for (const [key, value] of Object.entries(row)) {
+        if (value !== true) continue;
+        const feat = loader?.getFeat(...key.split("|"));
+        if (feat) report.autoGrants.features.push({ name: feat.name, source: entity.name });
+      }
+    }
     // C. Feat Choices (JSON feats array or text)
-    if (entity.feats || /gain\s+(?:one\s+)?feat\s+of\s+your\s+choice/i.test(descText) || /choose\s+one\s+feat/i.test(descText)) {
+    if (entity.feats?.some(f => f.any) || /gain\s+(?:one\s+)?feat\s+of\s+your\s+choice/i.test(descText) || /choose\s+one\s+feat/i.test(descText)) {
       choices.push({
         id: `feat_${entity.name}`,
         type: "FEAT",
@@ -689,130 +705,9 @@ export class Cerberus {
       });
     }
 
-    // E. Sub-feature / Option List Choices (Fighting Styles, Giant Ancestry, Maneuvers, Invocations)
-    const isSelfSelectable = isFeatureSelectable(entity.name, descText);
-
-    if (entity.entries && Array.isArray(entity.entries)) {
-      entity.entries.forEach((e) => {
-        let featureName = (typeof e === "object" && e.name) ? e.name : entity.name;
-        const entryDesc = this.flattenEntries(typeof e === "object" ? (e.entries || e.entry || []) : [e]);
-        
-        const isEntrySelectable = isFeatureSelectable(featureName, entryDesc) || (typeof e === "object" && e.type === "options") || /choose\s+one\s+of\s+the\s+following/i.test(entryDesc) || /maneuvers/i.test(featureName);
-
-        if (isEntrySelectable || (isSelfSelectable && featureName === entity.name)) {
-          const rawOptions = extractAvailableOptions(entryDesc, featureName) || [];
-          const filterTags = CerberusTagParser.parseTags(entryDesc).filter((t) => t.tag === "filter");
-
-          let candidateOptions = [];
-
-          // Handle 5etools type: "options" and refOptionalfeature items
-          if (typeof e === "object" && e.entries && Array.isArray(e.entries)) {
-            e.entries.forEach((optEntry) => {
-              if (optEntry.type === "refOptionalfeature" && optEntry.optionalfeature) {
-                const optName = optEntry.optionalfeature.split("|")[0];
-                const resolvedOpt = loader ? loader.getOptionalFeatures().find(o => o.name.toLowerCase() === optName.toLowerCase()) : null;
-                candidateOptions.push({
-                  name: resolvedOpt ? resolvedOpt.name : optName,
-                  description: resolvedOpt ? this.flattenEntries(resolvedOpt.entries || []) : optName,
-                  entity: resolvedOpt,
-                });
-              }
-            });
-          }
-
-          // Extract nested list items or entries inside e.entries
-          if (candidateOptions.length === 0) {
-            const nestedItems = this.extractOptionItemsFromEntries(e.entries || [e]);
-            nestedItems.forEach((ni) => {
-              candidateOptions.push({
-                name: ni.name,
-                description: ni.description,
-                entity: ni,
-              });
-            });
-          }
-
-          // Extract filter tags e.g. {@filter ... feature type=EI}
-          filterTags.forEach((ft) => {
-            if (loader && (ft.rawContent.includes("feature type=") || ft.rawContent.includes("optionalfeature"))) {
-              const optType = ft.rawContent.match(/feature\s+type=([^|}]+)/i)?.[1];
-              if (optType) {
-                const opts = loader.getOptionalFeatures(optType);
-                opts.forEach((o) => {
-                  candidateOptions.push({
-                    name: o.name,
-                    source: o.source,
-                    description: this.flattenEntries(o.entries || []),
-                    entity: o,
-                  });
-                });
-              }
-            }
-          });
-
-          // Fallback to raw extracted bullet/item options
-          if (candidateOptions.length === 0 && rawOptions.length > 0) {
-            rawOptions.forEach((ro) => {
-              candidateOptions.push({
-                name: ro.name || ro.filterType || "Option",
-                description: ro.raw || "",
-              });
-            });
-          }
-
-          if (candidateOptions.length > 0) {
-            choices.push({
-              id: `feature_choice_${featureName}`,
-              type: "FEATURE",
-              name: featureName,
-              description: entryDesc,
-              count: 1,
-              options: candidateOptions,
-            });
-          }
-        }
-      });
-    }
+    choices.push(...featureGroups(entity, loader, options.level, options.owner));
   }
 
-  /**
-   * Helper to recursively extract list items and named sub-entries from entries structure
-   */
-  static extractOptionItemsFromEntries(entries) {
-    if (!entries) return [];
-    const results = [];
-
-    const traverse = (items) => {
-      if (!items) return;
-      if (Array.isArray(items)) {
-        items.forEach((item) => traverse(item));
-        return;
-      }
-      if (typeof items === "object") {
-        if (items.name && (items.entries || items.entry)) {
-          results.push({
-            name: items.name,
-            description: this.flattenEntries(items.entries || items.entry),
-          });
-        }
-        if (items.items && Array.isArray(items.items)) {
-          items.items.forEach((it) => traverse(it));
-        }
-        if (items.entries && Array.isArray(items.entries)) {
-          items.entries.forEach((it) => {
-            if (typeof it === "object" && it !== items) traverse(it);
-          });
-        }
-      }
-    };
-
-    traverse(entries);
-    return results;
-  }
-
-  /**
-   * Perform RECURSIVE evaluation on choices and candidate options
-   */
   static evaluateRecursively(entity, report, loader, options) {
     report.selectableChoices.forEach((choice) => {
       if (choice.type === "FEATURE" || choice.type === "FEAT") {
@@ -853,7 +748,9 @@ export class Cerberus {
     parentReport.autoGrants.spells.push(...childReport.autoGrants.spells);
     parentReport.autoGrants.passiveModifiers.push(...childReport.autoGrants.passiveModifiers);
     parentReport.autoGrants.features.push(...childReport.autoGrants.features);
-    parentReport.selectableChoices.push(...childReport.selectableChoices);
+    for (const choice of childReport.selectableChoices) {
+      if (!parentReport.selectableChoices.some(c => c.id === choice.id)) parentReport.selectableChoices.push(choice);
+    }
   }
 
   /**
@@ -875,23 +772,7 @@ export class Cerberus {
    * Helper to flatten 5etools structured entries into plain string
    */
   static flattenEntries(entries) {
-    if (!entries) return "";
-    if (typeof entries === "string") return entries;
-
-    if (Array.isArray(entries)) {
-      return entries.map((e) => this.flattenEntries(e)).join(" ");
-    }
-
-    if (typeof entries === "object") {
-      const parts = [];
-      if (entries.name) parts.push(`${entries.name}.`);
-      if (entries.entries) parts.push(this.flattenEntries(entries.entries));
-      if (entries.items) parts.push(this.flattenEntries(entries.items));
-      if (entries.entry) parts.push(this.flattenEntries(entries.entry));
-      return parts.join(" ");
-    }
-
-    return String(entries);
+    return formatEntries(entries);
   }
 }
 

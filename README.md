@@ -2,6 +2,9 @@
 
 A full-featured **D&D 5e character creator** built on top of the [5etools](https://5e.tools/) dataset, with a **traceable attribute system**: every number on your character sheet knows exactly where it came from.
 
+See the [rules and resources guide](RULES.md) for edition choices, encounter controls, coverage limits and audit commands.
+See the [full automation backlog](AUTOMATION_BACKLOG.md) for remaining work and the per-record inventory.
+
 ## Features
 
 - **8-step character creation wizard**

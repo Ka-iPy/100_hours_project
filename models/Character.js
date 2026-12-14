@@ -1,6 +1,14 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+
+import { reconcileForms } from "./rules/Forms.js";
+import { initialState } from "./rules/ConditionEngine.js";
+import { celestialResilience } from "./rules/classes/subclasses.js";
+import { recharge } from "./rules/ResourceEngine.js";
+import { rulesFor } from "./rules/RulesetResolver.js";
+import { applyModifiers } from "./rules/ModifierEngine.js";
+import { changeCharges, syncItemStats } from "./rules/ItemEngine.js";
 import {
   SourceReference,
   TracedModifier,
@@ -143,6 +151,7 @@ export class ClassLevel {
     this.level = level;
     this.subclassName = subclassName;
     this.subclassSource = subclassSource;
+    this.variants = [];
     this.features = [];
     this.source = new SourceReference({
       category: SOURCE_CATEGORIES.CLASS,
@@ -167,6 +176,7 @@ export class ClassLevel {
       level: this.level,
       subclassName: this.subclassName,
       subclassSource: this.subclassSource,
+      variants: this.variants,
       features: this.features.map((f) => f.toJSON()),
     };
   }
@@ -179,6 +189,7 @@ export class ClassLevel {
       subclassName: json.subclassName,
       subclassSource: json.subclassSource,
     });
+    cl.variants = json.variants || [];
     cl.features = (json.features || []).map((f) => TracedFeature.fromJSON(f));
     return cl;
   }
@@ -446,7 +457,10 @@ export class SpellSlots {
 
   longRest() {
     Object.keys(this.slots).forEach((level) => {
-      this.slots[level].used = 0;
+      const slot = this.slots[level];
+      slot.max = Math.max(0, slot.max - (slot.temporary || 0));
+      delete slot.temporary;
+      slot.used = 0;
     });
   }
 
@@ -508,6 +522,7 @@ export class Spellbook {
       prepared: this.prepared,
       slots: this.slots.toJSON(),
       cantripsKnown: this.cantripsKnown,
+      sharedSlots: this.sharedSlots,
       spellcastingAbility: this.spellcastingAbility,
       spellSaveDC: this.spellSaveDC,
       spellAttackBonus: this.spellAttackBonus,
@@ -520,6 +535,7 @@ export class Spellbook {
     sb.prepared = json.prepared || [];
     sb.slots = SpellSlots.fromJSON(json.slots || {});
     sb.cantripsKnown = json.cantripsKnown || [];
+    sb.sharedSlots = json.sharedSlots;
     sb.spellcastingAbility = json.spellcastingAbility;
     sb.spellSaveDC = json.spellSaveDC || 0;
     sb.spellAttackBonus = json.spellAttackBonus || 0;
@@ -535,6 +551,7 @@ export class Equipment {
     attuned = false,
     equipped = false,
     wielded = false,
+    charges, spellUses,
   }) {
     this.item = item;
     this.quantity = quantity;
@@ -542,6 +559,8 @@ export class Equipment {
     this.attuned = attuned;
     this.equipped = equipped;
     this.wielded = wielded;
+    this.charges = charges;
+    this.spellUses = spellUses;
   }
 
   toJSON() {
@@ -552,6 +571,7 @@ export class Equipment {
       attuned: this.attuned,
       equipped: this.equipped,
       wielded: this.wielded,
+      charges: this.charges, spellUses: this.spellUses,
     };
   }
 
@@ -563,6 +583,7 @@ export class Equipment {
       attuned: json.attuned,
       equipped: json.equipped,
       wielded: json.wielded,
+      charges: json.charges, spellUses: json.spellUses,
     });
   }
 }
@@ -609,7 +630,12 @@ export class Character {
     this.inspiration = false;
     this.traits = { personalityTrait: "", ideal: "", bond: "", flaw: "" };
     this.conditions = [];
+    this.encounter = initialState();
     this.exhaustion = 0;
+    this.revised = false;
+    this.featureSelections = {};
+    this.traitGrants = [];
+    this.toolExpertise = [];
     this.pendingFeatureSelections = [];
     this.deathSaveSuccess1 = false;
     this.deathSaveSuccess2 = false;
@@ -735,20 +761,83 @@ export class Character {
     return this.speed.getModifierBreakdown();
   }
 
+  // Rebuild only the dependent modifiers. Preserve manual adjustments and
+  // independent grants such as a species speed bonus across sheet edits.
+  refreshEquipmentModifiers() {
+    syncItemStats(this);
+    const condition = "Worn equipment";
+    for (const stat of [this.armorClass, this.speed]) {
+      stat.modifiers = stat.modifiers.filter(m => !m.conditions.includes(condition) &&
+        !m.sources[0]?.sourceId?.startsWith("Unarmored Defense|"));
+    }
+    const add = (stat, value, source) => stat.add(new TracedModifier({ value }).addSource(source).addCondition(condition));
+    const worn = this.equipment.filter(e => e.equipped && e.quantity > 0).map(e => e.item);
+    const armor = worn.find(i => ["LA", "MA", "HA"].includes(i.type?.split("|")[0]) && i.ac);
+    const shield = worn.find(i => i.type?.split("|")[0] === "S");
+    const kind = armor?.type.split("|")[0];
+    const dex = this.abilityScores.getModifier("dexterity");
+    const feature = name => this.features.find(f => f.name === name && f.active && f.source);
+    if (armor) {
+      const source = SourceReference.item(armor.name, armor.source);
+      const cap = feature("Medium Armor Master") ? 3 : 2;
+      const allowed = kind === "HA" ? 0 : kind === "MA" ? Math.min(cap, dex) : dex;
+      add(this.armorClass, Number(armor.ac) - 10 + allowed - dex, source);
+      if (Number(armor.strength) > this.abilityScores.getTotal("strength") &&
+          !(this.race?.sourceId === "Dwarf|PHB" && !this.revised)) add(this.speed, -10, source);
+      const defense = feature("Defense");
+      if (defense) add(this.armorClass, 1, defense.source);
+    } else {
+      const defense = feature("Unarmored Defense");
+      const monk = defense?.source.sourceId.includes("|Monk|");
+      const dancer = defense?.source.sourceId.includes("|Bard|");
+      const draconic = feature("Draconic Resilience");
+      const options = [];
+      if (defense && !((monk || dancer) && shield)) options.push([this.abilityScores.getModifier(monk ? "wisdom" : dancer ? "charisma" : "constitution"), defense.source]);
+      if (draconic) options.push([draconic.source.sourceId.endsWith("|XPHB") ? this.abilityScores.getModifier("charisma") : 3, draconic.source]);
+      if (this.encounter.effects.some(e => e.key === "Mage Armor")) options.push([3, new SourceReference({
+        category: SOURCE_CATEGORIES.SPECIAL, sourceName: "Mage Armor", sourceId: "Mage Armor|spell",
+      })]);
+      const best = options.sort(([a],[b]) => b - a)[0];
+      if (best?.[0] > 0) add(this.armorClass, ...best);
+      const movement = feature("Unarmored Movement");
+      if (!shield && movement) {
+        const level = this.getClassLevel("Monk");
+        add(this.speed, 10 + 5 * [6, 10, 14, 18].filter(n => level >= n).length, movement.source);
+      }
+    }
+    if (shield) add(this.armorClass, 2, SourceReference.item(shield.name, shield.source));
+    if (kind !== "HA") {
+      for (const name of ["Fast Movement", "Roving", "Speedy"]) {
+        const grant = feature(name);
+        if (grant) add(this.speed, name === "Roving" && !this.revised ? 5 : 10, grant.source);
+      }
+    }
+    applyModifiers(this);
+  }
+
+  skillBenefits(skill) {
+    const jack = this.features.find(f => f.name === "Jack of All Trades" && f.active);
+    const order = this.features.find(f => f.active && (
+      (f.name === "Thaumaturge" && ["arcana", "religion"].includes(skill)) ||
+      (f.name === "Magician" && ["arcana", "nature"].includes(skill))));
+    return { jack: jack?.source, order: order?.source };
+  }
+
+  skillModifier(skill, ability) {
+    const pb = this.calculateProficiencyBonus();
+    const { jack, order } = this.skillBenefits(skill);
+    return this.proficiencies.getSkillModifier(skill, this.abilityScores.getModifier(ability), pb) +
+      (jack && !this.proficiencies.skills[skill]?.proficient ? Math.floor(pb / 2) : 0) +
+      (order ? Math.max(1, this.abilityScores.getModifier("wisdom")) : 0);
+  }
+
   recalculateDerivedStats() {
     const level = this.getTotalLevel();
     // PB: 2 at level 1, +1 every 4 levels (5, 9, 13, 17)
     this.proficiencyBonus.baseValue = Math.floor((level - 1) / 4) + 2;
     this.initiative.baseValue = this.abilityScores.getModifier("dexterity");
 
-    // Passive Perception = 10 + Wis Mod + (Proficiency if applicable)
-    const wisMod = this.abilityScores.getModifier("wisdom");
-    const pb = this.calculateProficiencyBonus();
-    const perceptionProf = this.proficiencies.skills["perception"];
-    let passive = 10 + wisMod;
-    if (perceptionProf?.proficient) passive += pb;
-    if (perceptionProf?.expertise) passive += pb;
-    this.passivePerception = passive;
+    this.passivePerception = 10 + this.skillModifier("perception", "wisdom");
   }
 
   addResource(name, resource) {
@@ -760,40 +849,49 @@ export class Character {
   }
 
   longRest() {
+    for (const e of this.equipment) if (Number.isInteger(e.item.charges) && e.item.charges > 0) changeCharges(e, "longRest");
+    if (this.revised && this.resources["Wild Shape"]) this.encounter.replaceForm = true;
+    if (this.getFeature("Resourceful")) this.inspiration = true;
     this.currentHitPoints = this.maxHitPoints;
     this.tempHitPoints = 0;
     this.exhaustion = Math.max(0, this.exhaustion - 1);
 
-    // Recover half hit dice
-    Object.keys(this.hitDice).forEach((die) => {
-      const total = this.hitDice[die];
-      const recovered = Math.max(1, Math.floor(total / 2));
-      this.usedHitDice[die] = Math.max(
-        0,
-        (this.usedHitDice[die] || 0) - recovered,
-      );
-    });
-
-    Object.values(this.resources).forEach((res) => {
-      if (["longRest", "dawn", "shortRest"].includes(res.rechargeType)) {
-        res.currentUses = res.maxUses?.calculate() ?? res.currentUses;
-      }
-    });
-
-    Object.values(this.spellbooks).forEach((sb) => {
-      sb.slots.longRest();
-    });
+    let budget = Math.max(1, Math.floor(this.getTotalLevel() * rulesFor(this).hitDiceRecovery));
+    for (const die of Object.keys(this.hitDice)) {
+      const recovered = Math.min(budget, this.usedHitDice[die] || 0);
+      this.usedHitDice[die] = (this.usedHitDice[die] || 0) - recovered;
+      budget -= recovered;
+    }
+    for (const book of Object.values(this.spellbooks)) book.slots.longRest();
+    this.finishRest("longRest", 4800);
   }
 
   shortRest() {
-    Object.values(this.resources).forEach((res) => {
-      if (res.rechargeType === "shortRest") {
-        res.currentUses = res.maxUses?.calculate() ?? res.currentUses;
-      }
-    });
+    this.spellbooks.Warlock?.slots.longRest();
+    this.finishRest("shortRest", 600);
+  }
+
+  finishRest(event, rounds) {
+    recharge(this, event);
+    celestialResilience(this);
+    for (const entry of this.equipment) for (const key of Object.keys(entry.spellUses || {})) {
+      if (key.startsWith("rest|")) delete entry.spellUses[key];
+    }
+    this.encounter.effects = this.encounter.effects.filter(effect => (effect.remaining -= rounds) > 0);
+    reconcileForms(this);
+    this.encounter.round = this.encounter.turn = 1;
+    delete this.encounter.resurgenceTurn;
+    delete this.encounter.resistanceTurn;
+    delete this.encounter.reactionTurn;
+    delete this.encounter.restoreTurn;
+    delete this.encounter.rageDC;
+    if (event === "longRest") delete this.encounter.ward;
+    if (event === "shortRest" && this.getFeature("Tireless")) this.exhaustion = Math.max(0, this.exhaustion - 1);
+    this.refreshEquipmentModifiers();
   }
 
   useHitDice(dieType, quantity = 1) {
+    if (!Number.isInteger(quantity) || quantity < 1 || !Object.hasOwn(this.hitDice, dieType)) return false;
     const available =
       (this.hitDice[dieType] || 0) - (this.usedHitDice[dieType] || 0);
     if (available >= quantity) {
@@ -850,7 +948,13 @@ export class Character {
       inspiration: this.inspiration,
       traits: { ...this.traits },
       conditions: [...this.conditions],
+      ruleWarnings: this.ruleWarnings || [],
+      encounter: this.encounter,
       exhaustion: this.exhaustion,
+      revised: this.revised,
+      featureSelections: this.featureSelections,
+      traitGrants: this.traitGrants,
+      toolExpertise: this.toolExpertise,
       pendingFeatureSelections: this.pendingFeatureSelections,
       deathSaveSuccess1: this.deathSaveSuccess1,
       deathSaveSuccess2: this.deathSaveSuccess2,
@@ -917,7 +1021,14 @@ export class Character {
     char.inspiration = !!json.inspiration;
     char.traits = json.traits || char.traits;
     char.conditions = json.conditions || [];
+    char.ruleWarnings = json.ruleWarnings || [];
+    char.encounter = { ...initialState(), ...json.encounter };
     char.exhaustion = json.exhaustion || 0;
+    char.revised = json.revised ?? (char.classes[0]?.classSource === "XPHB");
+    char.featureSelections = json.featureSelections || {};
+    for (const key of ["traitGrants", "toolExpertise"]) {
+      char[key] = (json[key] || []).map(row => ({ ...row, source: SourceReference.fromJSON(row.source) }));
+    }
     char.pendingFeatureSelections = (json.pendingFeatureSelections || []).map((entry) => ({
       ...entry, source: entry.source ? SourceReference.fromJSON(entry.source) : null,
     }));

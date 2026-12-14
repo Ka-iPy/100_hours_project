@@ -1,0 +1,63 @@
+<details id="rule-library">
+  <summary>Rule library · search all sources and record rulings</summary>
+  <div class="rule-grid">
+    <label>Campaign <select id="story-campaign"><option value="">Unspecified</option>
+      <% for (const name of ["Eberron","Dragonlance","Planescape"]) { %>
+        <option <%= state.campaigns?.includes(name) ? "selected" : "" %>><%= name %></option>
+      <% } %>
+    </select></label>
+    <label>House renown <input type="number" min="0" id="story-renown" value="<%= state.renown ?? '' %>"></label>
+  </div>
+  <button type="button" data-act="story">Update campaign</button>
+  <div class="rule-line">
+    <% for (const rule of state.rulings || []) { %>
+      <button type="button" data-open-rule="<%= rule.id %>"><%= rule.title %></button>
+    <% } %>
+  </div>
+  <div class="rule-grid">
+    <label>Name, class or book <input id="library-q" maxlength="150" type="search" placeholder="e.g. Moon Druid"></label>
+    <label>Collection <select id="library-collection"><option value="">All collections</option>
+      <% for (const key of ["classes","subclasses","classFeatures","subclassFeatures","races","subraces","backgrounds","feats","optionalFeatures","charoptions","items","spells","skills","languages"]) { %>
+        <option value="<%= key %>"><%= label(key) %></option>
+      <% } %>
+    </select></label>
+    <label>Coverage <select id="library-status"><option value="">All statuses</option>
+      <% for (const key of ["automated","partial","situational","choice","descriptive","unsupported"]) { %>
+        <option value="<%= key %>"><%= label(key) %></option>
+      <% } %>
+    </select></label>
+  </div>
+  <div class="rule-line">
+    <button type="button" id="library-back">Previous</button>
+    <output id="library-count" aria-live="polite"></output>
+    <button type="button" id="library-next">Next</button>
+  </div>
+  <select id="library-results" aria-label="Matching catalog entries" size="5"></select>
+  <div id="library-entry" hidden>
+    <h3 id="library-title"></h3>
+    <p id="library-check"></p>
+    <div class="rule-text" id="library-text"></div>
+    <div class="rule-line" id="library-item" hidden>
+      <span id="library-properties"></span>
+      <label>Quantity <input type="number" min="1" max="1000" id="library-quantity" value="1"></label>
+      <button type="button" data-act="addItem">Add to inventory</button>
+      <button type="button" data-act="addItem" id="library-buy" data-buy>Buy</button>
+    </div>
+    <div id="library-dice" class="rule-line"></div>
+    <div id="library-choices"></div>
+    <label>Ruling or decision <textarea id="library-note" maxlength="2000" rows="2"></textarea></label>
+    <div class="rule-grid">
+      <label>Optional use counter <input type="number" min="0" max="1000" value="0" id="library-max"></label>
+      <label>Recharge <select id="library-recharge">
+      <% for(const key of ["manual","turn","round","shortRest","longRest","dawn","dusk","midnight"]) { %>
+        <option value="<%= key %>"><%= label(key) %></option>
+      <% } %>
+      </select></label>
+    </div>
+    <div class="rule-line">
+      <button type="button" data-act="pinRule">Save to this sheet</button>
+      <button type="button" data-act="forgetRule">Remove ruling and linked modifiers</button>
+    </div>
+    <small>Pinning records your decision. Use the modifier editor below to attach its effects. Prerequisites still apply to creator choices.</small>
+  </div>
+</details>

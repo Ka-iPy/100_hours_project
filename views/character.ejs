@@ -10,6 +10,7 @@
   <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
   <link rel="stylesheet" href="/styles/styles.css">
   <link rel="stylesheet" href="/styles/character.css">
+  <link rel="stylesheet" href="/styles/rules.css">
 </head>
 
 <body>
@@ -160,19 +161,19 @@
                 <span class="label-small">Armor Class</span>
                 <input name="armorClass"
                   class="w-12 text-center bg-transparent border-none p-0 font-bold text-xl text-yellow-500 editable-input"
-                  type="number" value="<%= character.armorClass?.baseValue || 10 %>" readonly min="0" />
+                  type="number" value="<%= character.armorClass.calculate() %>" readonly min="0" />
               </div>
               <div class="rpg-combat-stat-box">
                 <span class="label-small">Initiative</span>
                 <input name="initiative"
                   class="w-12 text-center bg-transparent border-none p-0 font-bold text-xl text-yellow-500 editable-input"
-                  type="number" value="<%= character.initiative?.baseValue || 0 %>" readonly />
+                  type="number" value="<%= character.initiative.calculate() %>" readonly />
               </div>
               <div class="rpg-combat-stat-box">
                 <span class="label-small">Speed</span>
                 <input name="speed"
                   class="w-12 text-center bg-transparent border-none p-0 font-bold text-xl text-yellow-500 editable-input"
-                  type="number" value="<%= character.speed?.baseValue || 30 %>" readonly min="0" />
+                  type="number" value="<%= character.speed.calculate() %>" readonly min="0" />
               </div>
             </div>
 
@@ -248,6 +249,7 @@
           <% if (spellData) { %>
             <button type="button" class="rpg-tab-btn" onclick="switchTab('tab-spellbook')">Spells</button>
             <% } %>
+          <button type="button" class="rpg-tab-btn" onclick="switchTab('tab-rules')">Rules & Resources</button>
           <button type="button" class="rpg-tab-btn" onclick="switchTab('tab-custom')">Custom & Notes</button>
         </nav>
 
@@ -321,7 +323,7 @@
                       ? 'checked' : '' %>/>
                     <input type="checkbox" name="skillExpertise[<%= sk.name %>]" value="1" class="hidden"
                       <%=sk.expertise ? 'checked' : '' %>/>
-                    <span class="w-8 font-bold text-yellow-500 text-right mr-3" data-skill-mod="<%= sk.name %>" data-skill-ability="<%= sk.abilityKey || '' %>">
+                    <span class="w-8 font-bold text-yellow-500 text-right mr-3" data-jack="<%= sk.jack %>" data-order="<%= sk.order %>" data-skill-mod="<%= sk.name %>" data-skill-ability="<%= sk.abilityKey || '' %>">
                       <%= sk.modStr %>
                     </span>
                     <span class="text-gray-200 flex-grow">
@@ -419,6 +421,9 @@
                         placeholder="Item name" />
                     </div>
                     <div class="flex items-center gap-1">
+                      <% if (["LA", "MA", "HA", "S"].includes(e.type.split("|")[0])) { %>
+                        <label>Worn <input type="checkbox" data-worn disabled <%= e.equipped ? "checked" : "" %>></label>
+                      <% } %>
                       <span class="text-xs text-gray-500">Qty:</span>
                       <input type="number" name="equipment[<%= idx %>][quantity]" value="<%= e.quantity %>" readonly
                         min="1"
@@ -447,6 +452,16 @@
                 Feature</div>
             </div>
             <div class="rpg-panel-content">
+              <% if (character.pendingFeatureSelections.length) { %>
+                <details class="mb-3 text-sm text-yellow-400">
+                  <summary>Unfinished choices · <%= character.pendingFeatureSelections.reduce((n, c) => n + (c.count || 1), 0) %> picks left</summary>
+                  <ul>
+                    <% character.pendingFeatureSelections.forEach(function(choice) { %>
+                      <li><%= choice.featureName %> · <%= choice.count || 1 %> from <%= choice.source?.sourceName || "character creation" %></li>
+                    <% }) %>
+                  </ul>
+                </details>
+              <% } %>
               <div id="features-list" class="space-y-3 max-h-[350px] overflow-y-auto">
                 <% features.forEach(function(f, idx) { %>
                   <div class="feature-item" data-index="<%= idx %>" data-original="<%= f.id %>">
@@ -474,6 +489,9 @@
               <textarea name="otherProficienciesText"
                 class="w-full h-24 bg-transparent border-none p-0 text-sm text-gray-300 resize-none editable-input"
                 readonly><%= otherProfs.join('\n') %></textarea>
+              <% grants.forEach(function(grant) { %>
+                <p class="text-sm text-gray-300"><%= grant %></p>
+              <% }) %>
             </div>
           </div>
 
@@ -650,6 +668,7 @@
 
 
         <!-- TAB 5: Custom & Notes -->
+        <%- include("partials/rules") %>
         <section id="tab-custom" class="rpg-tab-content space-y-6">
           <div class="rpg-panel p-4 flex flex-col md:flex-row justify-between items-center gap-4">
             <div>
@@ -740,6 +759,8 @@
   </script>
   <script src="/js/main.js"></script>
   <script src="/js/character.js"></script>
+  <script src="/js/rules.js"></script>
+  <script src="/js/rule_catalog.js"></script>
 
 </body>
 

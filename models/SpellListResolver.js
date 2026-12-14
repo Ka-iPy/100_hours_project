@@ -200,24 +200,9 @@ class SpellListResolver {
     return 0;
   }
 
-  /**
-   * For Wizard (PHB): spellbook starts with 6 spells, gains 2 per level.
-   * Returns null for non-spellbook classes.
-   */
+  // Both Wizard editions have a spellbook separate from their prepared list.
   getSpellbookSize(classData, characterLevel) {
-    // Only PHB Wizard uses a spellbook mechanic:
-    // - Has preparedSpells formula (not preparedSpellsProgression)
-    // - Spellcasting ability is INT
-    // - Is a full caster
-    if (
-      classData.preparedSpells &&
-      !classData.preparedSpellsProgression &&
-      classData.spellcastingAbility === "int" &&
-      classData.casterProgression === "full"
-    ) {
-      return 4 + 2 * Math.max(characterLevel, 1);
-    }
-    return null;
+    return classData.name === "Wizard" ? 4 + 2 * Math.max(characterLevel, 1) : null;
   }
 
   /**
@@ -225,7 +210,7 @@ class SpellListResolver {
    * Returns: "known" | "prepared_formula" | "prepared_list" | "spellbook"
    */
   getAcquisitionType(classData, subclassData) {
-    // XPHB 2024: all classes use preparedSpellsProgression
+    if (classData.name === "Wizard") return "spellbook";
     if (
       subclassData?.preparedSpellsProgression ||
       classData.preparedSpellsProgression
@@ -243,13 +228,6 @@ class SpellListResolver {
 
     // PHB prepared formula casters
     if (classData.preparedSpells) {
-      // Wizard has a spellbook (INT-based full caster with formula)
-      if (
-        classData.spellcastingAbility === "int" &&
-        classData.casterProgression === "full"
-      ) {
-        return "spellbook";
-      }
       // Cleric, Druid, Paladin: prepare from all class spells
       return "prepared_formula";
     }
@@ -259,13 +237,12 @@ class SpellListResolver {
 
   /**
    * Get the number of spells the user should SELECT at character creation.
-   * This differs from getNumSpells for spellbook casters (Wizard PHB).
+   * This differs from getNumSpells for Wizards.
    */
   getNumSelectable(classData, subclassData, characterLevel, abilityMod = 0) {
     const acqType = this.getAcquisitionType(classData, subclassData);
 
     if (acqType === "spellbook") {
-      // Wizard PHB: select spells for the spellbook
       return this.getSpellbookSize(classData, characterLevel);
     }
 
@@ -551,7 +528,7 @@ class SpellListResolver {
     if (!classData) return null;
 
     const subclassData = subclassName
-      ? this.loader.getSubclass(className, subclassName, subclassSource || classSource)
+      ? this.loader.getSubclass(className, subclassName, subclassSource || classSource, classSource)
       : null;
 
     const casterProg = this.getCasterProgression(classData, subclassData);
@@ -591,10 +568,13 @@ class SpellListResolver {
     const cantrips = numCantrips ? mergeLists((name) => this.getAvailableCantrips(name, classSource)) : [];
     const spells = mergeLists((name) => this.getAvailableSpells(name, classSource, maxSpellLevel));
 
+    const classSpells = this.getSubclassGrantedSpells(classData, characterLevel);
     const subclassSpells = subclassData
       ? this.getSubclassGrantedSpells(subclassData, characterLevel)
       : { prepared: [], expanded: [] };
 
+    const always = [...classSpells.prepared, ...subclassSpells.prepared];
+    const fixed = new Set(always.map(s => s.name.toLowerCase()));
     return {
       isCaster: true,
       casterProgression: casterProg,
@@ -608,8 +588,9 @@ class SpellListResolver {
       numPrepared,
       spellbookSize,
       preparedFormula,
-      cantrips,
-      spells,
+      cantrips: cantrips.filter(s => !fixed.has(s.name.toLowerCase())),
+      spells: spells.filter(s => !fixed.has(s.name.toLowerCase())),
+      alwaysPrepared: always,
       subclassAlwaysPrepared: subclassSpells.prepared,
       subclassExpandedList: subclassSpells.expanded,
     };

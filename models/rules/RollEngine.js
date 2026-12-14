@@ -1,0 +1,60 @@
+import { randomInt } from "node:crypto";
+
+import { bounded, situation } from "./ConditionEngine.js";
+import { evaluate } from "./ModifierEngine.js";
+
+export function d20Test(char, target, roll = sides => randomInt(1, sides + 1)) {
+  if (target != null) bounded(target, 0, 1000);
+  const s = situation(char);
+  const report = evaluate(char);
+  const active = report.rows.filter(row => row.active);
+  const mode = report.rollMode;
+  const title = (s.skill === "none" ? s.check : s.skill) + " " + s.roll;
+  if (mode === "Automatic failure") return { title, mode, success: false, dice: [], explanation: mode };
+  const attack = s.roll === "attack";
+  const save = s.roll === "save";
+  const score = s.form?.[s.check] ?? char.abilityScores.getTotal(s.check);
+  const modifier = Math.floor((score - 10) / 2);
+  const pb = char.calculateProficiencyBonus();
+  let base = modifier;
+  if (s.polymorphed) {
+    const bonus = s.skill !== "none" ? s.form.skills?.[s.skill] : save ? s.form.saves?.[s.check.slice(0, 3)] : null;
+    if (bonus != null) base = Number(bonus);
+  } else if (s.roll === "initiative") base = char.calculateInitiative();
+  else if (s.skill !== "none") {
+    base = char.skillModifier(s.skill, s.check) + modifier - char.abilityScores.getModifier(s.check);
+    const beast = Number(s.form?.skills?.[s.skill]);
+    if (Number.isFinite(beast)) base = Math.max(base, beast);
+  } else if (save) {
+    if (char.proficiencies.savingThrows[s.check]) base += pb;
+    const beast = Number(s.form?.saves?.[s.check.slice(0, 3)]);
+    if (Number.isFinite(beast)) base = Math.max(base, beast);
+  } else if (attack && s.spellAttack) base += pb + report.spellAttack;
+  else if (s.proficient) base += pb;
+  if (s.toolProficient) {
+    const skill = char.proficiencies.skills[s.skill];
+    const multiplier = s.feature("Tool Expertise") || s.toolExpertise || skill?.expertise ? 2 : 1;
+    const bonus = char.skillBenefits(s.skill).order ? Math.max(1, char.abilityScores.getModifier("wisdom")) : 0;
+    base = modifier + multiplier * pb + bonus;
+  }
+  const dice = [roll(20)];
+  if (mode !== "Normal") dice.push(roll(20));
+  let natural = mode === "Advantage" ? Math.max(...dice) : Math.min(...dice);
+  if (natural === 1 && active.some(r => r.kind === "reroll" && r.value === "Natural 1")) {
+    natural = roll(20);
+    dice.push(natural);
+  }
+  const value = Math.min(report.maximum, Math.max(report.minimum, natural));
+  const adjustments = [];
+  for (const row of active) {
+    if (row.kind !== "dice" || !["Bless","Bane","Guidance","Resistance"].includes(row.source.sourceName)) continue;
+    adjustments.push({ source: row.source.sourceName, value: (row.source.sourceName === "Bane" ? -1 : 1) * roll(4) });
+  }
+  const sum = value + base + Number(report.bonus) + adjustments.reduce((n, a) => n + a.value, 0);
+  const total = Math.max(sum, ...active.filter(row => row.kind === "minimumTotal").map(row => row.value));
+  const critical = attack && natural >= (active.find(row => row.kind === "criticalThreshold")?.value ?? 20);
+  const success = critical ? true : attack && natural === 1 ? false : target == null ? null : total >= target;
+  const explanation = ["d20 " + dice.join(", "), "used " + value, "base " + base, "situational " + report.bonus,
+    ...adjustments.map(a => a.source + " " + a.value), total !== sum && "minimum total " + total].filter(Boolean).join(" · ");
+  return { title, mode, dice, adjustments, natural, base, value, total, critical, target, success, explanation };
+}
