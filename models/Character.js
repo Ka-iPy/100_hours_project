@@ -10,8 +10,25 @@ import {
   STACKING_MODES,
 } from "./TracedModifier.js";
 
+import { writeJSON } from "../utils/atomic_json.js";
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const characterDir = process.env.CHARACTER_DIR || path.join(__dirname, "..", "data", "generated", "characters");
+let hallIndex;
+let hallChangedAt;
+
+function indexCharacter(data) {
+  const { id, name, race, subrace, classes = [] } = data;
+  const owner = data.playerID || data.player;
+  if (!owner || !Array.isArray(classes)) return;
+  if (!hallIndex.has(owner)) hallIndex.set(owner, new Map());
+  hallIndex.get(owner).set(id, {
+    id, name, race: race?.sourceName || race?.name, subrace: subrace?.sourceName || subrace?.name,
+    className: classes[0]?.className, level: classes.reduce((sum, cl) => sum + Number(cl.level), 0),
+  });
+}
 
 export const ABILITY_SCORES = [
   "strength",
@@ -81,7 +98,7 @@ export class AbilityScoreSet {
   }
 
   getTotal(ability) {
-    return this.tracedScores[ability]?.calculate() || 10;
+    return this.tracedScores[ABILITY_SCORES.find((key) => ABILITY_ABBREVS[key] === ability) || ability]?.calculate() ?? 10;
   }
 
   getModifierBreakdown(ability) {
@@ -253,6 +270,7 @@ export class ProficiencySet {
     this.tools = [];
     this.languages = [];
 
+    this.saveSources = {};
     this.skillSources = {};
     this.armorSources = [];
     this.weaponSources = [];
@@ -263,6 +281,7 @@ export class ProficiencySet {
   addSavingThrowProficiency(ability, source) {
     if (this.savingThrows.hasOwnProperty(ability)) {
       this.savingThrows[ability] = true;
+      if (source) this.saveSources[ability] = source;
     }
     return this;
   }
@@ -327,6 +346,7 @@ export class ProficiencySet {
 
   toJSON() {
     return {
+      saveSources: this.saveSources,
       savingThrows: { ...this.savingThrows },
       skills: { ...this.skills },
       armor: [...this.armor],
@@ -349,6 +369,7 @@ export class ProficiencySet {
   static fromJSON(json) {
     const ps = new ProficiencySet();
     ps.savingThrows = json.savingThrows || ps.savingThrows;
+    ps.saveSources = json.saveSources || {};
     ps.skills = json.skills || {};
     ps.armor = json.armor || [];
     ps.weapons = json.weapons || [];
@@ -467,7 +488,7 @@ export class Spellbook {
 
   addKnown(spell, source) {
     if (!this.known.find((s) => s.name === spell.name)) {
-      this.known.push({ ...spell, source });
+      this.known.push({ ...spell, origin: source });
     }
   }
 
@@ -549,6 +570,7 @@ export class Equipment {
 export class Character {
   constructor() {
     this.id = crypto.randomUUID();
+    this.revision = 0;
     this.player = "";
     this.playerID = "";
     this.name = "";
@@ -679,7 +701,10 @@ export class Character {
     this.classes.forEach((cls) => {
       allFeatures.push(...cls.features);
     });
-    return allFeatures;
+    return [...new Map(allFeatures.map((feature) => [
+      JSON.stringify([feature.name, feature.source?.sourceId, feature.source?.level, feature.source ? null : feature.description]),
+      feature,
+    ])).values()];
   }
 
   calculateArmorClass() {
@@ -781,6 +806,7 @@ export class Character {
   toJSON() {
     return {
       id: this.id,
+      revision: this.revision,
       player: this.player,
       playerID: this.playerID,
       name: this.name,
@@ -833,6 +859,7 @@ export class Character {
       deathSaveFail2: this.deathSaveFail2,
       deathSaveFail3: this.deathSaveFail3,
       otherProficiencies: [...this.otherProficiencies],
+      customProficiencies: !!this.customProficiencies,
       portrait: this.portrait,
       moniker: this.moniker || "",
       theme: this.theme || "classic",
@@ -844,6 +871,7 @@ export class Character {
   static fromJSON(json) {
     const char = new Character();
     char.id = json.id || crypto.randomUUID();
+    char.revision = json.revision ?? 0;
     char.player = json.player || "";
     char.playerID = json.playerID || "";
     char.name = json.name || "";
@@ -890,13 +918,16 @@ export class Character {
     char.traits = json.traits || char.traits;
     char.conditions = json.conditions || [];
     char.exhaustion = json.exhaustion || 0;
-    char.pendingFeatureSelections = json.pendingFeatureSelections || [];
+    char.pendingFeatureSelections = (json.pendingFeatureSelections || []).map((entry) => ({
+      ...entry, source: entry.source ? SourceReference.fromJSON(entry.source) : null,
+    }));
     char.deathSaveSuccess1 = !!json.deathSaveSuccess1;
     char.deathSaveSuccess2 = !!json.deathSaveSuccess2;
     char.deathSaveSuccess3 = !!json.deathSaveSuccess3;
     char.deathSaveFail1 = !!json.deathSaveFail1;
     char.deathSaveFail2 = !!json.deathSaveFail2;
     char.deathSaveFail3 = !!json.deathSaveFail3;
+    char.customProficiencies = !!json.customProficiencies;
     char.otherProficiencies = json.otherProficiencies || [];
     char.portrait = json.portrait || "";
     char.moniker = json.moniker || "";
@@ -907,63 +938,78 @@ export class Character {
   }
 
   async save(filepath = null) {
-    const savePath =
-      filepath ||
-      path.join(
-        __dirname,
-        "..",
-        "data",
-        "generated",
-        "characters",
-        `${this.id}.json`,
-      );
+    const savePath = filepath || path.join(characterDir, this.id + ".json");
     const dir = path.dirname(savePath);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
-    fs.writeFileSync(savePath, JSON.stringify(this.toJSON(), null, 2));
+    if (!filepath && this.revision > 0) {
+      const current = fs.existsSync(savePath) && JSON.parse(fs.readFileSync(savePath, "utf8"));
+      if (!current || current.revision !== this.revision) {
+        throw Object.assign(new Error("Character changed. Reload before saving."), { status: 409 });
+      }
+    }
+    writeJSON(savePath, { ...this.toJSON(), revision: this.revision + 1 });
+    this.revision++;
+    if (!filepath && hallIndex) {
+      indexCharacter(this);
+      hallChangedAt = fs.statSync(characterDir).mtimeMs;
+    }
     return savePath;
   }
 
   static async load(id) {
-    const filepath = path.join(
-      __dirname,
-      "..",
-      "data",
-      "generated",
-      "characters",
-      `${id}.json`,
-    );
+    if (!/^[a-zA-Z0-9_-]+$/.test(id)) return null;
+    const filepath = path.join(characterDir, id + ".json");
     if (!fs.existsSync(filepath)) return null;
     const data = JSON.parse(fs.readFileSync(filepath, "utf8"));
-    return Character.fromJSON(data);
+    return data.id === id ? Character.fromJSON(data) : null;
+  }
+
+  // The Hall needs only summary fields. Rebuild after external directory changes.
+  static summariesForPlayer(playerId) {
+    if (!playerId || !fs.existsSync(characterDir)) return [];
+    const changedAt = fs.statSync(characterDir).mtimeMs;
+    if (!hallIndex || hallChangedAt !== changedAt) {
+      hallIndex = new Map();
+      for (const file of fs.readdirSync(characterDir)) {
+        if (!file.endsWith(".json")) continue;
+        try {
+          const data = JSON.parse(fs.readFileSync(path.join(characterDir, file), "utf8"));
+          if (file === data.id + ".json") indexCharacter(data);
+        } catch (error) {
+          console.error("Cannot index character", file, error.message);
+        }
+      }
+      hallChangedAt = changedAt;
+    }
+    return Array.from(hallIndex.get(playerId)?.values() || []);
   }
 
   static async loadAllForPlayer(playerId) {
-    const dir = path.join(__dirname, "..", "data", "generated", "characters");
+    const dir = characterDir;
     if (!fs.existsSync(dir)) return [];
     const files = fs.readdirSync(dir).filter((f) => f.endsWith(".json"));
     const characters = [];
     for (const file of files) {
-      const data = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
-      if (data.playerID === playerId || data.player === playerId) {
-        characters.push(Character.fromJSON(data));
+      try {
+        const data = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
+        if (playerId && (data.playerID || data.player) === playerId && file === data.id + ".json") {
+          characters.push(Character.fromJSON(data));
+        }
+      } catch (error) {
+        console.error("Cannot read character", file, error.message);
       }
     }
     return characters;
   }
 
   async delete() {
-    const filepath = path.join(
-      __dirname,
-      "..",
-      "data",
-      "generated",
-      "characters",
-      `${this.id}.json`,
-    );
+    const filepath = path.join(characterDir, this.id + ".json");
     if (fs.existsSync(filepath)) {
       fs.unlinkSync(filepath);
+      hallIndex?.get(this.playerID || this.player)?.delete(this.id);
+      hallChangedAt = fs.statSync(characterDir).mtimeMs;
     }
   }
 }

@@ -2,7 +2,7 @@ import express from "express";
 import loader from "./data/loader.js";
 import dotenv from "dotenv";
 import logger from "morgan";
-import methodOverride from "method-override";
+import { randomBytes } from "node:crypto";
 import session from "express-session";
 import apiRoutes from "./routes/apiRoutes.js";
 import mainRoutes from "./routes/mainRoutes.js";
@@ -33,8 +33,9 @@ app.use(express.static("public"));
 app.use("/utils", express.static("utils"));
 
 //Body Parsing
-app.use(express.urlencoded({ extended: true, limit: "50mb" }));
-app.use(express.json({ limit: "50mb" }));
+app.use(express.urlencoded({ extended: true, limit: "256kb" }));
+app.use("/character/:id", express.json({ limit: "8mb" }));
+app.use(express.json({ limit: "256kb" }));
 
 //Logging
 app.use(logger("dev"));
@@ -45,7 +46,7 @@ app.use(
     store: new SqliteStore({
       client: db,
     }),
-    secret: "Nah imma stay",
+    secret: process.env.SESSION_SECRET || randomBytes(32).toString("hex"),
     resave: false,
     saveUninitialized: false,
   }),
@@ -76,7 +77,7 @@ app.use((req, res, next) => {
     req.session.flash[type] = message;
     return message;
   };
-  const pending = req.session?.flash;
+  const pending = ["/login", "/signup"].includes(req.path) && req.method === "GET" ? req.flash() : null;
   res.locals.messages = pending && Object.keys(pending).length ? pending : {};
   next();
 });

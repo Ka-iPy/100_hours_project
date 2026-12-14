@@ -10,7 +10,7 @@
       <div class="hall-nav">
         <button class="rpg-btn rpg-btn-secondary" onclick="openSpellbook()">📖 Grimoire Spellbook</button>
         <a href="/createCharacter" class="rpg-btn rpg-btn-primary">⚡ New Character Note</a>
-        <a href="/logout" class="rpg-btn rpg-btn-secondary">Logout</a>
+        <form action="/logout" method="POST"><button class="rpg-btn rpg-btn-secondary">Logout</button></form>
       </div>
     </div>
 
@@ -26,25 +26,18 @@
                 <span><%= char.name %></span>
               </div>
               <div class="hall-card-meta" style="margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px;">
-                <span class="obsidian-tag">Level <%= char.getTotalLevel() %></span>
-                <% if (char.classes && char.classes.length > 0) { %>
-                  <span class="obsidian-tag">#<%= char.classes[0].className.toLowerCase() %></span>
+                <span class="obsidian-tag">Level <%= char.level %></span>
+                <% if (char.className) { %>
+                  <span class="obsidian-tag">#<%= char.className.toLowerCase() %></span>
                 <% } %>
-                <% 
-                  let raceTag = '';
-                  if (char.subrace && (char.subrace.sourceName || char.subrace.name)) {
-                    raceTag = char.subrace.sourceName || char.subrace.name;
-                  } else if (char.race) {
-                    raceTag = typeof char.race === 'string' ? char.race : (char.race.sourceName || char.race.name || '');
-                  }
-                %>
+                <% const raceTag = char.subrace || char.race; %>
                 <% if (raceTag) { %>
                   <span class="obsidian-tag">#<%= raceTag.toLowerCase().replace(/\s+/g, '-') %></span>
                 <% } %>
               </div>
             </a>
             <div class="hall-card-actions">
-              <button type="button" onclick='confirmDelete(<%- JSON.stringify({ id: char.id, name: char.name }) %>)'
+              <button type="button" data-id="<%= char.id %>" data-name="<%= char.name %>" onclick="confirmDelete(this.dataset)"
                 class="rpg-btn rpg-btn-danger" style="font-size: 0.75rem; padding: 4px 10px;">
                 Delete
               </button>

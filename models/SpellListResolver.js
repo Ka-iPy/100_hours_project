@@ -311,7 +311,7 @@ class SpellListResolver {
       if (fspell.level !== "cantrip") continue;
       if (!fspell.classes.includes(className.toLowerCase())) continue;
 
-      const raw = this._findRawSpell(fspell.name);
+      const raw = this._findRawSpell(fspell.name, classSource);
       if (raw) {
         results.push(this._formatSpell(raw, fspell));
       }
@@ -336,7 +336,7 @@ class SpellListResolver {
       if (isNaN(spellLevel) || spellLevel > maxSpellLevel) continue;
       if (!fspell.classes.includes(className.toLowerCase())) continue;
 
-      const raw = this._findRawSpell(fspell.name);
+      const raw = this._findRawSpell(fspell.name, classSource);
       if (raw) {
         results.push(this._formatSpell(raw, fspell));
       }
@@ -358,7 +358,8 @@ class SpellListResolver {
         for (const [levelStr, spells] of Object.entries(spellBlock.prepared)) {
           const reqLevel = parseInt(levelStr);
           if (reqLevel > characterLevel) continue;
-          for (const spellEntry of spells) {
+          const entries = Array.isArray(spells) ? spells : Object.values(spells.daily || {}).flat();
+          for (const spellEntry of entries) {
             const name =
               typeof spellEntry === "string" ? spellEntry : spellEntry.name;
             if (name) {
@@ -487,9 +488,9 @@ class SpellListResolver {
     );
   }
 
-  _findRawSpell(name) {
+  _findRawSpell(name, source = null) {
     const cleanName = name.split("|")[0].replace(/#c$/, "").trim();
-    return this.loader.getSpell(cleanName) || null;
+    return this.loader.getSpell(cleanName, name.split("|")[1] || source) || null;
   }
 
   _findFilteredSpell(name) {
@@ -531,6 +532,12 @@ class SpellListResolver {
     };
   }
 
+  sidekickRole(role) {
+    if (role === "Healer") return { ability: "wis", lists: ["Cleric", "Druid"] };
+    if (role === "Prodigy") return { ability: "cha", lists: ["Bard", "Warlock"] };
+    return { ability: "int", lists: ["Wizard"] };
+  }
+
   getSpellSelectionContext(
     className,
     classSource,
@@ -538,18 +545,20 @@ class SpellListResolver {
     subclassName = null,
     subclassSource = null,
     abilityMod = 0,
+    role = "Mage",
   ) {
     const classData = this.loader.getClass(className, classSource);
     if (!classData) return null;
 
     const subclassData = subclassName
-      ? this.loader.getSubclass(className, subclassName, subclassSource)
+      ? this.loader.getSubclass(className, subclassName, subclassSource || classSource)
       : null;
 
     const casterProg = this.getCasterProgression(classData, subclassData);
     if (!casterProg) return null;
 
-    const spellAbility = this.getSpellcastingAbility(classData, subclassData);
+    const sidekick = className === "Spellcaster Sidekick" ? this.sidekickRole(role) : null;
+    const spellAbility = sidekick?.ability || this.getSpellcastingAbility(classData, subclassData);
     const maxSpellLevel = this.getMaxSpellLevel(casterProg, characterLevel);
     const slots = this.getSpellSlots(casterProg, characterLevel);
     const numCantrips = this.getNumCantrips(
@@ -573,14 +582,14 @@ class SpellListResolver {
     const spellbookSize = this.getSpellbookSize(classData, characterLevel);
     const preparedFormula = classData.preparedSpells || null;
 
-    const cantrips = this.getAvailableCantrips(className, classSource);
-    const spells = this.getAvailableSpells(
-      className,
-      classSource,
-      maxSpellLevel,
-      subclassName,
-      subclassSource,
-    );
+    const listName = ["Eldritch Knight", "Arcane Trickster"].includes(subclassName) ? "Wizard" : className;
+    const lists = sidekick?.lists || [listName];
+    const mergeLists = (getList) => {
+      const entries = lists.flatMap(getList);
+      return [...new Map(entries.map((entry) => [entry.name, entry])).values()];
+    };
+    const cantrips = numCantrips ? mergeLists((name) => this.getAvailableCantrips(name, classSource)) : [];
+    const spells = mergeLists((name) => this.getAvailableSpells(name, classSource, maxSpellLevel));
 
     const subclassSpells = subclassData
       ? this.getSubclassGrantedSpells(subclassData, characterLevel)

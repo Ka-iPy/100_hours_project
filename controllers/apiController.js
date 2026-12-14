@@ -25,6 +25,9 @@ const validCollections = [
 export function getCollection(req, res) {
   const { collection } = req.params;
   const { q } = req.query;
+  if ([q, req.query.type, req.query.className].some(Array.isArray)) {
+    return res.status(400).json({ error: "Supply each filter once" });
+  }
 
   if (!validCollections.includes(collection)) {
     return res.status(404).json({ error: "Collection not found" });
@@ -40,7 +43,7 @@ export function getCollection(req, res) {
   }
 
   if (q) {
-    data = loader.search(collection, q);
+    data = loader.search(collection, q, data);
   }
 
   res.json(data);
@@ -79,19 +82,19 @@ function flattenEntriesToString(entries) {
  * Merges filteredSpells (class membership + descriptions) with raw spells (source).
  * Query params: name, source, school, class, level
  */
-export function getSpellbook(req, res) {
-  const { name, source, school, class: className, level } = req.query;
+let spellCatalog;
 
+function formatSpellCatalog() {
   // Build a lookup from filteredSpells for class membership and descriptions
   const filteredMap = new Map();
   for (const fs of loader.filteredSpells || []) {
-    filteredMap.set(fs.name.toLowerCase(), fs);
+    filteredMap.set((loader.getSpell(fs.name)?.name || fs.name).toLowerCase(), fs);
   }
 
-  // Deduplicate raw spells by name (prefer entries-rich versions)
+  // Keep distinct publications, preferring complete records within each one.
   const spellMap = new Map();
   for (const s of loader.spells) {
-    const key = s.name.toLowerCase();
+    const key = s.name.toLowerCase() + "|" + s.source;
     const existing = spellMap.get(key);
     if (!existing || (!existing.entries && s.entries)) {
       spellMap.set(key, s);
@@ -99,8 +102,8 @@ export function getSpellbook(req, res) {
   }
 
   let spells = [];
-  for (const [key, raw] of spellMap) {
-    const filtered = filteredMap.get(key);
+  for (const raw of spellMap.values()) {
+    const filtered = filteredMap.get(raw.name.toLowerCase());
 
     // Build a clean spell entry
     const schoolCode = raw.school || "";
@@ -185,6 +188,14 @@ export function getSpellbook(req, res) {
     });
   }
 
+  return spells.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function getSpellbook(req, res) {
+  const { name, source, school, class: className, level } = req.query;
+  spellCatalog ??= formatSpellCatalog();
+  let spells = spellCatalog;
+
   // Apply filters
   if (name) {
     const q = name.toLowerCase();
@@ -208,8 +219,6 @@ export function getSpellbook(req, res) {
     }
   }
 
-  // Sort alphabetically
-  spells.sort((a, b) => a.name.localeCompare(b.name));
 
   // Collect unique filter values for dropdowns
   const allSources = [...new Set(spells.map((s) => s.source))].sort();
@@ -275,6 +284,7 @@ export function getSpellContext(req, res) {
     subclassName || null,
     subclassSource || null,
     abilityMod,
+    req.query.role,
   );
 
   if (!context) {
@@ -314,8 +324,8 @@ export function getSpellContext(req, res) {
     maxSpellLevel: context.maxSpellLevel,
     slots,
     maxCantrips: context.numCantrips,
-    maxSpells: context.numSelectable,
-    numSelectable: context.numSelectable,
+    maxSpells: context.maxSpellLevel ? context.numSelectable : 0,
+    numSelectable: context.maxSpellLevel ? context.numSelectable : 0,
     numPrepared: context.numPrepared,
     spellbookSize: context.spellbookSize,
     preparedFormula: context.preparedFormula,
@@ -389,7 +399,7 @@ export function getStartingEquipment(req, res) {
       for (const item of items) {
         if (typeof item === "string") {
           const [itemName, itemSource] = item.split("|");
-          const itemData = loader.getItemByName(itemName);
+          const itemData = loader.getItem(itemName, itemSource);
           const cleanName = formatEquipmentName(itemName);
           resolvedItems.push({
             name: cleanName,
@@ -403,6 +413,8 @@ export function getStartingEquipment(req, res) {
               }
               : null,
           });
+        } else if (item.value || item.special) {
+          resolvedItems.push({ name: item.special || (item.value / 100) + " GP" });
         } else if (item.equipmentType) {
           const cleanName = formatEquipmentName(item.equipmentType);
           resolvedItems.push({
@@ -412,7 +424,7 @@ export function getStartingEquipment(req, res) {
           });
         } else if (item.item) {
           const [itemName, itemSource] = item.item.split("|");
-          const itemData = loader.getItemByName(itemName);
+          const itemData = loader.getItem(itemName, itemSource);
           const cleanName = formatEquipmentName(itemName);
           resolvedItems.push({
             name: cleanName,

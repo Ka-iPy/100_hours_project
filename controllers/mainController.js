@@ -13,8 +13,7 @@ export function signupPage(req, res) {
 }
 // Notice it uses EJS variables
 export async function hall(req, res) {
-  const characters = await Character.loadAllForPlayer(req.session.user.id);
-  console.log(req.session.user.id);
+  const characters = Character.summariesForPlayer(req.session.user.id);
   res.render("hall", {
     username: req.session.user.username,
     userID: req.session.user.id,

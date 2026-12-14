@@ -48,6 +48,7 @@ class DataLoader {
     this.subraceParents = new Map(); // subraceName|raceName|raceSource -> { raceName: string, raceSource: string }
     this.classFeatureParents = new Map(); // featureName|className|classSource -> { className: string, classSource: string }
     this.isLoaded = false;
+    this.searchText = new WeakMap();
 
     // 5etools DataLoader pattern (cf. js/utils-dataloader): page/source/hash cache
     this._CACHE = new Map(); // "page|source|hash" -> entity (or _ENTITY_NULL sentinel)
@@ -259,6 +260,10 @@ class DataLoader {
       this.mapRelationships();
       this._pPopulateCache();
       this._dereferenceAll();
+      this.findSpell = this._indexByName(this.spells);
+      this.spellAliases = new Map(this.spells.filter((spell) => typeof spell.srd === "string")
+        .map((spell) => [spell.srd.toLowerCase(), spell.name]));
+      this.findItem = this._indexByName(this.items);
       this._inspectLinks();
       this.isLoaded = true;
       console.log(
@@ -922,18 +927,13 @@ class DataLoader {
     );
   }
 
-  getSubrace(name, source = null) {
-    const key = name.toLowerCase();
-    if (this.subraces) {
-      return this.subraces.find((sr) => {
-        const srName = sr.name || sr.raceName || "Standard";
-        return (
-          `${srName}|${sr.source}`.toLowerCase() === `${name}|${source}`.toLowerCase() ||
-          srName.toLowerCase() === key
-        );
-      });
-    }
-    return null;
+  getSubrace(name, source = null, race = null, raceSource = null) {
+    return this.subraces.find((sr) =>
+      (sr.name || "Standard").toLowerCase() === name.toLowerCase() &&
+      (!source || sr.source?.toLowerCase() === source.toLowerCase()) &&
+      (!race || (sr.raceName || sr._copy?.raceName) === race) &&
+      (!raceSource || (sr.raceSource || sr._copy?.raceSource) === raceSource)
+    ) || null;
   }
 
   getBackground(name, source = "PHB") {
@@ -967,7 +967,7 @@ class DataLoader {
       (sc) =>
         sc.className?.toLowerCase() === className.toLowerCase() &&
         (sc.name?.toLowerCase() === subclassName.toLowerCase() ||
-          sc.subclassShortName?.toLowerCase() ===
+          (sc.shortName || sc.subclassShortName)?.toLowerCase() ===
           subclassName.toLowerCase()) &&
         sc.source?.toLowerCase() === source.toLowerCase(),
     );
@@ -979,7 +979,7 @@ class DataLoader {
         (sc) =>
           sc.className?.toLowerCase() === className.toLowerCase() &&
           (sc.name?.toLowerCase() === subclassName.toLowerCase() ||
-            sc.subclassShortName?.toLowerCase() ===
+            (sc.shortName || sc.subclassShortName)?.toLowerCase() ===
             subclassName.toLowerCase()),
       ) || null
     );
@@ -1036,44 +1036,47 @@ class DataLoader {
     subclassSource,
     maxLevel,
   ) {
+    const subclass = this.subclasses.find((sc) =>
+      sc.className === className && sc.classSource === classSource &&
+      sc.source === subclassSource && sc.name === subclassName);
+    const shortName = (subclass?.shortName || subclassName).toLowerCase();
     const features = this.subclassFeatures.filter(
       (f) =>
         f.className?.toLowerCase() === className.toLowerCase() &&
         f.source?.toLowerCase() === (subclassSource || "").toLowerCase() &&
-        (f.subclassShortName?.toLowerCase() === subclassName.toLowerCase() ||
+        (f.subclassShortName?.toLowerCase() === shortName ||
           f.subclassName?.toLowerCase() === subclassName.toLowerCase()) &&
         f.level <= maxLevel,
     );
-    return features.sort((a, b) => a.level - b.level);
+    const matching = features.filter((f) => f.classSource === classSource);
+    return (matching.length ? matching : features).sort((a, b) => a.level - b.level);
+  }
+
+  _indexByName(entries) {
+    const index = new Map();
+    for (const entry of entries) {
+      const name = entry.name.toLowerCase();
+      for (const key of [name, name + "|" + entry.source.toLowerCase()]) {
+        if (!index.has(key)) index.set(key, entry);
+      }
+    }
+    return (name, source) => {
+      const key = name.toLowerCase();
+      return (source && index.get(key + "|" + source.toLowerCase())) || index.get(key) || null;
+    };
   }
 
   getItem(name, source = null) {
-    const lowerName = name.toLowerCase();
-    if (source) {
-      const key = `${name}|${source}`.toLowerCase();
-      const exact = this.items.find(
-        (i) => `${i.name}|${i.source}`.toLowerCase() === key,
-      );
-      if (exact) return exact;
-    }
-    return this.items.find((i) => i.name.toLowerCase() === lowerName) || null;
+    return this.findItem(name, source);
   }
 
   getItemByName(name) {
-    const lowerName = name.toLowerCase();
-    return this.items.find((i) => i.name.toLowerCase() === lowerName) || null;
+    return this.getItem(name);
   }
 
   getSpell(name, source = null) {
-    const lowerName = name.toLowerCase();
-    if (source) {
-      const key = `${name}|${source}`.toLowerCase();
-      const exact = this.spells.find(
-        (s) => `${s.name}|${s.source}`.toLowerCase() === key,
-      );
-      if (exact) return exact;
-    }
-    return this.spells.find((s) => s.name.toLowerCase() === lowerName) || null;
+    const alias = this.spellAliases.get(name.toLowerCase().replaceAll("’", "'"));
+    return this.findSpell(alias || name, source);
   }
 
   getSkill(name) {
@@ -1082,14 +1085,14 @@ class DataLoader {
   }
 
   // Search functionality
-  search(collection, query) {
+  search(collection, query, rows = this[collection]) {
     const q = query.toLowerCase();
-    return this[collection].filter(
-      (item) =>
-        (item.name && item.name.toLowerCase().includes(q)) ||
-        (item.entries &&
-          JSON.stringify(item.entries).toLowerCase().includes(q)),
-    );
+    return rows.filter((item) => {
+      if (!this.searchText.has(item)) {
+        this.searchText.set(item, [item.name, JSON.stringify(item.entries)].join(" ").toLowerCase());
+      }
+      return this.searchText.get(item).includes(q);
+    });
   }
 }
 

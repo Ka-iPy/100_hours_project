@@ -6,7 +6,8 @@ const router = express.Router();
 
 /** Redirect to /login when the visitor has no session user. */
 function requireLogin(req, res, next) {
-  if (!req.session.user) {
+  if (!req.session.user?.id) {
+    if (req.is("json")) return res.status(401).json({ error: "Please sign in first." });
     req.flash("error", "Please log in first.");
     return res.redirect("/login");
   }
@@ -17,7 +18,7 @@ router.get("/", mainController.index);
 router.get("/login", mainController.loginPage);
 router.get("/signup", mainController.signupPage);
 router.get("/hall", requireLogin, mainController.hall);
-router.get("/createCharacter", characterController.getCharacterCreator);
+router.get("/createCharacter", requireLogin, characterController.getCharacterCreator);
 router.post("/createCharacter", requireLogin, characterController.createCharacter);
 router.get("/character/:id", characterController.getCharacter);
 router.get("/character/:id/markdown", characterController.downloadMarkdown);

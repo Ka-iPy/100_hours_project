@@ -5,9 +5,9 @@ import User from "../models/User.js";
 const SALT_ROUNDS = 10;
 
 export async function signup(req, res) {
-  const { username, password } = req.body;
+  const { username, password } = req.body || {};
 
-  if (!username || !password) {
+  if (typeof username !== "string" || !username.trim() || typeof password !== "string" || !password) {
     req.flash("error", "Username and password are required");
     return res.redirect("/signup");
   }
@@ -18,32 +18,31 @@ export async function signup(req, res) {
   }
 
   const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
-  User.save({ id: crypto.randomUUID(), username, password: hashedPassword });
+  if (!User.save({ id: crypto.randomUUID(), username, password: hashedPassword })) {
+    req.flash("error", "Username already exists");
+    return res.redirect("/signup");
+  }
 
   req.flash("success", "Account created! Please log in.");
   res.redirect("/login");
 }
 
-export async function login(req, res) {
-  const { username, password } = req.body;
+export async function login(req, res, next) {
+  const { username, password } = req.body || {};
 
   const user = User.findByUsername(username);
 
-  if (!user || !(await bcrypt.compare(password, user.password))) {
+  if (!user?.id || typeof password !== "string" || !(await bcrypt.compare(password, user.password))) {
     req.flash("error", "Invalid username or password");
     return res.redirect("/login");
   }
-  console.log(user);
-  req.session.user = {
-    id: user.id,
-    username: user.username,
-  };
-  req.session.save(() => {
-    res.redirect("/hall");
+  req.session.regenerate((error) => {
+    if (error) return next(error);
+    req.session.user = { id: user.id, username: user.username };
+    req.session.save((err) => err ? next(err) : res.redirect("/hall"));
   });
 }
 
-export function logout(req, res) {
-  req.session.destroy();
-  res.redirect("/");
+export function logout(req, res, next) {
+  req.session.destroy((error) => error ? next(error) : res.redirect("/"));
 }

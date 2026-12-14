@@ -88,7 +88,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // Real-time Ability, Saving Throw, Skill, and Spell Save DC / Attack Bonus Recalculator
     window.recalculateDynamicStats = function () {
         const pb = window.proficiencyBonus || 2;
-        const spellAbilityKey = (window.spellcastingAbilityKey || 'int').toLowerCase();
+        const raw = window.spellcastingAbilityKey;
+        const spellAbilityKey = ({int:'intelligence', wis:'wisdom', cha:'charisma'})[raw] || raw;
 
         // 1. Recalculate Ability Modifiers
         const mods = {};
@@ -163,50 +164,32 @@ document.addEventListener('DOMContentLoaded', () => {
         if (checkbox) checkbox.checked = bubble.classList.contains('filled');
     };
 
-    function saveOriginalValues() {
-        originalValues = {};
-        form.querySelectorAll('input, select, textarea').forEach(input => {
-            if (input.name) {
-                if (input.type === 'checkbox') {
-                    originalValues[input.name] = input.checked;
-                } else {
-                    originalValues[input.name] = input.value;
-                }
-            }
-        });
-        const equipItems = equipmentList.querySelectorAll('.equipment-item');
-        originalValues.equipment = [];
-        equipItems.forEach(item => {
-            const nameEl = item.querySelector('[name$="[name]"]');
-            const qtyEl = item.querySelector('[name$="[quantity]"]');
-            if (nameEl && qtyEl) {
-                originalValues.equipment.push({
-                    name: nameEl.value,
-                    quantity: qtyEl.value
-                });
-            }
-        });
-        const featItems = featuresList.querySelectorAll('.feature-item');
-        originalValues.features = [];
-        featItems.forEach(item => {
-            const nameEl = item.querySelector('[name$="[name]"]');
-            const descEl = item.querySelector('[name$="[description]"]');
-            if (nameEl && descEl) {
-                originalValues.features.push({
-                    name: nameEl.value,
-                    description: descEl.value
-                });
-            }
-        });
-        originalValues.portrait = document.getElementById('portrait-data') ? document.getElementById('portrait-data').value : '';
-        originalValues.portraitSrc = document.getElementById('portrait-img') ? document.getElementById('portrait-img').src : '';
-        originalValues.moniker = document.getElementById('character-moniker') ? document.getElementById('character-moniker').value : '';
-        originalValues.theme = document.getElementById('theme-input') ? document.getElementById('theme-input').value : 'classic';
-        originalValues.customSections = JSON.parse(JSON.stringify(customSections));
+    function snapshotRows() {
+        return {
+            equipment: Array.from(equipmentList.querySelectorAll('.equipment-item'), (row) => ({
+                index: row.dataset.original,
+                name: row.querySelector('[name$="[name]"]').value,
+                quantity: Number(row.querySelector('[name$="[quantity]"]').value),
+            })).filter(row => row.name),
+            features: Array.from(featuresList.querySelectorAll('.feature-item'), (row) => ({
+                index: row.dataset.original,
+                name: row.querySelector('input').value,
+                description: row.querySelector('textarea').value,
+            })).filter(row => row.name),
+            cantrips: Array.from(form.querySelectorAll('.cantrip-item input[type=text]'), input => ({ name: input.value })).filter(row => row.name),
+            spells: Array.from(form.querySelectorAll('.spell-item'), row => ({
+                name: row.querySelector('.spell-name-input').value,
+                level: row.querySelector('.spell-level-input').value,
+            })).filter(row => row.name),
+        };
     }
 
     function enableEditing() {
-        saveOriginalValues();
+        originalValues = snapshotRows();
+        for (const key of ["initiative", "armorClass", "passivePerception", "otherProficienciesText", "portrait"]) {
+            originalValues[key] = form.elements.namedItem(key).value;
+        }
+        form.querySelectorAll('textarea[readonly]').forEach(el => el.removeAttribute('readonly'));
         isEditing = true;
 
         featuresList.querySelectorAll('input, textarea').forEach(el => {
@@ -217,7 +200,7 @@ document.addEventListener('DOMContentLoaded', () => {
             el.removeAttribute('readonly');
             el.classList.add('edit-active');
         });
-        form.querySelectorAll('input[readonly], select[readonly]').forEach(input => {
+        form.querySelectorAll('input[readonly]:not([name="proficiencyBonus"]):not([name="spellSaveDC"]):not([name="spellAttackBonus"]), select[readonly]').forEach(input => {
             input.removeAttribute('readonly');
             input.classList.add('edit-active');
         });
@@ -318,76 +301,6 @@ document.addEventListener('DOMContentLoaded', () => {
         if (typeof renderCustomSections === 'function') renderCustomSections();
     }
 
-    function restoreOriginalValues() {
-        if (!originalValues || Object.keys(originalValues).length === 0) return;
-
-        form.querySelectorAll('input, textarea, select').forEach(input => {
-            if (input.name && originalValues.hasOwnProperty(input.name)) {
-                if (input.type === 'checkbox') {
-                    input.checked = originalValues[input.name];
-                } else {
-                    input.value = originalValues[input.name];
-                }
-            }
-        });
-
-        const inspBubble = document.getElementById('inspiration-bubble');
-        if (inspBubble) {
-            inspBubble.classList.toggle('filled', originalValues['inspiration'] || false);
-        }
-
-        form.querySelectorAll('[data-save]').forEach(bubble => {
-            const name = bubble.dataset.save;
-            const checkbox = form.querySelector(`input[name="savingThrows[${name}]"]`);
-            if (checkbox && originalValues[`savingThrows[${name}]`] !== undefined) {
-                bubble.classList.toggle('filled', originalValues[`savingThrows[${name}]`]);
-                checkbox.checked = originalValues[`savingThrows[${name}]`];
-            }
-        });
-
-        form.querySelectorAll('[data-skill]').forEach(bubble => {
-            const name = bubble.dataset.skill;
-            const checkbox = form.querySelector(`input[name="skills[${name}]"]`);
-            if (checkbox && originalValues[`skills[${name}]`] !== undefined) {
-                bubble.classList.toggle('filled', originalValues[`skills[${name}]`]);
-                checkbox.checked = originalValues[`skills[${name}]`];
-            }
-        });
-
-        if (originalValues.equipment) {
-            equipmentList.innerHTML = '';
-            originalValues.equipment.forEach((eq, idx) => {
-                addEquipmentHTML(idx, eq.name, eq.quantity, false);
-            });
-            equipmentCount = originalValues.equipment.length;
-        }
-        if (originalValues.features) {
-            featuresList.innerHTML = '';
-            originalValues.features.forEach((f, idx) => {
-                addFeatureHTML(idx, f.name, f.description, false);
-            });
-            featureCount = originalValues.features.length;
-        }
-        if (document.getElementById('portrait-data')) {
-            document.getElementById('portrait-data').value = originalValues.portrait || '';
-        }
-        if (document.getElementById('portrait-img')) {
-            document.getElementById('portrait-img').src = originalValues.portraitSrc || '/images/aasimar_artificer.png';
-        }
-        if (document.getElementById('character-moniker')) {
-            document.getElementById('character-moniker').value = originalValues.moniker || '';
-        }
-        if (document.getElementById('theme-input')) {
-            document.getElementById('theme-input').value = originalValues.theme || 'classic';
-            changeTheme(originalValues.theme || 'classic');
-        }
-        if (originalValues.customSections) {
-            customSections = JSON.parse(JSON.stringify(originalValues.customSections));
-        }
-
-        updatePreviews();
-    }
-
     window.addFeatureHTML = function (idx, name, description, editMode = false) {
         const div = document.createElement('div');
         div.className = 'feature-item';
@@ -450,6 +363,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const items = equipmentList.querySelectorAll('.equipment-item');
         items.forEach((item, i) => {
             item.dataset.index = i;
+            item.querySelector('.equipment-delete').onclick = () => removeEquipment(i);
             item.querySelectorAll('input').forEach(input => {
                 input.name = input.name.replace(/equipment\[\d+\]/, `equipment[${i}]`);
             });
@@ -578,13 +492,13 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     cancelEdit.addEventListener('click', (e) => {
         e.preventDefault();
-        restoreOriginalValues();
-        disableEditing();
+        location.reload();
     });
 
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
 
+        if (!isEditing || saveBtn.disabled) return;
         const formData = new FormData(form);
         const data = {};
 
@@ -611,15 +525,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         data.inspiration = formData.has('inspiration');
 
-        data.equipment = [];
-        const equipItems = equipmentList.querySelectorAll('.equipment-item');
-        equipItems.forEach(item => {
-            const name = item.querySelector('[name$="[name]"]').value;
-            const quantity = parseInt(item.querySelector('[name$="[quantity]"]').value) || 1;
-            if (name) {
-                data.equipment.push({ name, quantity });
-            }
-        });
+        data.abilityTotals = true;
+        data.revision = window.characterRevision;
+        form.querySelectorAll('input[name^="deathSave"]').forEach(cb => data[cb.name] = cb.checked);
 
         data.savingThrows = {};
         form.querySelectorAll('input[name^="savingThrows["]').forEach(cb => {
@@ -647,34 +555,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
         data.otherProficiencies = data.otherProficienciesText ? data.otherProficienciesText.split('\n').filter(p => p.trim()) : [];
 
-        data.features = [];
-        const featureItems = featuresList.querySelectorAll('.feature-item');
-        featureItems.forEach(item => {
-            const name = item.querySelector('[name$="[name]"]').value;
-            const description = item.querySelector('[name$="[description]"]').value;
-            if (name) {
-                data.features.push({ name, description });
-            }
-        });
+        for (const [key, rows] of Object.entries(snapshotRows())) {
+            if (JSON.stringify(originalValues[key]) === JSON.stringify(rows)) delete data[key];
+            else data[key] = rows;
+        }
 
-        data.cantrips = [];
-        document.querySelectorAll('.cantrip-item').forEach(item => {
-            const name = item.querySelector('input[type="text"]').value;
-            if (name) data.cantrips.push({ name });
-        });
-
-        data.spells = [];
-        document.querySelectorAll('.spell-item').forEach(item => {
-            const name = item.querySelector('.spell-name-input').value;
-            const level = item.querySelector('.spell-level-input').value;
-            if (name) data.spells.push({ name, level });
-        });
-
+        for (const key of ["initiative", "armorClass", "passivePerception", "portrait"]) {
+            if (data[key] === originalValues[key]) delete data[key];
+        }
+        if (data.otherProficienciesText === originalValues.otherProficienciesText) delete data.otherProficiencies;
         data.moniker = document.getElementById('character-moniker') ? document.getElementById('character-moniker').value : '';
         data.theme = document.getElementById('theme-input') ? document.getElementById('theme-input').value : 'classic';
         data.customSections = customSections;
 
         try {
+            saveBtn.disabled = true;
             const response = await fetch(`/character/${window.characterId}`, {
                 method: 'PUT',
                 headers: {
@@ -692,6 +587,8 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } catch (err) {
             alert('Error saving: ' + err.message);
+        } finally {
+            saveBtn.disabled = false;
         }
     });
 
@@ -730,6 +627,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function parseDndTags(text) {
         if (!text) return "";
+        text = escapeHtml(text);
         let parsed;
         if (window.Tags && typeof window.Tags.renderTags === 'function') {
             parsed = window.Tags.renderTags(text, tooltipTrigger);
@@ -910,8 +808,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 desc = flattenSpellEntries(data.entries);
             } else if (type === 'item') {
                 if (P) {
-                    const valueStr = P.itemValueToFull(data.value, { isShortForm: true });
-                    const weightStr = P.itemWeightToFull(data.weight);
+                    const valueStr = P.itemValueToFull(data, { isShortForm: true });
+                    const weightStr = P.itemWeightToFull(data);
                     meta = `Item | Value: ${valueStr || '—'} | Weight: ${weightStr || '—'}`;
                 } else {
                     meta = `Item | Value: ${data.value || '—'} | Weight: ${data.weight || '—'}`;
@@ -949,7 +847,7 @@ document.addEventListener('DOMContentLoaded', () => {
       `;
             updatePosition();
         } catch (err) {
-            tooltip.innerHTML = `<div class="rpg-tooltip-title">${name}</div><div class="rpg-tooltip-desc">No additional details found.</div>`;
+            tooltip.innerHTML = `<div class="rpg-tooltip-title">${escapeHtml(name)}</div><div class="rpg-tooltip-desc">No additional details found.</div>`;
             updatePosition();
         }
     });
@@ -1028,6 +926,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         customSections.forEach((sec) => {
+            if (!/^[a-zA-Z0-9_-]+$/.test(sec.id)) return;
             const card = document.createElement('div');
             let typeClass = 'custom-section-card';
             if (sec.type === 'note') typeClass += ' section-sticky-note';
@@ -1091,7 +990,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             oninput="updateCustomSectionContent('${sec.id}', this.value)">${escapeHtml(sec.content || '')}</textarea>
                     `;
                 } else {
-                    const rendered = typeof renderMarkdown === 'function' ? renderMarkdown(sec.content || '') : parseDndTags(sec.content || '');
+                    const rendered = typeof renderMarkdown === 'function' ? renderMarkdown(escapeHtml(sec.content || '')) : parseDndTags(sec.content || '');
                     contentHTML = `
                         <div class="custom-section-rendered text-sm leading-relaxed">${rendered}</div>
                     `;

@@ -236,7 +236,7 @@ export class TracedValue {
     for (const mod of this.modifiers) {
       switch (mod.stacking) {
         case STACKING_MODES.REPLACE:
-          replaceValue += mod.value;
+          replaceValue = mod.value;
           break;
         case STACKING_MODES.STACK:
           stackValue += mod.value;

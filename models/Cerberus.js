@@ -112,7 +112,7 @@ export class Cerberus {
     this.detectSelectableChoices(entity, descriptionText, report, loader);
 
     // 3. Parse 5etools additionalSpells structure
-    this.parseAdditionalSpells(entity, descriptionText, report, loader);
+    this.parseAdditionalSpells(entity, descriptionText, report, loader, options.level);
 
     // 4. Class & Subclass Feature Expansion (retrieve child features up to level)
     if (loader) {
@@ -176,6 +176,7 @@ export class Cerberus {
       aggregatedSelectableChoices: [],
     };
 
+    const level = character.getTotalLevel?.() || 1;
     if (character.race) {
       const raceName = character.race.sourceName || character.race.name;
       const raceSource = (character.race.sourceId && character.race.sourceId.includes("|"))
@@ -183,7 +184,7 @@ export class Cerberus {
         : (character.race.source || "PHB");
       const raceData = loader.getRace(raceName, raceSource);
       if (raceData) {
-        fullReport.raceReport = this.watchChoice(raceData, loader);
+        fullReport.raceReport = this.watchChoice(raceData, loader, { level });
       }
     }
 
@@ -192,9 +193,9 @@ export class Cerberus {
       const srSource = (character.subrace.sourceId && character.subrace.sourceId.includes("|"))
         ? character.subrace.sourceId.split("|")[1]
         : (character.subrace.source || "PHB");
-      const srData = loader.getSubrace(srName, srSource);
+      const srData = loader.getSubrace(srName, srSource, character.race?.sourceName);
       if (srData) {
-        fullReport.subraceReport = this.watchChoice(srData, loader);
+        fullReport.subraceReport = this.watchChoice(srData, loader, { level });
       }
     }
 
@@ -206,7 +207,7 @@ export class Cerberus {
           : (bg.source || "PHB");
         const bgData = loader.getBackground(bgName, bgSource);
         if (bgData) {
-          fullReport.backgroundReports.push(this.watchChoice(bgData, loader));
+          fullReport.backgroundReports.push(this.watchChoice(bgData, loader, { level }));
         }
       });
     }
@@ -214,15 +215,15 @@ export class Cerberus {
     if (character.classes) {
       character.classes.forEach((c) => {
         const cName = c.name || c.className;
-        const cSource = c.source || "PHB";
+        const cSource = c.classSource || c.source || "PHB";
         const cLevel = c.level || 1;
         const cData = loader.getClass(cName, cSource);
         if (cData) {
           fullReport.classReports.push(this.watchChoice(cData, loader, { level: cLevel }));
         }
 
-        if (c.subclass) {
-          const scData = loader.getSubclass(cName, c.subclass, c.subclassSource || cSource);
+        if (c.subclassName || c.subclass) {
+          const scData = loader.getSubclass(cName, c.subclassName || c.subclass, c.subclassSource || cSource);
           if (scData) {
             fullReport.classReports.push(this.watchChoice(scData, loader, { level: cLevel }));
           }
@@ -233,10 +234,10 @@ export class Cerberus {
     if (character.feats) {
       character.feats.forEach((f) => {
         const fName = typeof f === "string" ? f : (f.name || f.sourceName);
-        const fSource = typeof f === "object" ? (f.source || "PHB") : "PHB";
+        const fSource = typeof f === "object" ? (f.source?.sourceId?.split("|").at(-1) || f.source || "PHB") : "PHB";
         const fData = loader.getFeat(fName, fSource);
         if (fData) {
-          fullReport.featReports.push(this.watchChoice(fData, loader));
+          fullReport.featReports.push(this.watchChoice(fData, loader, { level }));
         }
       });
     }
@@ -389,7 +390,7 @@ export class Cerberus {
         /can\s+cast\s+{@spell/i.test(descText) ||
         /is\s+added\s+to\s+your\s+known\s+spells/i.test(descText);
 
-      if (isAutoGranted && !/choose\s+one\s+spell/i.test(descText)) {
+      if (!entity.additionalSpells && isAutoGranted && !/choose\s+one\s+spell/i.test(descText)) {
         grants.spells.push({
           name: st.name,
           source: st.source || "PHB",
@@ -415,7 +416,7 @@ export class Cerberus {
   /**
    * Parse 5etools additionalSpells structure (innate, known, prepared, expanded)
    */
-  static parseAdditionalSpells(entity, descText, report, loader) {
+  static parseAdditionalSpells(entity, descText, report, loader, level = 20) {
     if (!entity.additionalSpells || !Array.isArray(entity.additionalSpells)) return;
 
     const grants = report.autoGrants;
@@ -472,7 +473,10 @@ export class Cerberus {
 
       ["innate", "known", "prepared"].forEach((key) => {
         if (addSp[key]) {
-          extractSpellsAndChoices(addSp[key]);
+          for (const [gate, spells] of Object.entries(addSp[key])) {
+            if (Number(gate) > level) continue;
+            extractSpellsAndChoices(spells);
+          }
         }
       });
 

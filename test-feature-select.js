@@ -127,4 +127,4 @@ async function test() {
     console.log('\n=== Test Complete ===');
 }
 
-test().catch(console.error);
+test().catch((error) => { console.error(error); process.exitCode = 1; });

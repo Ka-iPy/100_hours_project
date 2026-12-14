@@ -1,19 +1,31 @@
+import { gzipSync } from "node:zlib";
+
 import { CharacterBuilder } from "../models/CharacterBuilder.js";
 import { Character, Equipment, TracedFeature, Spellbook } from "../models/Character.js";
 import loader from "../data/loader.js";
-import { Cerberus } from "../models/Cerberus.js";
-import { Tags } from "../utils/parser.js";
-import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
-import { readFileSync } from "fs";
-import { fileURLToPath } from "url";
-import { dirname, join } from "path";
+import SpellListResolver from "../models/SpellListResolver.js";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-const TEMPLATE_PATH = join(__dirname, "..", "templates", "character-sheet.pdf");
+async function ownedCharacter(req, id) {
+  const owner = req.session?.user?.id;
+  if (!owner) return null;
+  const character = await Character.load(id);
+  return character && (character.playerID || character.player) === owner ? character : null;
+}
+
+// The wizard contains only shared catalog data. Never cache session-specific HTML here.
+let wizardPage;
+function sendWizard(req, res) {
+  res.type("html").vary("Accept-Encoding");
+  if (req.acceptsEncodings("gzip")) {
+    res.set("Content-Encoding", "gzip");
+    return res.send(wizardPage.gzip);
+  }
+  return res.send(wizardPage.html);
+}
 
 export default {
-  getCharacterCreator: async (req, res) => {
+  getCharacterCreator: async (req, res, next) => {
+    if (wizardPage) return sendWizard(req, res);
     await loader.loadAll();
     const safeStringify = (obj) => JSON.stringify(obj).replace(/<\/script>/gi, "<\\/script>");
 
@@ -62,6 +74,10 @@ export default {
       feats,
       alignments,
       abilities,
+    }, (err, html) => {
+      if (err) return next(err);
+      wizardPage = { html, gzip: gzipSync(html) };
+      sendWizard(req, res);
     });
   },
 
@@ -90,8 +106,34 @@ export default {
         selectedCantrips = [],
         selectedSpells = [],
         equipmentChoices = [],
-      } = req.body;
+      } = req.body || {};
 
+      if (![name, race, className, background].every((v) => typeof v === "string" && v.trim()) ||
+          (subrace && typeof subrace !== "string") ||
+          !Number.isInteger(Number(level)) || level < 1 || level > 20 ||
+          loader.getRace(race, raceSource)?.source !== raceSource ||
+          loader.getClass(className, classSource)?.source !== classSource ||
+          loader.getBackground(background, backgroundSource)?.source !== backgroundSource ||
+          (subrace && !loader.getSubrace(subrace, subraceSource || raceSource, race, raceSource)) ||
+          (subclass && !loader.subclasses.some((sc) => sc.name === subclass && sc.className === className &&
+            sc.classSource === classSource && sc.source === (subclassSource || classSource))) ||
+          ![feats, selectedCantrips, selectedSpells, equipmentChoices, charCreationOptions].every(Array.isArray) ||
+          ![...selectedCantrips, ...selectedSpells, ...charCreationOptions].every((row) => typeof row?.name === "string") ||
+          equipmentChoices.some((row) => !Number.isInteger(row?.groupIndex)) ||
+          !stats || Array.isArray(stats) || Object.values(stats).some((v) => !Number.isInteger(v) || v < 1 || v > 30)) {
+        return res.status(400).json({ error: "Invalid character selections or level." });
+      }
+      const scores = ABILITIES.map((key) => stats[key]);
+      const costs = [0, 1, 2, 3, 4, 5, 7, 9];
+      if ((req.body.abilityMode === "pointbuy" && (scores.some((n) => n == null || n < 8 || n > 15) ||
+            scores.reduce((total, n) => total + costs[n - 8], 0) > 27)) ||
+          (req.body.abilityMode === "array" && scores.sort((a, b) => b - a).join() !== "15,14,13,12,10,8")) {
+        return res.status(400).json({ error: "Invalid ability score allocation." });
+      }
+      const selectedFeats = feats.map((f) => typeof f === "string" ? JSON.parse(f) : f);
+      if (selectedFeats.some((f) => typeof f?.name !== "string" || !loader.getFeat(f.name, f.source))) {
+        return res.status(400).json({ error: "Invalid feat." });
+      }
       const builder = new CharacterBuilder(loader);
       const character = builder.build({
         name,
@@ -106,12 +148,13 @@ export default {
           {
             name: className,
             source: classSource,
-            level: parseInt(level),
+            level: Number(level),
+            role: req.body.role,
             subclass,
             subclassSource,
           },
         ],
-        feats: feats.map((f) => (typeof f === "string" ? JSON.parse(f) : f)),
+        feats: selectedFeats,
         charCreationOptions,
         abilityScores: stats,
         alignment,
@@ -119,19 +162,34 @@ export default {
         selectedSpells,
         equipmentChoices,
       });
+      if (selectedSpells.length || selectedCantrips.length) {
+        const ability = character.spellbooks[className]?.spellcastingAbility;
+        const context = new SpellListResolver(loader).getSpellSelectionContext(
+          className, classSource, Number(level), subclass, subclassSource,
+          character.abilityScores.getModifier(ability), req.body.role,
+        );
+        const valid = (picks, options, max) => picks.length <= max &&
+          new Set(picks.map((p) => p.name)).size === picks.length &&
+          picks.every((p) => options.some((s) => s.name === p.name && (!p.source || s.source === p.source)));
+        if (!context || !valid(selectedSpells, context.spells, context.numSelectable) ||
+            !valid(selectedCantrips, context.cantrips, context.numCantrips)) {
+          return res.status(400).json({ error: "Review spell selections for this class and level." });
+        }
+      }
+      character.experience = Math.max(0, Number(experience) || 0);
       await character.save();
       res.status(201).json(character);
     } catch (err) {
-      console.log(err);
+      if (err instanceof SyntaxError) return res.status(400).json({ error: "Invalid character input." });
       console.error("Error creating character:", err);
-      res.status(500).json({ error: err.message, stack: err.stack });
+      res.status(500).json({ error: "Unable to create character." });
     }
   },
 
   getCharacter: async (req, res) => {
     try {
       const { id } = req.params;
-      const character = await Character.load(id);
+      const character = await ownedCharacter(req, id);
       if (!character) {
         return res
           .status(404)
@@ -149,48 +207,42 @@ export default {
   updateCharacter: async (req, res) => {
     try {
       const { id } = req.params;
-      const character = await Character.load(id);
+      const character = await ownedCharacter(req, id);
       if (!character) {
         return res.status(404).json({ error: "Character not found" });
       }
 
-      const updates = req.body;
+      const updates = req.body || {};
+      if (updates.revision != null && Number(updates.revision) !== character.revision) {
+        return res.status(409).json({ error: "Sheet changed. Reload before saving." });
+      }
+      if (updates.customSections != null && (!Array.isArray(updates.customSections) ||
+          updates.customSections.some((s) => !s || !/^[a-zA-Z0-9_-]+$/.test(s.id) ||
+            (s.type === "table" && (!Array.isArray(s.headers) || !Array.isArray(s.rows) || !s.rows.every(Array.isArray)))))) {
+        return res.status(400).json({ error: "Invalid sections" });
+      }
 
-      const simpleFields = [
-        "name",
-        "player",
-        "alignment",
-        "experience",
-        "maxHitPoints",
-        "currentHitPoints",
-        "tempHitPoints",
-        "passivePerception",
-        "spellSaveDC",
-        "spellAttackBonus",
-        "portrait",
-      ];
-      simpleFields.forEach((field) => {
-        if (updates.hasOwnProperty(field)) {
-          if (["inspiration"].includes(field)) {
-            character[field] = !!updates[field];
-          } else if (
-            [
-              "maxHitPoints",
-              "currentHitPoints",
-              "tempHitPoints",
-              "experience",
-              "passivePerception",
-              "spellSaveDC",
-              "spellAttackBonus",
-            ].includes(field)
-          ) {
-            character[field] = parseInt(updates[field], 10) || 0;
-          } else {
-            character[field] = updates[field];
-          }
+      for (const field of ["name", "alignment", "portrait", "moniker", "theme"]) {
+        if (!Object.hasOwn(updates, field)) continue;
+        if (typeof updates[field] !== "string") return res.status(400).json({ error: "Invalid " + field });
+        character[field] = updates[field];
+      }
+      for (const field of ["experience", "maxHitPoints", "currentHitPoints", "tempHitPoints", "passivePerception"]) {
+        if (!Object.hasOwn(updates, field)) continue;
+        const number = Number(updates[field]);
+        if (!Number.isSafeInteger(number)) return res.status(400).json({ error: "Invalid " + field });
+        character[field] = number;
+      }
+      for (const field of ["equipment", "features", "cantrips", "spells"]) {
+        const rows = updates[field];
+        if (rows !== undefined && (!Array.isArray(rows) || rows.some((row) =>
+            typeof row?.name !== "string" || (row.index != null && !/^[0-9]+$/.test(row.index))))) {
+          return res.status(400).json({ error: "Invalid " + field });
         }
-      });
-      // I really don't like using topeof here
+      }
+      const initialDex = character.abilityScores.getModifier("dexterity");
+      const initialPerception = character.proficiencies.getSkillModifier("perception",
+        character.abilityScores.getModifier("wisdom"), character.calculateProficiencyBonus());
       if (typeof updates.armorClass !== "undefined") {
         const val = parseInt(updates.armorClass, 10);
         if (!isNaN(val)) character.armorClass.baseValue = val;
@@ -216,20 +268,18 @@ export default {
       }
 
       if (updates.currency) {
-        character.currency = {
-          cp: parseInt(updates.currency.cp, 10) || 0,
-          sp: parseInt(updates.currency.sp, 10) || 0,
-          ep: parseInt(updates.currency.ep, 10) || 0,
-          gp: parseInt(updates.currency.gp, 10) || 0,
-          pp: parseInt(updates.currency.pp, 10) || 0,
-        };
+        for (const coin of Object.keys(character.currency)) {
+          if (Object.hasOwn(updates.currency, coin)) character.currency[coin] = Number(updates.currency[coin]) || 0;
+        }
       }
 
       if (updates.abilityScores) {
         Object.keys(updates.abilityScores).forEach((ability) => {
           const value = parseInt(updates.abilityScores[ability], 10);
           if (!isNaN(value) && value >= 1 && value <= 30) {
-            character.abilityScores.setBase(ability, value);
+            const scores = character.abilityScores;
+            const adjustment = updates.abilityTotals ? scores.getTotal(ability) - scores.scores[ability] : 0;
+            scores.setBase(ability, value - adjustment);
           }
         });
       }
@@ -243,6 +293,7 @@ export default {
 
       if (updates.skills) {
         Object.keys(updates.skills).forEach((skill) => {
+          if (!Object.hasOwn(SKILL_ABILITIES, skill)) return;
           if (!character.proficiencies.skills[skill]) {
             character.proficiencies.skills[skill] = {
               proficient: false,
@@ -256,6 +307,7 @@ export default {
 
       if (updates.skillExpertise) {
         Object.keys(updates.skillExpertise).forEach((skill) => {
+          if (!Object.hasOwn(SKILL_ABILITIES, skill)) return;
           if (!character.proficiencies.skills[skill]) {
             character.proficiencies.skills[skill] = {
               proficient: false,
@@ -267,82 +319,65 @@ export default {
         });
       }
 
+      const dexDelta = character.abilityScores.getModifier("dexterity") - initialDex;
+      if (updates.initiative == null) character.initiative.baseValue += dexDelta;
+      if (updates.armorClass == null) character.armorClass.baseValue += dexDelta;
+      if (updates.passivePerception == null) {
+        character.passivePerception += character.proficiencies.getSkillModifier("perception",
+          character.abilityScores.getModifier("wisdom"), character.calculateProficiencyBonus()) - initialPerception;
+      }
       if (updates.equipment) {
         character.equipment = updates.equipment.map((e) => {
-          const existing = character.equipment.find(
-            (eq) => eq.item?.name === e.name,
-          );
+          const existing = e.index == null ? null : character.equipment[e.index];
           if (existing) {
+            if (existing.item.name !== e.name) existing.item = loader.getItem(e.name) || { name: e.name };
             existing.quantity =
               parseInt(e.quantity, 10) || existing.quantity || 1;
             return existing;
           }
           return new Equipment({
-            item: { name: e.name || "Unknown Item" },
+            item: loader.getItem(e.name || "") || { name: e.name || "Unknown Item" },
             quantity: parseInt(e.quantity, 10) || 1,
           });
         });
       }
 
-      if (updates.spellSlots) {
-        const sbKeys = Object.keys(character.spellbooks || {});
-        if (sbKeys.length > 0) {
-          const mainSB = character.spellbooks[sbKeys[0]];
-          if (mainSB && mainSB.slots && mainSB.slots.slots) {
-            Object.keys(updates.spellSlots).forEach((lvl) => {
-              const slotData = updates.spellSlots[lvl];
-              if (mainSB.slots.slots[lvl]) {
-                if (typeof slotData.max === "number") {
-                  mainSB.slots.slots[lvl].max = slotData.max;
-                }
-                if (typeof slotData.used === "number") {
-                  mainSB.slots.slots[lvl].used = slotData.used;
-                }
-              }
-            });
+      let book = Object.values(character.spellbooks)[0];
+      const slots = Object.entries(updates.spellSlots || {});
+      if (!book && (updates.cantrips?.length || updates.spells?.length || slots.some(([, v]) => Number(v.max)))) {
+        book = character.spellbooks.Custom = new Spellbook();
+      }
+      if (book) {
+        for (const [level, change] of slots) {
+          if (!/^[1-9]$/.test(level)) return res.status(400).json({ error: "Invalid slot level" });
+          const slot = book.slots.slots[level];
+          const max = Number(change.max ?? slot.max);
+          const used = Number(change.used ?? slot.used);
+          if (![max, used].every(Number.isSafeInteger) || used < 0 || used > max) {
+            return res.status(400).json({ error: "Invalid spell slot counts" });
+          }
+          Object.assign(slot, { max, used });
+        }
+        const resolve = (entry, previous, level) => {
+          const prior = previous.find((spell) => spell.name === entry.name);
+          if (prior) return prior;
+          const raw = loader.getSpell(entry.name, entry.source);
+          return { name: entry.name, level: raw?.level ?? level, source: raw?.source, school: raw?.school };
+        };
+        if (updates.cantrips) book.cantripsKnown = updates.cantrips.map((entry) => resolve(entry, book.cantripsKnown, 0));
+        if (updates.spells) {
+          const names = new Set(updates.spells.map((entry) => entry.name));
+          const previous = [...book.known, ...book.prepared];
+          book.known = book.known.filter((spell) => names.has(spell.name));
+          book.prepared = book.prepared.filter((spell) => names.has(spell.name));
+          for (const entry of updates.spells) {
+            if (!previous.some((spell) => spell.name === entry.name)) book.known.push(resolve(entry, [], Number(entry.level) || 1));
           }
         }
-      }
-
-      if (updates.cantrips || updates.spells) {
-        let sbKeys = Object.keys(character.spellbooks || {});
-        if (sbKeys.length === 0) {
-          character.spellbooks["Custom"] = new Spellbook();
-          sbKeys = ["Custom"];
-        }
-        const mainSB = character.spellbooks[sbKeys[0]];
-
-        if (updates.cantrips) {
-          mainSB.cantripsKnown = [];
-          updates.cantrips.forEach(c => {
-            if (c.name) {
-              const spellData = loader.getSpell(c.name);
-              mainSB.cantripsKnown.push({
-                name: c.name,
-                source: spellData ? spellData.source : null,
-                level: 0,
-                school: spellData ? spellData.school : null,
-              });
-            }
-          });
-        }
-
-        if (updates.spells) {
-          mainSB.known = [];
-          mainSB.prepared = [];
-          updates.spells.forEach(s => {
-            if (s.name) {
-              const spellData = loader.getSpell(s.name);
-              const spellInfo = {
-                name: s.name,
-                source: spellData ? spellData.source : null,
-                level: spellData ? spellData.level : (parseInt(s.level) || 1),
-                school: spellData ? spellData.school : null,
-              };
-              mainSB.known.push(spellInfo);
-              mainSB.prepared.push(spellInfo);
-            }
-          });
+        if (book.spellcastingAbility) {
+          const bonus = character.calculateProficiencyBonus() + character.abilityScores.getModifier(book.spellcastingAbility);
+          book.spellSaveDC = 8 + bonus;
+          book.spellAttackBonus = bonus;
         }
       }
 
@@ -364,41 +399,34 @@ export default {
         Array.isArray(updates.otherProficiencies)
       ) {
         character.otherProficiencies = updates.otherProficiencies;
+        character.customProficiencies = true;
       }
 
       if (updates.features && Array.isArray(updates.features)) {
-        character.features = updates.features.map((f, idx) => {
-          const existing = character.features.find((ex) => ex.name === f.name);
-          if (existing) {
-            existing.description = f.description || existing.description;
-            return existing;
-          }
-          return new TracedFeature({
-            name: f.name || `Custom Feature ${idx + 1}`,
-            description: f.description || "",
-            source: null,
-            active: true,
-            selectable: false,
-            category: "CUSTOM",
-          });
+        const originalFeatures = character.features;
+        const originals = new Map(character.features.map((feature, i) => [
+          JSON.stringify([feature.name, feature.source?.sourceId, feature.source?.level]), i,
+        ]));
+        const retained = character.features.filter((feature) => !["REAL_FEATURE", "CUSTOM"].includes(feature.category));
+        const edited = updates.features.map((f) => {
+          const existing = f.index == null ? null : character.features[f.index];
+          if (!existing) return new TracedFeature({ name: f.name, description: f.description, category: "CUSTOM" });
+          existing.name = f.name;
+          if (f.description !== stripHtmlTags(String(existing.description || ""))) existing.description = f.description;
+          return existing;
         });
-      }
-
-      if (typeof updates.moniker !== "undefined") {
-        character.moniker = updates.moniker;
-      }
-      if (typeof updates.theme !== "undefined") {
-        character.theme = updates.theme;
-      }
-      if (typeof updates.customSections !== "undefined") {
-        try {
-          character.customSections = typeof updates.customSections === "string"
-            ? JSON.parse(updates.customSections)
-            : updates.customSections;
-        } catch (e) {
-          console.error("Error parsing customSections:", e);
+        character.features = [...retained, ...edited];
+        for (const cl of character.classes) {
+          cl.features = cl.features.map((feature) => {
+            const key = JSON.stringify([feature.name, feature.source?.sourceId, feature.source?.level]);
+            const index = originals.get(key);
+            if (index === undefined) return feature;
+            return character.features.find((item) => item === originalFeatures[index]);
+          }).filter(Boolean);
         }
       }
+
+      if (updates.customSections) character.customSections = updates.customSections;
       if (typeof updates.stickers !== "undefined") {
         try {
           character.stickers = typeof updates.stickers === "string"
@@ -412,7 +440,7 @@ export default {
       await character.save();
       res.json(character);
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      res.status(err.status || 500).json({ error: err.message });
     }
   },
 
@@ -421,13 +449,13 @@ export default {
       await loader.loadAll();
 
       const { id, attribute } = req.params;
-      const character = await Character.load(id);
+      const character = await ownedCharacter(req, id);
       if (!character) {
         return res.status(404).json({ error: "Character not found" });
       }
 
       const sources = getAttributeSources(character, attribute);
-      res.json(sources);
+      res.status(sources.error ? 400 : 200).json(sources);
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
@@ -436,7 +464,7 @@ export default {
   deleteCharacter: async (req, res) => {
     try {
       const { id } = req.params;
-      const character = await Character.load(id);
+      const character = await ownedCharacter(req, id);
       if (!character) {
         return res.status(404).json({ error: "Character not found" });
       }
@@ -453,23 +481,14 @@ export default {
     try {
       await loader.loadAll();
       const { id } = req.params;
-      const character = await Character.load(id);
+      const character = await ownedCharacter(req, id);
       if (!character) {
         return res.status(404).json({ error: "Character not found" });
       }
 
       const helpers = buildCharacterViewHelpers(character);
 
-      let portraitBase64 = character.portrait;
-      if (!portraitBase64) {
-        try {
-          const defaultPortraitPath = join(__dirname, "..", "public", "images", "aasimar_artificer.png");
-          const imageBuffer = readFileSync(defaultPortraitPath);
-          portraitBase64 = `data:image/png;base64,${imageBuffer.toString("base64")}`;
-        } catch (err) {
-          console.error("Error reading default portrait:", err);
-        }
-      }
+      const portraitBase64 = character.portrait;
 
       // Format ability scores table
       const abilityRows = helpers.abilityData.map(a =>
@@ -653,7 +672,6 @@ ${customSectionsMarkdown}
       res.status(500).json({ error: err.message });
     }
   },
-  //Up is the pdf generation section
 };
 
 function getAttributeSources(character, attribute) {
@@ -702,7 +720,7 @@ function getAttributeSources(character, attribute) {
       character.getAllFeatures().forEach((feature) => {
         sources.push({
           name: feature.name,
-          source: feature.source.toJSON(),
+          source: feature.source?.toJSON() ?? null,
           description: feature.description,
           active: feature.isActive(),
         });
@@ -725,7 +743,7 @@ function getAttributeSources(character, attribute) {
       Object.entries(character.proficiencies.savingThrows).forEach(
         ([ability, proficient]) => {
           if (proficient) {
-            sources.push({ ability, proficient });
+            sources.push({ ability, proficient, source: character.proficiencies.saveSources[ability] });
           }
         },
       );
@@ -748,334 +766,6 @@ function stripHtmlTags(str) {
     else if (!inTag) out += str[i];
   }
   return out;
-}
-
-// ── Spell school names ──
-const SCHOOL_NAMES = {
-  A: "Abjuration", C: "Conjuration", D: "Divination", EN: "Enchantment",
-  EV: "Evocation", I: "Illusion", N: "Necromancy", T: "Transmutation",
-};
-
-/**
- * Flatten 5etools structured entries into plain text.
- */
-function flattenEntries(entries) {
-  if (!entries) return "";
-  const parts = [];
-  for (const e of entries) {
-    if (typeof e === "string") {
-      // Strip 5etools tags like {@damage 1d6}, {@spell Alarm|PHB}, etc.
-      // (canonical cleaning lives in utils/parser.js -> Renderer.stripTags)
-      parts.push(Tags.stripTags(e));
-    } else if (e.entries) {
-      parts.push(flattenEntries(e.entries));
-    } else if (e.items) {
-      parts.push(flattenEntries(e.items));
-    } else if (e.name && e.entries) {
-      parts.push(`${e.name}: ${flattenEntries(e.entries)}`);
-    } else if (e.name && e.entry) {
-      const txt = typeof e.entry === "string"
-        ? Tags.stripTags(e.entry)
-        : flattenEntries([e.entry]);
-      parts.push(`${e.name}. ${txt}`);
-    }
-  }
-  return parts.join(" ");
-}
-
-/**
- * Format a 5etools time array into a readable string.
- */
-function formatTime(timeArr) {
-  if (!timeArr || !timeArr.length) return "—";
-  const t = timeArr[0];
-  return `${t.number} ${t.unit}`;
-}
-
-/**
- * Format a 5etools range object.
- */
-function formatRange(range) {
-  if (!range) return "—";
-  if (range.type === "point") {
-    const d = range.distance;
-    if (d.type === "self") return "Self";
-    if (d.type === "touch") return "Touch";
-    if (d.type === "sight") return "Sight";
-    return `${d.amount} ${d.type}`;
-  }
-  if (range.type === "special") return "Special";
-  return "—";
-}
-
-/**
- * Format components object.
- */
-function formatComponents(comp) {
-  if (!comp) return "—";
-  const parts = [];
-  if (comp.v) parts.push("V");
-  if (comp.s) parts.push("S");
-  if (comp.m) {
-    const matStr = typeof comp.m === "string" ? comp.m : comp.m.text || "";
-    parts.push(`M (${matStr})`);
-  }
-  return parts.join(", ") || "—";
-}
-
-/**
- * Format duration array.
- */
-function formatDuration(durArr) {
-  if (!durArr || !durArr.length) return "—";
-  const d = durArr[0];
-  if (d.type === "instant") return "Instantaneous";
-  if (d.type === "permanent") return "Until dispelled";
-  if (d.type === "special") return "Special";
-  if (d.type === "timed") {
-    const conc = d.concentration ? "Conc. " : "";
-    return `${conc}${d.duration.amount} ${d.duration.type}${d.duration.amount > 1 ? "s" : ""}`;
-  }
-  return "—";
-}
-
-/**
- * Draw multi-line text with word wrap, returns the Y position after drawing.
- */
-function drawWrappedText(page, text, x, y, maxWidth, fontSize, font, color) {
-  const words = text.split(/\s+/);
-  let line = "";
-  let curY = y;
-  const lineHeight = fontSize + 2;
-
-  for (const word of words) {
-    const testLine = line ? line + " " + word : word;
-    const width = font.widthOfTextAtSize(testLine, fontSize);
-    if (width > maxWidth && line) {
-      page.drawText(line, { x, y: curY, size: fontSize, font, color });
-      curY -= lineHeight;
-      line = word;
-    } else {
-      line = testLine;
-    }
-  }
-  if (line) {
-    page.drawText(line, { x, y: curY, size: fontSize, font, color });
-    curY -= lineHeight;
-  }
-  return curY;
-}
-
-/**
- * Robust spell lookup that avoids skeleton foundry.json duplicates.
- */
-function getSpellDetails(dataLoader, name, source) {
-  const key = `${name}|${source || ""}`.toLowerCase();
-  const matches = dataLoader.spells.filter((s) => {
-    if (source) {
-      return `${s.name}|${s.source}`.toLowerCase() === key;
-    }
-    return s.name.toLowerCase() === name.toLowerCase();
-  });
-  return matches.find((s) => s.entries || s.time) || matches[0] || {};
-}
-
-/**
- * Append spell card pages to the PDF document.
- * Layout: 2 columns × 4 rows per page (8 cards per page).
- */
-async function appendSpellCardPages(pdfDoc, spellData, dataLoader) {
-  const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-  const boldFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-
-  // Collect all spells (cantrips + leveled) with full data
-  const allSpells = [];
-
-  for (const cantrip of (spellData.cantrips || [])) {
-    const full = getSpellDetails(dataLoader, cantrip.name, cantrip.source);
-    allSpells.push({
-      name: cantrip.name,
-      level: 0,
-      school: cantrip.school || full.school || "",
-      ...full,
-    });
-  }
-
-  const leveledSpells = Object.entries(spellData.spellsByLevel || {})
-    .sort(([a], [b]) => Number(a) - Number(b))
-    .flatMap(([lvl, spells]) =>
-      spells.map(s => {
-        const full = getSpellDetails(dataLoader, s.name, typeof s.source === "string" ? s.source : null);
-        return {
-          name: s.name,
-          level: Number(lvl),
-          school: s.school || full.school || "",
-          ...full,
-        };
-      })
-    );
-  allSpells.push(...leveledSpells);
-
-  if (allSpells.length === 0) return;
-
-  // Match the template's page dimensions
-  const firstPage = pdfDoc.getPages()[0];
-  const pageW = firstPage.getWidth();
-  const pageH = firstPage.getHeight();
-  const margin = 30;
-  const cols = 2;
-  const rows = 4;
-  const gap = 10;
-  const cardW = (pageW - 2 * margin - (cols - 1) * gap) / cols;
-  const cardH = (pageH - 2 * margin - (rows - 1) * gap) / rows;
-  const cardsPerPage = cols * rows;
-
-  // Colors
-  const black = rgb(0, 0, 0);
-  const darkGray = rgb(0.3, 0.3, 0.3);
-  const headerBg = rgb(0.15, 0.15, 0.25);
-  const headerText = rgb(1, 1, 1);
-  const borderColor = rgb(0.4, 0.4, 0.5);
-  const metaColor = rgb(0.2, 0.2, 0.4);
-
-  for (let i = 0; i < allSpells.length; i++) {
-    if (i % cardsPerPage === 0) {
-      // Add a new page
-      pdfDoc.addPage([pageW, pageH]);
-    }
-
-    const pageIndex = Math.floor(i / cardsPerPage);
-    const pages = pdfDoc.getPages();
-    const page = pages[pages.length - 1];
-
-    const posInPage = i % cardsPerPage;
-    const col = posInPage % cols;
-    const row = Math.floor(posInPage / cols);
-
-    const x = margin + col * (cardW + gap);
-    const y = pageH - margin - row * (cardH + gap);
-
-    const spell = allSpells[i];
-
-    // --- Card border ---
-    page.drawRectangle({
-      x, y: y - cardH, width: cardW, height: cardH,
-      borderColor, borderWidth: 1,
-    });
-
-    // --- Header bar ---
-    const headerH = 20;
-    page.drawRectangle({
-      x: x + 1, y: y - headerH, width: cardW - 2, height: headerH,
-      color: headerBg,
-    });
-
-    // Spell name in header
-    const displayName = spell.name.length > 28
-      ? spell.name.substring(0, 26) + "…"
-      : spell.name;
-    page.drawText(displayName, {
-      x: x + 6, y: y - headerH + 5,
-      size: 10, font: boldFont, color: headerText,
-    });
-
-    // Level & school on right of header
-    const schoolName = SCHOOL_NAMES[spell.school] || spell.school || "";
-    const levelStr = spell.level === 0
-      ? `Cantrip`
-      : `Lvl ${spell.level}`;
-    const tagStr = `${levelStr} ${schoolName}`;
-    const tagWidth = font.widthOfTextAtSize(tagStr, 7);
-    page.drawText(tagStr, {
-      x: x + cardW - tagWidth - 6, y: y - headerH + 6,
-      size: 7, font, color: rgb(0.75, 0.75, 0.85),
-    });
-
-    // --- Meta info ---
-    const metaStartY = y - headerH - 12;
-    const metaFontSize = 7;
-    const metaLineH = 10;
-    const metaX = x + 6;
-    const metaValX = x + 72;
-
-    const metaFields = [
-      ["Casting Time:", formatTime(spell.time)],
-      ["Range:", formatRange(spell.range)],
-      ["Components:", formatComponents(spell.components)],
-      ["Duration:", formatDuration(spell.duration)],
-    ];
-
-    let curY = metaStartY;
-    for (const [label, value] of metaFields) {
-      page.drawText(label, {
-        x: metaX, y: curY, size: metaFontSize, font: boldFont, color: metaColor,
-      });
-      // Wrap long component lines
-      const valMaxW = cardW - (metaValX - x) - 8;
-      const valWidth = font.widthOfTextAtSize(value, metaFontSize);
-      if (valWidth > valMaxW) {
-        curY = drawWrappedText(page, value, metaValX, curY, valMaxW, metaFontSize, font, darkGray);
-      } else {
-        page.drawText(value, {
-          x: metaValX, y: curY, size: metaFontSize, font, color: darkGray,
-        });
-        curY -= metaLineH;
-      }
-    }
-
-    // --- Separator line ---
-    curY -= 3;
-    page.drawLine({
-      start: { x: x + 6, y: curY },
-      end: { x: x + cardW - 6, y: curY },
-      thickness: 0.5, color: borderColor,
-    });
-    curY -= 8;
-
-    // --- Description ---
-    const descText = flattenEntries(spell.entries);
-    if (descText) {
-      const descMaxW = cardW - 16;
-      const descFontSize = 6.5;
-      const bottomLimit = y - cardH + 6;
-      const availableHeight = curY - bottomLimit;
-      const linesAvailable = Math.floor(availableHeight / (descFontSize + 2));
-      // Truncate description to fit
-      const words = descText.split(/\s+/);
-      let lines = [];
-      let line = "";
-      for (const word of words) {
-        const testLine = line ? line + " " + word : word;
-        const w = font.widthOfTextAtSize(testLine, descFontSize);
-        if (w > descMaxW && line) {
-          lines.push(line);
-          if (lines.length >= linesAvailable) break;
-          line = word;
-        } else {
-          line = testLine;
-        }
-      }
-      if (line && lines.length < linesAvailable) lines.push(line);
-      if (lines.length >= linesAvailable && lines.length > 0) {
-        lines[lines.length - 1] = lines[lines.length - 1].substring(0, lines[lines.length - 1].length - 3) + "...";
-      }
-
-      for (const ln of lines) {
-        page.drawText(ln, {
-          x: x + 8, y: curY, size: descFontSize, font, color: black,
-        });
-        curY -= descFontSize + 2;
-      }
-    }
-
-    // Ritual tag if applicable
-    if (spell.meta?.ritual) {
-      page.drawText("(Ritual)", {
-        x: x + cardW - 40, y: y - cardH + 4,
-        size: 6, font: boldFont, color: metaColor,
-      });
-    }
-  }
 }
 
 const SKILL_ABILITIES = {
@@ -1211,16 +901,17 @@ function buildCharacterViewHelpers(c) {
   if (prof.languages?.length)
     otherProfs.push("Languages: " + prof.languages.join(", "));
 
+  if (c.otherProficiencies.length || c.customProficiencies) otherProfs.splice(0, otherProfs.length, ...c.otherProficiencies);
+
   // Features - include REAL_FEATURE and CUSTOM category
   const features = (c.features || [])
-    .filter((f) => f.category === "REAL_FEATURE" || f.category === "CUSTOM")
     .map((f, idx) => ({
-      id: f.id || idx,
+      id: idx,
       name: f.name,
       description: f.description ? stripHtmlTags(String(f.description)) : "",
       selectable: f.selectable,
       category: f.category,
-    }));
+    })).filter((f) => ["REAL_FEATURE", "CUSTOM"].includes(f.category));
 
   // Equipment
   const equipment = (c.equipment || []).map((e) => ({
@@ -1233,8 +924,6 @@ function buildCharacterViewHelpers(c) {
     properties: e.item?.property || [],
   }));
 
-  const cerberusReport = c.cerberusReport || Cerberus.watchCharacter(c, loader);
-
   // Spellbook & Cerberus Granted Spells
   const sbKeys = Object.keys(c.spellbooks || {});
   const mainSB = sbKeys.length > 0 ? c.spellbooks[sbKeys[0]] : null;
@@ -1242,31 +931,7 @@ function buildCharacterViewHelpers(c) {
   const cantrips = mainSB?.cantripsKnown ? [...mainSB.cantripsKnown] : [];
   const allSpells = mainSB ? [...(mainSB.known || []), ...(mainSB.prepared || [])] : [];
   
-  // Merge Cerberus Auto-Granted & Expanded Spells
-  if (cerberusReport?.aggregatedAutoGrants?.spells) {
-    cerberusReport.aggregatedAutoGrants.spells.forEach((cg) => {
-      const dbSpell = loader.getSpell(cg.name, cg.source);
-      const spellItem = {
-        name: dbSpell ? dbSpell.name : cg.name,
-        source: dbSpell ? dbSpell.source : (cg.source || "PHB"),
-        level: dbSpell ? (dbSpell.level || 0) : (cg.level || 0),
-        school: dbSpell ? dbSpell.school : (cg.school || ""),
-        expanded: cg.expanded || false,
-        origin: cg.source || "Granted Spell",
-      };
-
-      if (spellItem.level === 0) {
-        if (!cantrips.some((ct) => ct.name.toLowerCase() === spellItem.name.toLowerCase())) {
-          cantrips.push(spellItem);
-        }
-      } else {
-        if (!allSpells.some((sp) => sp.name.toLowerCase() === spellItem.name.toLowerCase())) {
-          allSpells.push(spellItem);
-        }
-      }
-    });
-  }
-
+  // Grants are resolved once at creation. Reapplying them here would restore removed spells.
   const spellMap = new Map();
   allSpells.forEach((s) => spellMap.set(s.name, s));
   const uniqueSpells = Array.from(spellMap.values());
@@ -1295,8 +960,8 @@ function buildCharacterViewHelpers(c) {
       : "INT",
     rawAbility: mainSB?.spellcastingAbility || "int",
     saveDC: mainSB?.spellSaveDC || (8 + profBonus + getMod("intelligence")),
-    attackBonus: mainSB?.spellAttackBonus || (profBonus + getMod("intelligence")),
-    attackBonusStr: fmt(mainSB?.spellAttackBonus || (profBonus + getMod("intelligence"))),
+    attackBonus: mainSB?.spellAttackBonus ?? (profBonus + getMod("intelligence")),
+    attackBonusStr: fmt(mainSB?.spellAttackBonus ?? (profBonus + getMod("intelligence"))),
     cantrips,
     spellsByLevel,
     slots,
@@ -1342,7 +1007,6 @@ function buildCharacterViewHelpers(c) {
     spellData,
     weapons,
     featsList,
-    cerberusReport,
     fmt,
   };
 }

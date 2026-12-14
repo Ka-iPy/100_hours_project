@@ -30,7 +30,7 @@ A full-featured **D&D 5e character creator** built on top of the [5etools](https
 |-------|-----------|
 | Backend | Node.js, Express 5 (ES Modules) |
 | Views | EJS templating |
-| Storage | JSON files (`data/generated/`) for users & characters |
+| Storage | JSON files in `data/users.json` and `data/generated/characters/` |
 | Sessions | `express-session` + `better-sqlite3` (session DB lives in `~/.dndvault-sessions.db`) |
 | Auth | `bcrypt` |
 | Extras | `pdf-lib` (PDF generation), `morgan` (logging), `multer`, `validator` |
@@ -57,7 +57,11 @@ Copy the environment file if it does not exist:
 PORT=3000
 ```
 
-The session secret is currently hardcoded in `server.js` — move it to the environment before deploying.
+Set `SESSION_SECRET` in the process environment to keep sessions valid across restarts. Without it, the server generates a new random key at startup. Keep secrets outside tracked files. The wizard, character sheets, exports and source queries require login. Only the owner can access a character.
+
+The app uses a single writer process. Hall summaries are indexed in memory on the first request and updated on saves and deletes. Restart after editing files externally. The wizard page is cached until restart.
+
+For legacy data, `node migrate-data.js` prints a dry run. Back up accounts and characters before running `node migrate-data.js --apply` with the app stopped. Unmatched or ambiguous owners remain unresolved.
 
 ### Run
 
@@ -92,7 +96,7 @@ Then open http://localhost:3000. Create an account on `/signup`, then build a ch
 │   └── featureSelectability.js
 ├── data/                  # Read-only 5etools data (races, classes, spells…)
 │   ├── loader.js          # Singleton data loader + relationship maps
-│   └── generated/         # Generated characters & users (do not edit)
+│   └── generated/         # Generated characters (do not edit)
 ├── views/                 # EJS templates (+ partials)
 ├── public/                # Static assets (CSS/JS)
 └── templates/             # PDF templates
@@ -140,7 +144,7 @@ Then open http://localhost:3000. Create an account on `/signup`, then build a ch
 
 - It also builds **relationship maps** used by the inspector: `featOrigins`, `subraceParents`, `classFeatureParents`, `subclassFeatureParents`.
 
-- **Data files are read-only.** Everything written by the app (users, characters) goes to `data/generated/`.
+- **Catalog files are read-only.** Accounts use `data/users.json`. Character records use `data/generated/characters/`.
 
 - The base-item data lives in `data/items-base.json` (`baseitem` array) and is merged into the item catalog at load time — basic gear (rapier, leather armor, …) and magic items are addressable through the same lookups.
 
@@ -168,7 +172,7 @@ await character.save();
 
 ## Tests
 
-No test framework is configured yet; test scripts are plain Node programs:
+Run `npm test` for the regression, loader, feature and Cerberus scripts. Regression tests set `CHARACTER_DIR` to an isolated temporary directory before importing the character model.
 
 ```bash
 node test-loader.js
@@ -177,6 +181,9 @@ node test-feature-select.js
 
 `test-loader.js` verifies the whole dataset loads with zero unresolved references.
 I should get back to this.
+
+Run `node scripts/audit.js --sweep` for diagnostic timings, catalog checks and all class and subclass spell contexts at levels 1–20. [AUDIT.md](AUDIT.md) records the pre-fix baseline and remaining work.
+
 ## Credits & License
 
 - Game data and the `Parser`/`Tags` rendering code are ported from [5etools](https://5e.tools/) (content © Wizards of the Coast; 5etools data licensed under CC-BY; see 5etools licenses).

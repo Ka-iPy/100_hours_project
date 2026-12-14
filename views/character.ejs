@@ -411,7 +411,7 @@
             <div class="rpg-panel-content">
               <div id="equipment-list" class="space-y-2 max-h-[300px] overflow-y-auto">
                 <% equipment.forEach(function(e, idx) { %>
-                  <div class="equipment-item flex items-center justify-between gap-4" data-index="<%= idx %>">
+                  <div class="equipment-item flex items-center justify-between gap-4" data-index="<%= idx %>" data-original="<%= idx %>">
                     <div class="flex items-center gap-2 flex-grow">
                       <span class="equipment-delete" onclick="removeEquipment('<%= idx %>')">&times;</span>
                       <input type="text" name="equipment[<%= idx %>][name]" value="<%= e.name %>" readonly
@@ -449,7 +449,7 @@
             <div class="rpg-panel-content">
               <div id="features-list" class="space-y-3 max-h-[350px] overflow-y-auto">
                 <% features.forEach(function(f, idx) { %>
-                  <div class="feature-item" data-index="<%= idx %>">
+                  <div class="feature-item" data-index="<%= idx %>" data-original="<%= f.id %>">
                     <div class="flex items-start justify-between gap-2 mb-1">
                       <input type="text" name="features[<%= idx %>][name]" value="<%= f.name %>" readonly
                         class="font-bold bg-transparent border-none p-0 text-sm text-yellow-500 editable-input"
@@ -725,20 +725,20 @@
   <!-- Global variables for character.js -->
   <script>
     window.characterId = "<%= character.id %>";
-    window.characterName = "<%= character.name %>";
+    window.characterName = document.querySelector('[name="name"]').value;
+    window.characterRevision = <%= character.revision %>;
     window.initialEquipmentCount = parseInt("<%= (equipment || []).length %>") || 0;
     window.initialFeatureCount = parseInt("<%= (features || []).length %>") || 0;
-    window.initialCustomSections = <%- JSON.stringify(character.customSections || []) %>;
-    window.initialTheme = "<%= character.theme || 'classic' %>";
-    window.initialMoniker = "<%= character.moniker || '' %>";
-    window.proficiencyBonus = parseInt("<%= character.pb || 2 %>") || 2;
-    window.spellcastingAbilityKey = "<%= spellData ? (spellData.rawAbility || 'int') : 'int' %>".toLowerCase();
+    window.initialCustomSections = <%- JSON.stringify(character.customSections || []).replace(/</g, "\\u003c") %>;
+    window.proficiencyBonus = <%= profBonus %>;
+    window.spellcastingAbilityKey = "<%= spellData.rawAbility %>".toLowerCase();
   </script>
   <script type="module">
     import { Tags, Parser } from '/utils/parser.js';
     window.Tags = Tags;
     window.Parser = Parser;
   </script>
+  <script src="/js/main.js"></script>
   <script src="/js/character.js"></script>
 
 </body>
