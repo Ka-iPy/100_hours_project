@@ -1,6 +1,6 @@
 import loader from "../data/loader.js";
 import SpellListResolver from "../models/SpellListResolver.js";
-import { CerberusTagParser } from "../models/Cerberus.js";
+import { gearDisplay, gearPlan } from "../models/rules/StartingGear.js";
 import { Parser } from "../utils/parser.js";
 import fs from "fs";
 import path from "path";
@@ -313,7 +313,10 @@ export function getSpellContext(req, res) {
 
   // Calculate DC and attack bonus using the actual ability modifier
   const abilityAbbr = (context.spellcastingAbility || "int").toUpperCase();
-  const profBonus = Math.ceil(charLevel / 4) + 1;
+  const totalLevel = Number(req.query.totalLevel ?? charLevel);
+  if (!Number.isInteger(totalLevel) || totalLevel < charLevel || totalLevel > 20)
+    return res.status(400).json({ error: "Invalid total level" });
+  const profBonus = Math.ceil(totalLevel / 4) + 1;
 
   res.json({
     isCaster: true,
@@ -339,131 +342,13 @@ export function getSpellContext(req, res) {
   });
 }
 
-/**
- * GET /api/equipment/class/:className
- * Query params: classSource
- * Returns structured starting equipment choices.
- */
-const GENERIC_EQUIPMENT_MAP = {
-  "weaponSimple": "Simple Weapon",
-  "weaponMartial": "Martial Weapon",
-  "armorLight": "Light Armor",
-  "armorMedium": "Medium Armor",
-  "armorHeavy": "Heavy Armor",
-  "toolThieves": "Thieves' Tools",
-  "toolArtisan": "Artisan's Tools",
-  "instrumentMusical": "Musical Instrument",
-  "packDungeoneer": "Dungeoneer's Pack",
-  "packExplorer": "Explorer's Pack",
-  "packPriest": "Priest's Pack",
-  "packScholar": "Scholar's Pack",
-  "packDiplomat": "Diplomat's Pack",
-  "packEntertainer": "Entertainer's Pack",
-  "packBurglar": "Burglar's Pack",
-};
-
-function formatEquipmentName(name) {
-  if (!name || typeof name !== "string") return name || "";
-  const rendered = CerberusTagParser.renderTags(name);
-  if (GENERIC_EQUIPMENT_MAP[rendered]) {
-    return GENERIC_EQUIPMENT_MAP[rendered];
-  }
-  return rendered;
-}
-
 export function getStartingEquipment(req, res) {
-  const { className } = req.params;
-  const { classSource = "PHB" } = req.query;
-
-  const classData = loader.getClass(className, classSource);
-  if (!classData) {
-    return res.status(404).json({ error: "Class not found" });
-  }
-
-  const equipment = classData.startingEquipment;
-  if (!equipment) {
-    return res.json({ choices: [], goldAlternative: null });
-  }
-
-  const choices = [];
-  const defaultData = equipment.defaultData || [];
-  const defaultText = equipment.default || [];
-
-  for (let i = 0; i < defaultData.length; i++) {
-    const group = defaultData[i];
-    const rawText = defaultText[i] || "";
-    const cleanText = CerberusTagParser.renderTags(rawText);
-    const options = [];
-
-    for (const [key, items] of Object.entries(group)) {
-      const resolvedItems = [];
-      for (const item of items) {
-        if (typeof item === "string") {
-          const [itemName, itemSource] = item.split("|");
-          const itemData = loader.getItem(itemName, itemSource);
-          const cleanName = formatEquipmentName(itemName);
-          resolvedItems.push({
-            name: cleanName,
-            source: itemSource || null,
-            data: itemData
-              ? {
-                name: itemData.name,
-                type: itemData.type,
-                weight: itemData.weight,
-                value: itemData.value,
-              }
-              : null,
-          });
-        } else if (item.value || item.special) {
-          resolvedItems.push({ name: item.special || (item.value / 100) + " GP" });
-        } else if (item.equipmentType) {
-          const cleanName = formatEquipmentName(item.equipmentType);
-          resolvedItems.push({
-            name: cleanName,
-            type: "category",
-            equipmentType: item.equipmentType,
-          });
-        } else if (item.item) {
-          const [itemName, itemSource] = item.item.split("|");
-          const itemData = loader.getItem(itemName, itemSource);
-          const cleanName = formatEquipmentName(itemName);
-          resolvedItems.push({
-            name: cleanName,
-            source: itemSource || null,
-            quantity: item.quantity || 1,
-            data: itemData
-              ? {
-                name: itemData.name,
-                type: itemData.type,
-                weight: itemData.weight,
-                value: itemData.value,
-              }
-              : null,
-          });
-        }
-      }
-
-      options.push({
-        key, // 'a', 'b', or '_' (automatic)
-        items: resolvedItems,
-      });
-    }
-
-    choices.push({
-      text: cleanText,
-      options,
-      isAutomatic: Object.keys(group).length === 1 && group._ !== undefined,
-    });
-  }
-
-  const goldAltRaw = equipment.goldAlternative || null;
-  const goldAltClean = goldAltRaw ? CerberusTagParser.renderTags(goldAltRaw) : null;
-
-  res.json({
-    choices,
-    goldAlternative: goldAltClean,
-    additionalFromBackground: equipment.additionalFromBackground || false,
-  });
+  const { classSource = "PHB", background, backgroundSource = "PHB" } = req.query;
+  const cls = loader.getClass(req.params.className, classSource);
+  if (!cls || cls.source !== classSource) return res.status(404).json({ error: "Class not found" });
+  const bg = background && loader.getBackground(background, backgroundSource);
+  if (background && (!bg || bg.source !== backgroundSource)) return res.status(404).json({ error: "Background not found" });
+  return res.json(gearDisplay(loader, gearPlan(loader, cls, bg ? [bg] : [])));
 }
 
 export function lookupEntity(req, res) {

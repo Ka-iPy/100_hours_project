@@ -1,5 +1,6 @@
 import { isPotion } from "./Potions.js";
 import { SourceReference, TracedModifier } from "../TracedModifier.js";
+import { addPassives } from "./classes/passives.js";
 import { situation } from "./ConditionEngine.js";
 
 export const manualKinds = ["armorClass", "initiative", "speed", "check", "save", "attack", "advantage",
@@ -36,8 +37,22 @@ export function evaluate(char) {
     const f = s.feature(name);
     if (f) add(f.source, ...args);
   };
+  addPassives(char, s, feature);
+  if (s.fastTravel && !s.feature("Dungeon Delver")) add(ref("Fast travel"), "passivePerception", -5);
   const check = s.roll === "check" || s.roll === "initiative";
   const save = s.roll === "save";
+  if (save && s.check === "death" && char.revised) feature("Survivor", "advantage", "Defy Death");
+  if (save && s.check === "death") feature("Defy Death", "advantage", "Death saves");
+  feature("Constructed Resilience", "advantage", "Poison", save && s.against === "poisoned", "Requires a save against poison");
+  feature("Littlest Yeti", "advantage", "Influence yeti", check && s.check === "charisma" && s.influencingYeti, "Requires a Charisma check to influence a yeti");
+  feature("Religious Study", "advantage", "Chosen god", check && s.skill === "religion" && s.aboutDeity, "Requires a Religion check about your god");
+  feature("Spirit Medium", "advantage", "Spirits", check && ["religion", "arcana"].includes(s.skill) && s.aboutSpirits, "Research spirits or the afterlife");
+  if (s.active("Borrowed Eyes")) feature("Borrowed Eyes", "advantage", "Enhanced senses",
+    check && ["perception", "investigation"].includes(s.skill), "Requires Perception or Investigation");
+  if (!s.active("Suppress Watchers")) feature("Dread Presence", "disadvantage", "Watchers",
+    check && ["deception", "performance", "persuasion"].includes(s.skill) && s.watchersVisible || save && s.scrying,
+    "Only against Scrying or observers who see your watchers");
+  if (s.active("Cloak of Stars")) feature("Cloak of Stars", "incomingDisadvantage", "Attacks");
   const attack = s.roll === "attack";
   const attacks = [["Three Extra Attacks",4],["Extra Attack (3)",4],["Two Extra Attacks",3],
     ["Extra Attack (2)",3],["Extra Attack",2],["Devouring Blade",3],["Thirsting Blade",2]];
@@ -154,6 +169,17 @@ export function evaluate(char) {
   if (s.form) {
     const origin = ref(s.polymorphed ? "Polymorph" : "Wild Shape");
     add(origin, "form", s.form.name);
+    add(origin, "size", s.form.size);
+    if (!char.revised || s.polymorphed) add(origin, "creatureType", s.form.type || "beast");
+    for (const sense of s.form.senses || []) add(origin, "sense", sense);
+    for (const key of ["resist", "immune", "vulnerable", "conditionImmune"]) {
+      for (const value of s.form[key] || []) add(origin, key, value);
+    }
+    const traits = s.form.traits?.map(t => t.name) || [];
+    if (traits.includes("Pack Tactics")) add(origin, "advantage", "Pack Tactics", attack && s.adjacentAlly, "Requires an ally adjacent to the target");
+    if (traits.some(t => t.startsWith("Keen "))) add(origin, "advantage", "Keen senses", s.skill === "perception" &&
+      traits.some(t => t.startsWith("Keen ") && t.toLowerCase().includes(s.sense || "none")), "Choose an applicable sense for Perception");
+    if (traits.includes("Sure-Footed")) add(origin, "advantage", "Sure-Footed", save && ["strength", "dexterity"].includes(s.check) && s.against === "prone", "Only against being knocked prone");
     for (const [mode, value] of Object.entries(s.form.speed)) if (mode !== "walk") add(origin, mode, value.number ?? value);
   }
   if (s.active("Wild Shape") && char.revised) feature("Circle Forms", "minimumAC", 13 + mod("wisdom"));
@@ -196,9 +222,15 @@ export function evaluate(char) {
     char.armorClass.modifiers.some(m => m.sources[0]?.sourceId === "Mage Armor|spell"), "Another base AC formula applies");
   if (s.active("Longstrider")) add(ref("Longstrider"), "speed", 10);
   for (const { key, value, source } of s.polymorphed ? [] : char.traitGrants) {
-    const restrictedFlight = key === "fly" && ["MA","HA"].includes(s.kind) && /Aarakocra|Fairy/.test(source.sourceName);
-    const changed = s.form && ["size","creatureType","fly","swim","climb","burrow"].includes(key);
-    add(source, key, value, !restrictedFlight && !changed, changed ? "Replaced by beast form" : "Remove medium or heavy armor");
+    const restrictedMovement = ["MA","HA"].includes(s.kind) &&
+      (key === "fly" && /Aarakocra|Fairy/.test(source.sourceName) || key === "climb" && source.sourceId === "Ixalan|PSX");
+    const changed = s.form && (["size","fly","swim","climb","burrow","darkvision","tremorsense","blindsight","truesight"].includes(key) ||
+      key === "creatureType" && !char.revised || char.revised && key !== "creatureType" && ["race","subrace"].includes(source.category));
+    if (key === "advantage" && typeof value === "string") {
+      add(source, key, value, save && s.against === value, "Requires a save against " + value);
+      continue;
+    }
+    add(source, key, value, !restrictedMovement && !changed, changed ? "Replaced by beast form" : "Remove medium or heavy armor");
   }
   for (const effect of s.effects) {
     if (!effect.potion) continue;
@@ -211,9 +243,13 @@ export function evaluate(char) {
   for (const e of char.equipment) {
     const item = e.item;
     if (isPotion(item)) continue;
-    const enabled = !s.form && e.equipped && e.quantity > 0 && (!item.reqAttune || e.attuned);
-    const reason = s.form ? "Merged into form" : !e.equipped ? "Not equipped" : "Requires attunement";
+    const enabled = (!s.form || e.wornInForm && !s.polymorphed) && e.equipped && e.quantity > 0 && (!item.reqAttune || e.attuned);
+    const reason = s.form && !e.wornInForm ? "Merged into form" : !e.equipped ? "Not equipped" : "Requires attunement";
     const source = SourceReference.item(item.name, item.source);
+    if (save && s.check === "death") {
+      if (item.name === "Ioun Stone of Vitality") add(source, "save", 1, enabled, reason);
+      if (item.name === "Powered Armor") add(source, "advantage", "Death saves", enabled, reason);
+    }
     for (const [key, kind] of [["bonusAc", "armorClass"], ["bonusSavingThrow", "save"], ["bonusAbilityCheck", "check"], ["bonusSpellSaveDc", "spellDC"], ["bonusSpellAttack", "spellAttack"]]) {
       if (Number(item[key])) add(source, kind, Number(item[key]), enabled, reason, item.name + "|" + kind);
     }
@@ -234,7 +270,8 @@ export function evaluate(char) {
       : Object.hasOwn(char.abilityScores.scores, effect.scale) ? mod(effect.scale) : effect.value;
     const origin = ref(effect.name);
     if (effect.ruleId) origin.sourceId = "catalog|" + effect.ruleId;
-    add(origin, effect.kind, value, triggered(effect.trigger, s), "Requires " + effect.trigger, origin.sourceId + "|" + effect.kind);
+    const blocked = effect.ruleId && char.encounter.rulings?.find(r => r.id === effect.ruleId)?.reason;
+    add(origin, effect.kind, value, !blocked && triggered(effect.trigger, s), blocked || "Requires " + effect.trigger, origin.sourceId + "|" + effect.kind);
   }
   for (const condition of char.conditions) {
     if (s.immunities.has(condition)) add(ref("Condition immunity"), "suppressed", condition);
@@ -299,12 +336,24 @@ export function applyModifiers(char) {
   const apply = (kind, value, source) => char[kind].add(new TracedModifier({ value }).addSource(source).addCondition(ruleMarker));
   if (s.form) {
     const source = SourceReference.race(s.form.name, s.form.source);
-    const ac = char.revised && s.feature("Circle Forms") ? Math.max(s.form.ac, 13 + char.abilityScores.getModifier("wisdom")) : s.form.ac;
+    const dex = Math.floor((s.form.dexterity - 10) / 2);
+    let ac = s.form.ac;
+    if (s.armor) ac = s.armor.ac + (s.kind === "HA" ? 0 : s.kind === "MA" ? Math.min(2, dex) : dex) + Number(!!s.feature("Defense"));
+    else if (s.active("Mage Armor")) ac = Math.max(ac, 13 + dex);
+    if (char.revised && s.feature("Circle Forms")) ac = Math.max(ac, 13 + char.abilityScores.getModifier("wisdom"));
+    if (s.shield) ac += 2;
     apply("armorClass", ac - char.armorClass.calculate(), source);
     apply("speed", (s.form.speed.walk ?? 0) - char.speed.calculate(), source);
     apply("initiative", Math.floor((s.form.dexterity - 10) / 2) - (s.polymorphed ? char.initiative.calculate() : char.abilityScores.getModifier("dexterity")), source);
   }
-  for (const row of evaluate(char).rows) {
+  const { rows } = evaluate(char);
+  // Keep a manually adjusted sheet value and replace only our previous bonus.
+  const adjustment = kind => rows.reduce((n, r) => n + (r.kind === kind && r.active ? r.value : 0), 0);
+  const perception = adjustment("passivePerception");
+  char.passivePerception += perception - (char.encounter.passiveBonus ?? 0);
+  char.encounter.passiveBonus = perception;
+  char.passiveInvestigation = 10 + char.skillModifier("investigation", "intelligence") + adjustment("passiveInvestigation");
+  for (const row of rows) {
     if (row.active && row.kind === "minimumSpeed" && char.speed.calculate() < row.value)
       apply("speed", row.value - char.speed.calculate(), row.source);
     if (row.active && ["armorClass", "speed", "initiative"].includes(row.kind)) apply(row.kind, row.value, row.source);
@@ -326,6 +375,13 @@ export function breakdown(char) {
   }
   for (const [ability, stat] of Object.entries(char.abilityScores.tracedScores)) {
     rows.push({ name: ability, total: stat.calculate(), entries: stat.getModifierBreakdown() });
+  }
+  const passives = evaluate(char).rows;
+  for (const key of ["passivePerception", "passiveInvestigation"]) {
+    const total = char[key];
+    const modifiers = passives.filter(r => r.kind === key && r.active).map(r => ({ value: r.value, sources: [r.source] }));
+    const base = total - modifiers.reduce((n, r) => n + r.value, 0);
+    rows.push({ name: key, total, entries: [{ value: base, sources: [ref("Base, skill and sheet adjustments")] }, ...modifiers] });
   }
   const bonuses = char.traitGrants.filter(t => t.key === "hp").map(t => ({ value: t.value, sources: [t.source] }));
   const hp = char.maxHitPoints - bonuses.reduce((sum, t) => sum + t.value, 0);

@@ -1,19 +1,28 @@
 import { randomUUID } from "node:crypto";
 
+import { inscribeRunes, runeOptions } from "./Runes.js";
+import { spendHitDice } from "./HitDice.js";
+import { advanceClock, interruptRest, restAction, restInfo, timeEvent } from "./Rest.js";
+import { transact } from "./ActionHistory.js";
+import { Equipment } from "../Character.js";
+import { containerActions, containerSummary } from "./Containers.js";
 import { sell, exchangeable, purseValue } from "./Trade.js";
 import { toolCheck, toolProfile } from "./ToolChecks.js";
 import { potionProfile } from "./Potions.js";
 import { inventorySummary, unpack } from "./Inventory.js";
-import { d20Test } from "./RollEngine.js";
+import { lifeAction, startLifeTurn, syncLife, tickLife } from "./Life.js";
+import { claimBonus, d20Test } from "./RollEngine.js";
 import { celestialResilience } from "./classes/subclasses.js";
 import { featureActions, restoreFeatureCosts, useFeature } from "./FeatureActions.js";
 import { castSpell, castingOptions } from "./SpellEngine.js";
 import { rollDice, ruleAction } from "./CatalogEngine.js";
-import { setStory } from "./PrerequisiteEngine.js";
+import { changeStory, recheckRulings } from "./Story.js";
 import { SKILL_ABILITIES, bounded, changeContext, conditions, damageTypes, invalid, situation } from "./ConditionEngine.js";
 import { defenses, takeDamage, wardAction } from "./DefenseEngine.js";
 import { recover, recoveryOptions, startTurn } from "./RecoveryEngine.js";
 import { reconcileForms, formOptions, learnForm, transform } from "./Forms.js";
+import { replaceTraining, trainingOptions } from "./OriginPassives.js";
+import { checkHands, toggleWield } from "./Hands.js";
 import { attunement, changeCharges } from "./ItemEngine.js";
 import { breakdown, evaluate, manualKinds, triggers } from "./ModifierEngine.js";
 import { exchangeResource, convertSlot, recharge, spend, syncResources } from "./ResourceEngine.js";
@@ -41,6 +50,8 @@ function effects(char) {
   for (const [name, duration] of [["Dragon Wings",600],["Giant's Might",10],["Psychic Veil",600],["Corona of Light",10]]) {
     if (char.resources[name]) add(name, duration, name);
   }
+  if (char.resources["Cloak of Stars"]) add("Cloak of Stars", 10, "Cloak of Stars");
+  if (char.resources["Borrowed Eyes"] && !state.active("Suppress Watchers")) add("Borrowed Eyes", 600, "Borrowed Eyes");
   if (char.resources.Rage) add("Rage", char.revised ? state.feature("Persistent Rage") ? 100 : 2 : 10, "Rage");
   if (state.feature("Armor of Shadows") && !state.active("Rage")) add("Mage Armor", 4800);
   if (state.feature("Reckless Attack")) add("Reckless Attack", 1);
@@ -55,6 +66,7 @@ function effects(char) {
       const slots = char.spellbooks[payer].slots;
       const level = Object.keys(slots.slots).map(Number).find(n => n >= spell.level && slots.getAvailable(n));
       add(spell.name, durations[spell.name], null, payer, level);
+      list.at(-1).caster = book;
     }
   }
   return list;
@@ -81,12 +93,16 @@ function custom(char, action) {
 }
 
 export function refresh(char, loader) {
+  syncLife(char);
+  recheckRulings(char, loader);
   restoreFeatureCosts(char, loader);
   reconcileForms(char);
   char.refreshEquipmentModifiers();
   syncResources(char, loader);
   const s = situation(char);
   char.encounter.effects = s.effects.filter(e => {
+    if (e.dependsOn && !s.effects.some(parent => parent.instance === e.dependsOn)) return false;
+    if (e.key === "Cloak of Stars" && char.encounter.life.dead) return false;
     if (e.key === "Wild Shape" && (char.revised ? s.incapable : s.has("unconscious") || char.currentHitPoints <= 0)) return false;
     if (s.incapable && ["Draconic Flight","Wrath of the Sea"].includes(e.key)) return false;
     if (e.pool && !char.resources[e.pool]) return false;
@@ -104,6 +120,9 @@ export function refresh(char, loader) {
       delete char.encounter.heroismTemp;
     } else char.encounter.heroismTemp = char.tempHitPoints;
   }
+  const pending = char.encounter.lastTest?.pending;
+  if (pending && (pending.turn !== char.encounter.turn || !char.encounter.effects.some(e => e.instance === pending.instance)))
+    delete char.encounter.lastTest.pending;
   const result = evaluate(char);
   for (const [name, book] of Object.entries(char.spellbooks)) {
     if (!book.spellcastingAbility) continue;
@@ -114,23 +133,43 @@ export function refresh(char, loader) {
 }
 
 export function inspect(char, loader) {
-  return { ...evaluate(char),
-    purse: purseValue(char.currency), goods: char.equipment.map(e => exchangeable(e.item)),
+  return { ...evaluate(char), life: syncLife(char),
+    runes: runeOptions(char), rest: restInfo(char), training: trainingOptions(char), containers: containerSummary(char).containers, purse: purseValue(char.currency), goods: char.equipment.map(e => exchangeable(e.item)),
     tools: char.equipment.map(e => toolProfile(e.item)), defenses: defenses(char), recovery: recoveryOptions(char), inventory: inventorySummary(char), potions: char.equipment.map(e => potionProfile(e.item)), skills: Object.keys(SKILL_ABILITIES), ability: situation(char).check, actions: featureActions(char), spells: castingOptions(char, loader), forms: formOptions(char), attunement: char.equipment.map(e => attunement(char, e.item)), stats: breakdown(char), effects: effects(char), conditions, damageTypes, manualKinds, triggers };
 }
 
-export function act(char, action, loader) {
+export function act(char, action, loader, options) {
+  return transact(char, action, () => applyAction(char, action, loader), options);
+}
+
+function applyAction(char, action, loader) {
   refresh(char, loader);
   const { type, name, level } = action;
+  const castBefore = char.encounter.lastCast;
+  const hpBefore = char.currentHitPoints + char.tempHitPoints;
   const state = char.encounter;
   switch (type) {
+    case "heal": case "stabilize": case "revive": case "death-save":
+      lifeAction(char, action, undefined, evaluate(char).effectiveHP); break;
+    case "store": case "storeCoins": case "retrieve": case "retrieveCoins": case "splitStack":
+      containerActions(char, action); break;
     case "sell": sell(char, action, loader); break;
     case "toolCheck": state.lastTest = toolCheck(char, action); break;
-    case "rollTest": state.lastTest = d20Test(char, action.target); break;
+    case "claimBonus": claimBonus(char); break;
+    case "rollTest": state.lastTest = d20Test(char, action.target, undefined, action.deferBonus === true); break;
     case "useFeature": useFeature(char, action); break;
     case "cast": castSpell(char, action, loader); break;
-    case "story": setStory(char, action.campaign, action.renown); break;
+    case "story": changeStory(char, action, loader); break;
     case "addItem": case "pinRule": case "forgetRule": case "rollRule": ruleAction(char, action, loader); break;
+    case "pickUp": {
+      if (situation(char).incapable) invalid("Incapacitated");
+      const ground = state.ground || [];
+      const index = bounded(action.index, 0, ground.length - 1);
+      char.equipment.push(Equipment.fromJSON(ground.splice(index, 1)[0]));
+      break;
+    }
+    case "inscribe": inscribeRunes(char, action.choices); break;
+    case "replaceTraining": replaceTraining(char, action.name); break;
     case "learnForm": learnForm(char, action); break;
     case "secondWind": {
       const roll = bounded(action.amount, 1, 10);
@@ -155,19 +194,15 @@ export function act(char, action, loader) {
       delete state.concentrationDC;
       break;
     }
-    case "hitDie": {
-      if (!Object.hasOwn(char.hitDice, name)) invalid("Unknown hit die");
-      const roll = bounded(action.amount, 1, Number(name.slice(1)));
-      if (!char.useHitDice(name)) invalid("No hit dice left");
-      const gain = Math.max(0, roll + char.abilityScores.getModifier("constitution"));
-      char.currentHitPoints = Math.min(evaluate(char).effectiveHP, char.currentHitPoints + gain);
+    case "hitDie": case "speedyRecovery":
+      spendHitDice(char, { [name]: 1 }, { speedy: type === "speedyRecovery", manual: action.amount });
       break;
-    }
     case "context": changeContext(char, action.fields); break;
     case "spend": case "restore":
       spend(char, name, bounded(action.amount ?? 1, 1, 1000) * (type === "restore" ? -1 : 1));
       break;
-    case "shortRest": case "longRest": char[type](); break;
+    case "beginRest": case "resumeRest": case "interruptRest": case "cancelRest": case "advanceTime":
+    case "shortRest": case "longRest": restAction(char, action); break;
     case "initiative": {
       const restoreTo = (key, minimum) => {
         const pool = char.resources[key];
@@ -182,6 +217,8 @@ export function act(char, action, loader) {
         restoreTo("Rage", Infinity);
       }
       state.turn = state.round = 1;
+      delete state.life.saveTurn;
+      startLifeTurn(char);
       delete state.resurgenceTurn;
       delete state.resistanceTurn;
       delete state.reactionTurn;
@@ -223,24 +260,28 @@ export function act(char, action, loader) {
       break;
     }
     case "unpack": unpack(char, action.index, loader); break;
-    case "useCharge": case "restoreCharge":
-      changeCharges(char.equipment[bounded(action.index, 0, char.equipment.length - 1)], type);
+    case "useCharge": case "restoreCharge": {
+      const entry = char.equipment[bounded(action.index, 0, char.equipment.length - 1)];
+      const name = entry.item.name;
+      const result = changeCharges(entry, type);
+      if (result) state.depletion = { name, ...result };
+      if (!entry.quantity) char.equipment.splice(action.index, 1);
       break;
+    }
     case "dusk": case "midnight": case "dawn":
-      recharge(char, type);
-      if (type === "dawn") for (const entry of char.equipment) for (const key of Object.keys(entry.spellUses || {})) {
-        if (key.startsWith("daily|")) delete entry.spellUses[key];
-      }
-      for (const entry of char.equipment) if (Number.isInteger(entry.item.charges) && entry.item.charges > 0) changeCharges(entry, type);
+      timeEvent(char, type);
       break;
     case "turn": case "round":
       state.turn++;
       recharge(char, "turn");
       if (type === "round") {
         state.round++;
+        advanceClock(char, 1);
         recharge(char, "round");
         state.effects = state.effects.filter(e => --e.remaining > 0);
       } else if (!char.revised) state.effects = state.effects.filter(e => e.key !== "Reckless Attack");
+      tickLife(char);
+      startLifeTurn(char);
       startTurn(char);
       break;
     case "override": {
@@ -256,9 +297,15 @@ export function act(char, action, loader) {
     case "start": {
       const effect = effects(char).find(e => e.name === name && !e.reason);
       if (!effect) invalid("Effect unavailable");
-      if (name === "Wild Shape") transform(char, effect, action.form);
-      if (effect.pool) spend(char, effect.pool);
-      if (effect.book && !char.spellbooks[effect.book].slots.use(effect.level)) invalid("No slot available");
+      if (effect.caster) {
+        const option = castingOptions(char, loader, false).find(o => o.book === effect.caster && o.name === name);
+        const payment = option?.payments.findIndex(p => p.level === effect.level && p.book === effect.book);
+        if (!(payment >= 0)) invalid("No eligible spell slot");
+        castSpell(char, { ...action, book: effect.caster, self: true, payment }, loader);
+        break;
+      }
+      if (name === "Wild Shape") transform(char, effect, action.form, action.gear);
+      if (effect.pool) spend(char, effect.pool, effect.cost ?? 1);
       if (effect.concentration || name === "Rage") {
         state.effects = state.effects.filter(e => !e.concentration);
         delete state.concentrationDC;
@@ -287,14 +334,19 @@ export function act(char, action, loader) {
       for (const n of action.levels) slots[n].used--;
       break;
     }
-    case "equip": case "attune": {
+    case "wield": case "equip": case "attune": {
       const entry = char.equipment[bounded(action.index, 0, char.equipment.length - 1)];
-      if (type === "equip") {
+      if (type === "wield") toggleWield(char, entry);
+      else if (type === "equip") {
         const group = item => ["LA","MA","HA"].includes(item.type?.split("|")[0]) ? "armor" : item.type?.split("|")[0] === "S" ? "shield" : null;
+        if (!entry.equipped && group(entry.item) === "shield") {
+          checkHands(char.equipment.map(e => group(e.item) === "shield" ? { ...e, equipped: e === entry } : e));
+        }
         if (!entry.equipped && group(entry.item)) for (const other of char.equipment) {
           if (group(other.item) === group(entry.item)) other.equipped = false;
         }
         entry.equipped = !entry.equipped;
+        if (!entry.equipped) entry.wielded = false;
       } else {
         const cap = 3 + [10,14,18].filter(at => char.getClassLevel("Artificer") >= at).length;
         if (!entry.item.reqAttune || !entry.attuned && char.equipment.filter(e => e.attuned).length >= cap) invalid("Attunement unavailable");
@@ -307,6 +359,9 @@ export function act(char, action, loader) {
     }
     default: invalid("Unknown rules action");
   }
+  if (type === "initiative") interruptRest(char, "initiative");
+  if (state.lastCast !== castBefore && state.lastCast?.level && !state.lastCast.failed) interruptRest(char, "casting");
+  if (type === "damage" && char.currentHitPoints + char.tempHitPoints < hpBefore) interruptRest(char, "damage");
   if (type === "rollTest" || type === "toolCheck") {
     const used = state.lastTest.adjustments || [];
     state.effects = state.effects.filter(e => !(e.source === "PHB" && ["Guidance","Resistance"].includes(e.key) &&

@@ -1,5 +1,6 @@
 import { isFeatureSelectable, featureGroups, formatEntries, selectionId, grantedFeatures } from "../utils/featureSelectability.js";
 import { categorizeFeature, FEATURE_CATEGORIES } from "../utils/featureCategory.js";
+import { selectionLabel, spellQuery, spellReference, spellRows } from "./rules/AdditionalSpells.js";
 import { Tags, Parser } from "../utils/parser.js";
 
 /**
@@ -176,7 +177,7 @@ export class Cerberus {
       }
       return this.watchChoice(data, loader, { level });
     };
-    if (character.race) {
+    if (character.race && !character.getFeature?.("Doppelganger")) {
       const raceName = character.race.sourceName || character.race.name;
       const raceSource = (character.race.sourceId && character.race.sourceId.includes("|"))
         ? character.race.sourceId.split("|")[1]
@@ -200,6 +201,7 @@ export class Cerberus {
 
     if (character.backgrounds) {
       character.backgrounds.forEach((bg) => {
+        if (character.encounter?.blockedOrigins?.includes(bg.sourceId)) return;
         const bgName = bg.sourceName || bg.name;
         const bgSource = (bg.sourceId && bg.sourceId.includes("|"))
           ? bg.sourceId.split("|")[1]
@@ -242,6 +244,7 @@ export class Cerberus {
 
     if (character.feats) {
       character.feats.forEach((f) => {
+        if (f.active === false) return;
         const fName = typeof f === "string" ? f : (f.name || f.sourceName);
         const fSource = typeof f === "object" ? (f.source?.sourceId?.split("|").at(-1) || f.source || "PHB") : "PHB";
         const fData = loader.getFeat(fName, fSource);
@@ -423,148 +426,30 @@ export class Cerberus {
   static parseAdditionalSpells(entity, descText, report, loader, level = 20) {
     if (!entity.additionalSpells || !Array.isArray(entity.additionalSpells)) return;
 
-    const grants = report.autoGrants;
-    const choices = report.selectableChoices;
-
-    const cleanSpellString = (str) => {
-      if (typeof str !== "string") return null;
-      let clean = str.replace(/#c$/i, "").trim();
-      const parts = clean.split("|");
-      const name = parts[0].trim();
-      const source = parts[1] ? parts[1].trim().toUpperCase() : "PHB";
-      return { name, source };
-    };
-
-    const resolveSpellObj = (spellInfo) => {
-      if (!spellInfo) return null;
-      const dbSpell = loader ? loader.getSpell(spellInfo.name, spellInfo.source) : null;
-      return {
-        name: dbSpell ? dbSpell.name : spellInfo.name,
-        source: dbSpell ? dbSpell.source : spellInfo.source,
-        sourceFull: Parser.sourceJsonToFull(dbSpell ? dbSpell.source : spellInfo.source),
-        level: dbSpell ? dbSpell.level : 0,
-        school: dbSpell ? dbSpell.school : "",
-        schoolFull: dbSpell ? Parser.spSchoolAbvToFull(dbSpell.school) : "",
-        autoGranted: true,
-      };
-    };
-
-    const extractSpellsAndChoices = (obj) => {
-      if (!obj) return;
-      if (typeof obj === "string") {
-        const cleaned = cleanSpellString(obj);
-        if (cleaned && !grants.spells.some((s) => s.name.toLowerCase() === cleaned.name.toLowerCase())) {
-          const resolved = resolveSpellObj(cleaned);
-          if (resolved) grants.spells.push(resolved);
-        }
-        return;
-      }
-      if (Array.isArray(obj)) {
-        obj.forEach((item) => extractSpellsAndChoices(item));
-        return;
-      }
-      if (typeof obj === "object") {
-        if (obj.choose) {
-          this.processSpellQueryChoice(entity, obj.choose, choices, loader, obj.count);
-        } else {
-          Object.values(obj).forEach((val) => extractSpellsAndChoices(val));
+    for (const list of entity.additionalSpells) {
+      for (const row of spellRows(list, level)) {
+        if (row.ref) {
+          const { spell, name, source, school, level: spellLevel, castLevel } = spellReference(loader, row.ref);
+          const expanded = row.kind === "expanded";
+          if (report.autoGrants.spells.some(s => s.name === name && s.source === source && !!s.expanded === expanded)) continue;
+          report.autoGrants.spells.push({ name, source, sourceFull: Parser.sourceJsonToFull(source),
+            level: spellLevel, school, schoolFull: spell && school ? Parser.spSchoolAbvToFull(school) : "",
+            castLevel, autoGranted: !expanded, expanded, ability: list.ability, kind: row.kind,
+            gate: row.gate, frequency: row.mode, uses: row.uses });
+        } else if (row.kind !== "expanded") {
+          this.processSpellQueryChoice(entity, row.query, report.selectableChoices, loader, row.count, row.gate);
         }
       }
-    };
-
-    entity.additionalSpells.forEach((addSp) => {
-      if (typeof addSp !== "object") return;
-
-      ["innate", "known", "prepared"].forEach((key) => {
-        if (addSp[key]) {
-          for (const [gate, spells] of Object.entries(addSp[key])) {
-            if (Number(gate) > level) continue;
-            extractSpellsAndChoices(spells);
-          }
-        }
-      });
-
-      if (addSp.expanded && typeof addSp.expanded === "object") {
-        Object.entries(addSp.expanded).forEach(([lvlKey, spellList]) => {
-          if (Array.isArray(spellList)) {
-            spellList.forEach((spStr) => {
-              const cleaned = cleanSpellString(spStr);
-              if (cleaned && !grants.spells.some((s) => s.name.toLowerCase() === cleaned.name.toLowerCase())) {
-                const resolved = resolveSpellObj(cleaned);
-                if (resolved) {
-                  resolved.expanded = true;
-                  grants.spells.push(resolved);
-                }
-              }
-            });
-          }
-        });
-      }
-    });
+    }
   }
 
-  /**
-   * Helper to parse 5etools choose query string e.g. "level=1|school=D|school=E" or "level=0|class=Sorcerer"
-   */
-  static processSpellQueryChoice(entity, chooseQuery, choices, loader, count = 1) {
-    if (!chooseQuery || typeof chooseQuery !== "string") return;
-
-    const params = {};
-    chooseQuery.split("|").forEach((part) => {
-      const [k, v] = part.split("=");
-      if (k && v) {
-        if (!params[k]) params[k] = [];
-        v.split(";").forEach((subVal) => {
-          if (subVal.trim()) params[k].push(subVal.trim());
-        });
-      }
-    });
-
-    const targetLevels = params.level ? params.level.map((l) => parseInt(l)) : [0];
-    const targetSchools = params.school ? params.school.map((s) => s.toUpperCase()) : null;
-    const targetClasses = params.class ? params.class.map((c) => c.toLowerCase()) : null;
-
-    let availableSpells = loader ? loader.getSpells() : [];
-
-    const allowed = targetClasses && new Set((loader?.filteredSpells || [])
-      .filter(s => s.classes?.some(c => targetClasses.includes(c.toLowerCase()))).map(s => s.name));
-    availableSpells = availableSpells.filter((s) => {
-      if (s.level === undefined || s.level === null) return false;
-      if (params["components & miscellaneous"]?.includes("ritual") && !s.meta?.ritual) return false;
-      if (targetLevels.length > 0 && !targetLevels.includes(s.level)) {
-        return false;
-      }
-      if (targetSchools && targetSchools.length > 0) {
-        const sSchool = (s.school || "").toUpperCase();
-        if (!targetSchools.includes(sSchool)) return false;
-      }
-      if (targetClasses) {
-        if (!s.classes?.fromClassList) return allowed.has(s.name);
-        const classList = (s.classes.fromClassList || []).map((c) => (c.name || "").toLowerCase());
-        if (!targetClasses.some((tc) => classList.includes(tc))) return false;
-      }
-      return true;
-    });
-
-    const levelLabel = targetLevels.includes(0) ? "Cantrip" : `Level ${targetLevels.join("/")} Spell`;
-    const choiceId = `spell_choice_${entity.name}_${targetLevels.join("_")}`;
-
-    if (!choices.some((c) => c.id === choiceId)) {
-      choices.push({
-        id: choiceId,
-        type: "SPELL",
-        name: `${entity.name} ${levelLabel} Selection`,
-        description: `Choose ${count} ${levelLabel.toLowerCase()} (${chooseQuery}).`,
-        count,
-        options: availableSpells.map((s) => ({
-          name: s.name,
-          source: s.source,
-          school: s.school,
-          level: s.level,
-          entity: s,
-        })),
-      });
-    }
+  static processSpellQueryChoice(entity, query, choices, loader, count = 1, gate = "_") {
+    const name = selectionLabel(entity.name, { query, gate });
+    const id = "spell_choice_" + entity.name + "_" + gate + "_" + JSON.stringify(query);
+    if (choices.some(c => c.id === id)) return;
+    const options = spellQuery(loader, query, ["EFA", "XPHB", "FRHoF"].includes(entity.source));
+    choices.push({ id, name, count, type: "SPELL", description: "Choose " + count + " from the eligible spells.",
+      options: options.map(s => ({ name: s.name, source: s.source, level: s.level, school: s.school, entity: s })) });
   }
 
   /**

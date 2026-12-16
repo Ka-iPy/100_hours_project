@@ -25,7 +25,9 @@ for (const { row, id, entity: item, parent } of ruleIndex(loader).values()) {
   const balance = purseValue(hero.currency);
   run(hero, "addItem", { id, buy: true, quantity: 2 });
   assert.equal(purseValue(hero.currency), balance - 2 * item.value, item.name);
-  assert.equal(hero.equipment[0].quantity, 2);
+  const separate = item.reqAttune || item.charges || item.attachedSpells || item.containerCapacity || item.name === "Portable Hole";
+  assert.deepEqual(hero.equipment.map(e => e.quantity), separate ? [1, 1] : [2], item.name);
+  assert.ok(hero.equipment.every(e => e.item.name === item.name));
   purchases++;
   if (exchangeable(item)) {
     run(hero, "sell", { index: 0, quantity: 1 });

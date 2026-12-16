@@ -1,23 +1,26 @@
 import { randomInt } from "node:crypto";
 
-import { bounded, situation } from "./ConditionEngine.js";
+import { bounded, invalid, situation } from "./ConditionEngine.js";
 import { evaluate } from "./ModifierEngine.js";
 
-export function d20Test(char, target, roll = sides => randomInt(1, sides + 1)) {
+export function d20Test(char, target, roll = sides => randomInt(1, sides + 1), deferBonus = false) {
   if (target != null) bounded(target, 0, 1000);
   const s = situation(char);
   const report = evaluate(char);
   const active = report.rows.filter(row => row.active);
   const mode = report.rollMode;
   const title = (s.skill === "none" ? s.check : s.skill) + " " + s.roll;
-  if (mode === "Automatic failure") return { title, mode, success: false, dice: [], explanation: mode };
+  if (mode === "Automatic failure") return { title, mode, success: false, dice: [], adjustments: [], explanation: mode };
   const attack = s.roll === "attack";
   const save = s.roll === "save";
-  const score = s.form?.[s.check] ?? char.abilityScores.getTotal(s.check);
+  const death = save && s.check === "death";
+  const score = death ? 10 : s.form?.[s.check] ?? char.abilityScores.getTotal(s.check);
   const modifier = Math.floor((score - 10) / 2);
   const pb = char.calculateProficiencyBonus();
   let base = modifier;
-  if (s.polymorphed) {
+  if (death) {
+    if (s.feature("Diamond Soul") || s.feature("Disciplined Survivor")) base += pb;
+  } else if (s.polymorphed) {
     const bonus = s.skill !== "none" ? s.form.skills?.[s.skill] : save ? s.form.saves?.[s.check.slice(0, 3)] : null;
     if (bonus != null) base = Number(bonus);
   } else if (s.roll === "initiative") base = char.calculateInitiative();
@@ -46,8 +49,16 @@ export function d20Test(char, target, roll = sides => randomInt(1, sides + 1)) {
   }
   const value = Math.min(report.maximum, Math.max(report.minimum, natural));
   const adjustments = [];
+  let pending;
   for (const row of active) {
     if (row.kind !== "dice" || !["Bless","Bane","Guidance","Resistance"].includes(row.source.sourceName)) continue;
+    if (deferBonus && ["Guidance", "Resistance"].includes(row.source.sourceName)) {
+      const effect = s.effects.find(e => e.key === row.source.sourceName && e.source === "PHB");
+      if (effect?.instance) {
+        pending = { name: effect.key, instance: effect.instance, turn: s.turn };
+        continue;
+      }
+    }
     adjustments.push({ source: row.source.sourceName, value: (row.source.sourceName === "Bane" ? -1 : 1) * roll(4) });
   }
   const sum = value + base + Number(report.bonus) + adjustments.reduce((n, a) => n + a.value, 0);
@@ -56,5 +67,20 @@ export function d20Test(char, target, roll = sides => randomInt(1, sides + 1)) {
   const success = critical ? true : attack && natural === 1 ? false : target == null ? null : total >= target;
   const explanation = ["d20 " + dice.join(", "), "used " + value, "base " + base, "situational " + report.bonus,
     ...adjustments.map(a => a.source + " " + a.value), total !== sum && "minimum total " + total].filter(Boolean).join(" · ");
-  return { title, mode, dice, adjustments, natural, base, value, total, critical, target, success, explanation };
+  return { title, mode, dice, adjustments, pending, sum, natural, base, value, total, critical, target, success, explanation };
+}
+
+export function claimBonus(char, roll = sides => randomInt(1, sides + 1)) {
+  const state = char.encounter;
+  const report = state.lastTest;
+  const pending = report?.pending;
+  const effect = pending && state.effects.find(e => e.instance === pending.instance && e.key === pending.name);
+  if (!effect || pending.turn !== state.turn) invalid("The pending bonus has expired");
+  const value = roll(4);
+  report.adjustments.push({ source: effect.key, value });
+  report.explanation += " · " + effect.key + " +" + value;
+  report.total = Math.max(report.total, report.sum + value);
+  if (report.target != null) report.success = report.total >= report.target;
+  delete report.pending;
+  state.effects = state.effects.filter(e => e !== effect);
 }

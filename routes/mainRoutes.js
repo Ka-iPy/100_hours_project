@@ -23,6 +23,7 @@ router.post("/createCharacter/preview", requireLogin, characterController.previe
 router.post("/createCharacter", requireLogin, characterController.createCharacter);
 router.get("/character/:id", characterController.getCharacter);
 router.get("/character/:id/markdown", characterController.downloadMarkdown);
+router.put("/character/:id/advance", requireLogin, characterController.advanceCharacter);
 router.put("/character/:id", characterController.updateCharacter);
 router.delete("/character/:id", characterController.deleteCharacter);
 

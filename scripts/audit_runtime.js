@@ -27,7 +27,9 @@ for (const spell of loader.spells) {
   const context = spell.name + "|" + spell.source;
   assert.equal(option?.source, spell.source, context);
   assert.ok(option.payments.length, context);
-  perform(hero, "cast", { name: spell.name, book: "Wizard", payment: 0, self: false });
+  // The fixture supplies the named components separately. Missing and consumed
+  // materials are covered with real equipment in test-components.js.
+  perform(hero, "cast", { name: spell.name, book: "Wizard", payment: 0, self: false, materialAvailable: true });
   if (spell.level) assert.equal(book.slots.slots[spell.level].used, 1, context);
   assert.equal(hero.encounter.lastCast.source, spell.source, context);
   if (option.profile.remaining) {
@@ -77,15 +79,34 @@ for (const item of loader.items) {
     perform(hero, "cast", { name: option.name, book: option.book, payment: 0 });
     const entry = restore(JSON.stringify(hero)).equipment[0];
     const price = option.payments[0];
-    if (price.charges) assert.equal(entry.charges, item.charges - price.charges, item.name);
-    if (price.counter) {
-      assert.equal(entry.spellUses[price.counter], 1, item.name);
+    const result = hero.encounter.lastCast;
+    if (price.charges) {
+      const before = carrier.equipment[0].item.charges;
+      if (entry) assert.equal(entry.charges, before - price.charges, item.name);
+      else assert.ok(before === price.charges && hero.encounter.depletion?.destroyed, item.name);
+    }
+    if (price.consume) assert.ok(!entry && result.item?.consumed, item.name);
+    if (price.counter && entry) {
+      let units = price.units ?? 1;
+      if (price.days) {
+        if (Number.isInteger(price.days)) units = price.days;
+        else {
+          units = result.item.units;
+          assert.ok(units >= 11 && units <= 20, item.name);
+        }
+      }
+      if (price.randomLock) units = [3, 8].includes(result.item.lockDie) ? 1 : 0;
+      const left = () => hero.equipment[0].spellUses[price.counter];
+      assert.equal(entry.spellUses[price.counter], units || undefined, item.name);
       perform(hero, "shortRest");
-      if (price.mode === "daily") {
-        assert.equal(hero.equipment[0].spellUses[price.counter], 1, item.name);
+      if (price.mode !== "rest") assert.equal(left(), units || undefined, item.name);
+      if (price.mode === "daily") perform(hero, "dawn");
+      if (price.mode === "dusk") perform(hero, "dusk");
+      if (price.days) for (let i = units; i > 0; i--) {
+        assert.equal(left(), i, item.name);
         perform(hero, "dawn");
       }
-      if (price.mode !== "limited") assert.equal(hero.equipment[0].spellUses[price.counter], undefined, item.name);
+      if (price.mode !== "limited") assert.equal(left(), undefined, item.name);
     }
     offerings++;
   }

@@ -1,17 +1,50 @@
 <% const state = character.encounter;
    const label = key => key.replace(/([A-Z])/g, " $1").replace(/^./, c => c.toUpperCase());
    const abilities = Object.keys(character.abilityScores.scores);
-   const fields = {roll:["check","attack","save","initiative"], check:abilities, skill:["none",...rules.skills], light:["bright","dim","darkness"],
+   const fields = {roll:["check","attack","save","initiative"], check:abilities, skill:["none",...rules.skills], sense:["none","hearing","sight","smell"], light:["bright","dim","darkness"],
      target:["other","fiend","undead","beast","dragon","humanoid","construct","fey"], damage:rules.damageTypes, against:["none",...rules.conditions]}; %>
 <section id="tab-rules" class="rpg-tab-content">
   <div class="rpg-panel rule-panel">
     <h2><%= character.revised ? 2024 : 2014 %> · Round <%= state.round %> · Turn <%= state.turn %></h2>
     <div class="rule-line">
-      <% for(const type of ["initiative","turn","round","shortRest","longRest","dawn",...["midnight","dusk"].filter(time => character.equipment.some(e => e.item.recharge === time))]) { %>
-        <button type="button" data-act="<%= type %>"><%= ["turn","round"].includes(type) ? "Next " + type : label(type) %></button>
+      <% for(const type of ["initiative","turn","round","shortRest","longRest","dawn",...["midnight","dusk"].filter(time => character.equipment.some(e => e.item.recharge === time || Object.keys(e.spellUses || {}).some(k => k.startsWith(time + "|"))))]) { %>
+        <button type="button" data-act="<%= type %>" <%= (rules.rest.active && ["shortRest","longRest"].includes(type) || type === "longRest" && rules.rest.wait) ? "disabled" : "" %>><%= ["turn","round"].includes(type) ? "Next " + type : label(type) %></button>
       <% } %>
     </div>
     <p role="alert" id="rule-message"></p>
+    <%- include("life") %>
+    <%- include("rest", { state, label, rules, character }) %>
+    <%- include("action_history", { state, label }) %>
+    <% if (rules.runes) { const magic = rules.runes; %>
+      <h3>Rune Shaper · <%= magic.runes.filter(r => r.active).length %> / <%= magic.runes.length %> inscribed and carried</h3>
+      <div class="rule-line">
+        <% for (const rune of magic.runes) { %>
+          <label><%= rune.name %> · <%= rune.spell %>
+            <% if (magic.allowed) { %>
+              <select data-rune="<%= rune.name %>">
+                <option value="">Skip</option>
+                <% for (const item of magic.items) { %><option value="<%= item.index %>"><%= item.name %> #<%= item.index + 1 %></option><% } %>
+              </select>
+            <% } else { %><%= rune.active ? " · Ready" : " · Missing inscription" %><% } %>
+          </label>
+        <% } %>
+        <% if (magic.allowed && magic.runes.length) { %>
+          <button type="button" data-act="inscribe">Inscribe selected runes</button>
+          <small>Choose single nonmagical items. Inscriptions fade on a long rest.</small>
+        <% } %>
+      </div>
+    <% } %>
+    <% if (rules.training) { %>
+      <div class="rule-line">
+        <strong>Skill Versatility · <%= rules.training.current %></strong>
+        <% if (rules.training.allowed) { %>
+          <label>Replacement <select id="training-pick">
+            <% for (const name of rules.training.options) { %><option><%= name %></option><% } %>
+          </select></label>
+          <button type="button" data-act="replaceTraining">Replace proficiency</button>
+        <% } else { %><small><%= rules.training.locked ? "Review dependent Expertise in the creator." : "Replace one skill or tool after a long rest." %></small><% } %>
+      </div>
+    <% } %>
     <% if (state.lastRoll) { %>
       <p><strong><%= state.lastRoll.title %></strong> · <%= state.lastRoll.expression %> [<%= state.lastRoll.dice.join(", ") %>] = <%= state.lastRoll.total %></p>
       <% if(state.lastRoll.outcome) { %><p class="rule-card"><%= state.lastRoll.outcome %></p><% } %>
@@ -70,13 +103,20 @@
         <label>Spell
           <select id="cast-spell">
             <% for(const spell of rules.spells) { %>
-              <option value="<%= spell.name %>" data-book="<%= spell.book %>" data-choices="<%= JSON.stringify(spell.profile.choices) %>" data-forms="<%= JSON.stringify(spell.forms || []) %>" data-payments="<%= JSON.stringify(spell.payments.map(p => p.label)) %>"><%= spell.name %> · <%= spell.book %> · <%= spell.source %><%= spell.profile.concentration ? " · Concentration" : "" %></option>
+              <option value="<%= spell.name %>" data-book="<%= spell.book %>" data-requirements="<%= JSON.stringify(spell.requirements) %>" data-choices="<%= JSON.stringify(spell.profile.choices) %>" data-forms="<%= JSON.stringify(spell.forms || []) %>" data-payments="<%= JSON.stringify(spell.payments.map(p => p.label)) %>"><%= spell.name %> · <%= spell.book %> · <%= spell.source %><%= spell.profile.concentration ? " · Concentration" : "" %></option>
             <% } %>
           </select>
         </label>
         <label id="cast-choice-label" hidden>Self benefit <select id="cast-choice"></select></label>
         <label id="cast-form-label" hidden>Self transformation <select id="cast-form"></select></label>
         <label>Payment <select id="cast-payment"></select></label>
+      </div>
+      <p id="cast-needs" role="status"></p>
+      <div class="rule-line">
+        <label id="cast-material-label" hidden>Material <select id="cast-material"></select></label>
+        <label id="cast-optional-label" hidden><input id="cast-optional" type="checkbox"> Consume optional material</label>
+        <label id="cast-ward-label" hidden><input id="cast-ward" type="checkbox" checked> Create Arcane Ward</label>
+        <label id="cast-recover-label" hidden>Expert Divination <select id="cast-recover"></select></label>
       </div>
       <div class="rule-line">
         <label><input id="cast-self" type="checkbox"> Apply supported effects to me</label>
@@ -87,6 +127,16 @@
           <button type="button" data-find-rule="<%= c.name + ' ' + c.source %>"><%= c.name %></button>
           <%= c.payment %><%= c.choice ? " · " + c.choice : "" %> · <%= c.remaining ? c.remaining + " rounds at casting" : c.durationType %>
           <%= c.concentration ? " · Concentration" : "" %>
+          <% if (c.travel) { %>
+            <div>Planar check · <%= c.travel.test.total %> vs 15 · <%= c.failed ? "Failed · d100 " + c.travel.d100 + " · " + c.travel.destination : "Success" %></div>
+          <% } %>
+          <% if (c.item?.lockDie) { %><div>d8 <%= c.item.lockDie %> · <%= c.item.units ? "Unavailable until dawn" : "Still available" %></div><% } %>
+          <% if (c.item?.consumed) { %><div>Used up <%= c.item.name %></div><% } %>
+          <% if (c.components?.material) { %>
+            <div>Material · <%= c.components.item || c.components.source %>
+              <% for (const used of c.components.consumed || []) { %> · Used <%= used.quantity %> × <%= used.name %><% } %>
+            </div>
+          <% } %>
           <% if (c.restoredSlot) { %> · Expert Divination recovered a level <%= c.restoredSlot %> slot<% } %>
           <% if (c.healing != null) { %> · Healing <%= c.healing %><% } %>
           <% if (c.temporary) { %> · Temporary HP <%= c.temporary %><% } %>
@@ -142,7 +192,7 @@
       <% if(character.resources["Magical Cunning"]?.currentUses || character.resources["Eldritch Master"]?.currentUses) { %><button type="button" data-act="pactRecovery">Recover Pact Magic</button><% } %>
       <% if(character.resources["Persistent Rage"]?.currentUses) { %><button type="button" data-act="initiative" data-persistent>Initiative with Persistent Rage</button><% } %>
     </div>
-    <% if (rules.forms) { const { options, known, maximum, limit } = rules.forms; %>
+    <% if (rules.forms) { const { options, known, maximum, limit, special } = rules.forms; %>
       <h3>Wild Shape · <%= known.length %><%= maximum ? " / " + maximum + " known" : " seen" %> · CR ≤ <%= limit %></h3>
       <% if (!maximum || known.length < maximum || state.replaceForm) { %>
         <div class="rule-line">
@@ -155,8 +205,28 @@
           <button type="button" data-act="learnForm"><%= maximum ? "Learn form" : "Record sighting" %></button>
         </div>
       <% } %>
-      <% if (known.length) { %><label>Transform into <select id="active-form"><% for (const name of known) { %><option><%= name %></option><% } %></select></label><% } %>
+      <% if (known.length || special.length) { %>
+        <label>Transform into <select id="active-form">
+          <% for (const name of [...known, ...special]) { %>
+            <option value="<%= name %>"><%= name %><%= special.includes(name) ? " · 2 uses" : "" %></option>
+          <% } %>
+        </select></label>
+        <details>
+          <summary>Equipment in beast form</summary>
+          <p>Choose Wear for items the table agrees the new form can use. Merged items have no effect. You can pick up dropped items later.</p>
+          <div class="rule-grid">
+            <% character.equipment.forEach((e,index) => { if (!e.equipped) return; %>
+              <label><%= e.item.name %>
+                <select data-form-gear="<%= index %>"><option value="merge">Merge</option><option value="wear">Wear</option><option value="drop">Drop</option></select>
+              </label>
+            <% }) %>
+          </div>
+        </details>
+      <% } %>
     <% } %>
+    <% if (state.ground?.length) { %><div class="rule-line">
+      <% state.ground.forEach((e, i) => { %><button type="button" data-act="pickUp" data-index="<%= i %>">Pick up <%= e.item.name %> × <%= e.quantity %></button><% }) %>
+    </div><% } %>
       <% for (const effect of state.effects.filter(e => e.form)) { const m = effect.form; %>
         <div class="rule-card">
           <strong><%= m.name %> · CR <%= m.cr %> · AC <%= character.calculateArmorClass() %> · <%= effect.beastHP != null ? effect.beastHP + " / " + m.hp + " beast HP" : character.tempHitPoints + " temporary HP" %></strong>
@@ -175,7 +245,7 @@
       </div>
     <% } %>
     <div class="rule-line">
-      <% for(const e of rules.effects) { if (e.key === "Wild Shape" && !rules.forms?.known.length) continue; %>
+      <% for(const e of rules.effects) { if (e.key === "Wild Shape" && !rules.forms?.known.length && !rules.forms?.special.length) continue; %>
         <button type="button" data-act="start" data-name="<%= e.key %>" <%= e.reason ? "disabled" : "" %>><%= e.name %> · <%= e.reason || (e.book ? "Slot " + e.level : e.pool ? "Use 1" : "Start") %><%= e.concentration ? " · Concentration" : "" %></button>
       <% } %>
     </div>
@@ -183,6 +253,9 @@
     <p><%= label(rules.ability) %> <%= state.roll %> <%= state.roll === "check" && state.skill !== "none" ? " · " + state.skill : "" %> · <strong><%= rules.rollMode %></strong> · Situational adjustment <%= rules.bonus %> · Die range <%= rules.minimum %>–<%= rules.maximum %></p>
     <div class="rule-line">
       <label>Target number <input type="number" min="0" max="1000" id="test-target" placeholder="Optional DC or AC"></label>
+      <% if (state.effects.some(e => ["Guidance","Resistance"].includes(e.key) && e.source === "PHB")) { %>
+        <label><input id="defer-bonus" type="checkbox"> Decide on the bonus d4 after the roll</label>
+      <% } %>
       <button type="button" data-act="rollTest">Roll d20</button>
     </div>
     <% if (state.lastTest) { const test = state.lastTest; %>
@@ -191,6 +264,7 @@
         <%= test.target != null ? " vs " + test.target : "" %>
         <%= test.critical ? " · Critical hit" : test.success == null ? "" : test.success ? " · Success" : " · Failure" %></strong>
         <p><%= test.explanation %></p>
+        <% if (test.pending) { %><button type="button" data-act="claimBonus">Add <%= test.pending.name %> now</button><% } %>
       </div>
     <% } %>
     <p><%= label(state.damage) %> damage · <%= rules.damage %> · Effective maximum HP <%= rules.effectiveHP %></p>
@@ -201,14 +275,6 @@
         <button type="button" data-act="concentration" data-success="no">Failed</button>
       </div>
     <% } %>
-    <details><summary>Spend Hit Dice during a rest</summary>
-      <% for (const [die, total] of Object.entries(character.hitDice)) { const left = total - (character.usedHitDice[die] || 0); %>
-        <div class="rule-line">
-          <label><%= die %> · <%= left %> / <%= total %> remaining <input type="number" min="1" max="<%= die.slice(1) %>" placeholder="Die roll"></label>
-          <button type="button" data-act="hitDie" data-name="<%= die %>" <%= !left ? "disabled" : "" %>>Spend and heal</button>
-        </div>
-      <% } %>
-    </details>
     <details id="rule-context">
       <summary>Change encounter</summary>
       <div class="rule-grid">
@@ -252,9 +318,18 @@
       <% if (state.lastTrade) { const trade = state.lastTrade; %>
         <p>Last transaction · <%= trade.name %> (<%= trade.source %>) × <%= trade.quantity %> · <%= trade.delta > 0 ? "+" : "" %><%= trade.delta %> cp</p>
       <% } %>
-      <small>Excludes coins. <%= inv.unknownWeight %> entries lack weight and <%= inv.unknownValue %> lack price.</small>
+      <small>Includes <%= inv.coinWeight %> lb of loose coins. Packed coins worth <%= inv.packedCoins %> cp are stored separately. <%= inv.unknownWeight %> entries lack weight and <%= inv.unknownValue %> lack price.</small>
+      <%- include("containers", { rules, character }) %>
+      <% if (state.depletion) { const d = state.depletion; %>
+        <p>Last charge · <%= d.name %> <%= d.check ? " · d20 " + d.check : "" %> ·
+          <%= d.destroyed ? "Destroyed" : d.nonmagical ? "No magic left" : d.losesProperties ? "Only the +2 bonus remains" : d.review || "Intact" %>
+        </p>
+      <% } %>
       <% character.equipment.forEach((e,index) => { %>
         <div class="rule-line"><%= e.item.name %> × <%= e.quantity %>
+          <% if (e.item.nonmagical) { %><span>Nonmagical</span><% } %>
+          <% if (e.item.magicContents?.beads) { %><span><%= e.item.magicContents.beads.length %> magic beads</span><% } %>
+          <% if (e.quantity > 1 && !e.attuned) { %><button type="button" data-act="splitStack" data-index="<%= index %>">Separate one</button><% } %>
           <% if (rules.goods[index]) { %>
             <label>Quantity <input id="sell-<%= index %>" type="number" min="1" max="<%= e.quantity %>" value="1"></label>
             <button type="button" data-act="sell" data-index="<%= index %>">Exchange · <%= e.item.value %> cp each</button>
@@ -278,6 +353,9 @@
             <button type="button" data-act="drink" data-index="<%= index %>">Drink one · <%= rules.potions[index].dice || rules.potions[index].remaining + " rounds" %></button>
           <% } else if (e.item.type?.split("|")[0] !== "P") { %>
           <button type="button" data-act="equip" data-index="<%= index %>"><%= e.equipped ? "Unequip" : "Equip" %></button>
+          <% } %>
+          <% if (["M", "R"].includes(e.item.type?.split("|")[0])) { %>
+            <button type="button" data-act="wield" data-index="<%= index %>"><%= e.wielded ? "Stow" : "Wield" %></button>
           <% } %>
           <% if(e.item.reqAttune) { %>
             <button type="button" data-act="attune" data-index="<%= index %>"><%= e.attuned ? "End attunement" : "Attune" %></button>

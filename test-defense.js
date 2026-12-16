@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import loader from "./data/loader.js";
 import { CharacterBuilder } from "./models/CharacterBuilder.js";
-import { Character } from "./models/Character.js";
+import { Character, Equipment } from "./models/Character.js";
 import { act, inspect } from "./models/rules/RulesEngine.js";
 
 await loader.loadAll();
@@ -61,6 +61,11 @@ for (const source of ["PHB", "XPHB"]) {
   assert.equal(rage.encounter.rageDC, 15);
   damage(rage, 25, { rescue: "Relentless Rage", save: 14 });
   assert.equal(rage.currentHitPoints, 0);
+  if (revised) {
+    invalid(() => run(rage, "shortRest"));
+    assert.equal(rage.encounter.rageDC, 20);
+    run(rage, "heal", { amount: 1 });
+  }
   run(rage, "shortRest");
   assert.equal(rage.encounter.rageDC, undefined);
 
@@ -144,6 +149,7 @@ assert.equal(zealot.resources["Warrior of the Gods"].currentUses, 3);
 for (const source of ["PHB","XPHB"]) {
   const revised = source === "XPHB";
   const cleric = build("Cleric", 9, source, null, { selectedSpells: ["Guidance","Resistance","Protection from Energy","Enhance Ability"].map(name => ({ name, source })) });
+  cleric.equipment.push(new Equipment({ item: loader.getItem("Amulet", source), equipped: true }));
   const self = (name, choice) => run(cleric, "cast", { name, choice, self: true, book: "Cleric", payment: 0 });
   self("Guidance", "medicine");
   context(cleric, { skill: "survival", roll: "check" });

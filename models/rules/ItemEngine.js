@@ -1,5 +1,6 @@
 import { randomInt } from "node:crypto";
 
+import { spendCharges } from "./ItemMagic.js";
 import { isPotion } from "./Potions.js";
 import { SourceReference, TracedModifier, STACKING_MODES } from "../TracedModifier.js";
 import { invalid } from "./ConditionEngine.js";
@@ -39,9 +40,11 @@ export function syncItemStats(char) {
     scores.tracedScores.strength.add(new TracedModifier({ value: effect.potion.strength, stacking: STACKING_MODES.MIN })
       .addSource(SourceReference.item(effect.name, effect.source)).addCondition(marker));
   }
+  const shape = char.encounter.effects.find(e => e.form);
   const seen = new Set();
   for (const entry of char.equipment) {
     const item = entry.item;
+    if (shape && (shape.key === "Polymorph" || !entry.wornInForm)) continue;
     if (isPotion(item) || !entry.equipped || entry.quantity <= 0 || item.reqAttune && !entry.attuned || seen.has(item.name)) continue;
     seen.add(item.name);
     const add = (stat, value, stacking = STACKING_MODES.STACK) => {
@@ -70,18 +73,19 @@ export function changeCharges(entry, event) {
   const { charges, rechargeAmount: amount, recharge } = entry.item;
   if (!Number.isInteger(charges) || charges < 1) invalid("No charges on this item");
   const current = entry.charges ?? charges;
-  if (event === "useCharge" || event === "restoreCharge") {
-    const next = current + (event === "useCharge" ? -1 : 1);
-    if (next < 0 || next > charges) invalid("Item charge limit exceeded");
-    entry.charges = next;
+  if (event === "useCharge") return spendCharges(entry, 1);
+  if (event === "restoreCharge") {
+    if (current >= charges) invalid("Item charge limit exceeded");
+    if (["Planar Key", "Ring of Three Wishes"].includes(entry.item.name)) invalid("This item cannot regain charges");
+    entry.charges = current + 1;
     return;
   }
   if (event !== recharge && !(event === "longRest" && recharge === "restLong")) return;
   let gain = Number.isInteger(amount) ? amount : 0;
-  const dice = /^\{@dice (\d+)d(\d+)(?: \+ (\d+))?\}$/.exec(amount);
+  const dice = /^\{@dice (\d+)d(\d+)(?: ([+-]) (\d+))?\}$/.exec(amount);
   if (dice) {
-    gain = Number(dice[3] || 0);
+    gain = (dice[3] === "-" ? -1 : 1) * Number(dice[4] || 0);
     for (let i = 0; i < Number(dice[1]); i++) gain += randomInt(1, Number(dice[2]) + 1);
   }
-  entry.charges = Math.min(charges, current + gain);
+  entry.charges = Math.min(charges, current + Math.max(0, gain));
 }

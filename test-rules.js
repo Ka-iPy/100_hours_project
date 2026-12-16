@@ -71,7 +71,8 @@ assert.equal(wizard.calculateArmorClass(), 10);
 run(wizard, "arcaneRecovery", { levels: [3] });
 assert.equal(wizard.spellbooks.Wizard.slots.slots[3].used, 0);
 bad(() => run(wizard, "arcaneRecovery", { levels: [3] }));
-const cleric = build("Cleric", 4, "XPHB", { selectedSpells: ["Bless","Shield of Faith"].map(name => ({ name, source: "XPHB" })) });
+const cleric = build("Cleric", 4, "XPHB", {
+  equipmentChoices: [{ groupIndex: 0, choiceKey: "A", picks: ["Amulet|XPHB"] }], selectedSpells: ["Bless","Shield of Faith"].map(name => ({ name, source: "XPHB" })) });
 for (const name of ["Bless", "Shield of Faith"]) run(cleric, "start", { name });
 assert.deepEqual(cleric.encounter.effects.map(e => e.key), ["Shield of Faith"]);
 assert.equal(cleric.calculateArmorClass(), 12);

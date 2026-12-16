@@ -1,0 +1,35 @@
+<% const life = rules.life; %>
+<div id="life" class="rule-card" aria-live="polite">
+  <strong><%= character.currentHitPoints %> / <%= rules.effectiveHP %> HP
+    <% if (character.tempHitPoints) { %> · <%= character.tempHitPoints %> temporary <% } %>
+    · <%= life.state %><%= life.cause ? " · " + life.cause : "" %>
+  </strong>
+  <% if (life.needsSave || life.deferred) { %>
+    <div class="rule-grid">
+      <label>Death saves · <%= life.successes %> of 3 successes <progress max="3" value="<%= life.successes %>"></progress></label>
+      <label><%= life.failures %> of 3 failures <progress max="3" value="<%= life.failures %>"></progress></label>
+    </div>
+    <% if (life.deferred) { %><p>Rage Beyond Death lasts until rage ends. Regain HP before then.</p>
+    <% } else { %>
+      <div class="rule-line">
+        <button type="button" data-act="death-save" <%= life.canRoll ? "" : "disabled" %>><%= life.canRoll ? "Roll death save" : "Already rolled this turn" %></button>
+        <% if (character.equipment.some(e => e.attuned && e.equipped && e.item.name === "Periapt of Wound Closure" && e.item.source === "XDMG")) { %>
+          <label><input type="checkbox" checked id="life-periapt"> Use Periapt of Wound Closure on a low roll</label>
+        <% } %>
+        <button type="button" data-act="stabilize">Record stabilization by an ally</button>
+      </div>
+    <% } %>
+  <% } else if (life.stable) { %>
+    <p>Stable. Regain 1 HP in <%= Math.ceil(life.recoveryRounds / 10) %> minutes unless damaged.</p>
+  <% } %>
+  <% if (life.lastRoll) { %>
+    <p>Last death save · d20 <%= life.lastRoll.roll %> · total <%= life.lastRoll.total %> · <%= life.lastRoll.success ? "success" : "failure" %></p>
+  <% } %>
+  <% if (life.dead || life.hp < rules.effectiveHP) { %>
+    <div class="rule-line">
+      <% if (life.dead) { %><label>Revival source <input id="revival-source" maxlength="100" required placeholder="Spell or table ruling"></label><% } %>
+      <label>HP restored <input id="life-amount" type="number" min="1" max="<%= rules.effectiveHP %>" value="1"></label>
+      <button type="button" data-act="<%= life.dead ? 'revive' : 'heal' %>"><%= life.dead ? "Record revival" : "Apply external healing" %></button>
+    </div>
+  <% } %>
+</div>

@@ -9,15 +9,23 @@
     <label>House renown <input type="number" min="0" id="story-renown" value="<%= state.renown ?? '' %>"></label>
   </div>
   <button type="button" data-act="story">Update campaign</button>
+  <% if (state.decisions?.length) { %>
+    <details><summary>Decision history · <%= state.decisions.length %></summary>
+      <% for (const d of state.decisions.slice(-25).reverse()) { %>
+        <p><%= d.at.slice(0,10) %> · <%= d.source === "campaign" ? (d.campaign || "Unspecified") + " · renown " + (d.renown ?? "unknown") :
+          (state.rulings?.find(r => r.id === d.source)?.title || d.source) + " · " + d.approval + " · " + d.note %></p>
+      <% } %>
+    </details>
+  <% } %>
   <div class="rule-line">
     <% for (const rule of state.rulings || []) { %>
-      <button type="button" data-open-rule="<%= rule.id %>"><%= rule.title %></button>
+      <button type="button" data-open-rule="<%= rule.id %>"><%= rule.title %><%= rule.reason ? " · " + rule.reason : "" %></button>
     <% } %>
   </div>
   <div class="rule-grid">
     <label>Name, class or book <input id="library-q" maxlength="150" type="search" placeholder="e.g. Moon Druid"></label>
     <label>Collection <select id="library-collection"><option value="">All collections</option>
-      <% for (const key of ["classes","subclasses","classFeatures","subclassFeatures","races","subraces","backgrounds","feats","optionalFeatures","charoptions","items","spells","skills","languages"]) { %>
+      <% for (const key of ["classes","subclasses","classFeatures","subclassFeatures","races","subraces","backgrounds","feats","optionalFeatures","charoptions","items","itemGroups","itemEntries","magicVariants","spells","skills","languages"]) { %>
         <option value="<%= key %>"><%= label(key) %></option>
       <% } %>
     </select></label>
@@ -39,12 +47,18 @@
     <div class="rule-text" id="library-text"></div>
     <div class="rule-line" id="library-item" hidden>
       <span id="library-properties"></span>
+      <label id="library-bases" hidden>Base item <select id="library-base"></select></label>
       <label>Quantity <input type="number" min="1" max="1000" id="library-quantity" value="1"></label>
       <button type="button" data-act="addItem">Add to inventory</button>
       <button type="button" data-act="addItem" id="library-buy" data-buy>Buy</button>
     </div>
     <div id="library-dice" class="rule-line"></div>
     <div id="library-choices"></div>
+    <label>Table decision <select id="library-approval">
+      <option value="unknown">Use recorded facts</option>
+      <option value="approved">Approve missing table facts</option>
+      <option value="revoked">Revoke benefit</option>
+    </select></label>
     <label>Ruling or decision <textarea id="library-note" maxlength="2000" rows="2"></textarea></label>
     <div class="rule-grid">
       <label>Optional use counter <input type="number" min="0" max="1000" value="0" id="library-max"></label>

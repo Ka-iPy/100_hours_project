@@ -20,11 +20,12 @@ export const STACKING_MODES = {
 };
 
 export class SourceReference {
-  constructor({ category, sourceName, sourceId, level, description }) {
+  constructor({ category, sourceName, sourceId, level, characterLevel, description }) {
     this.category = category;
     this.sourceName = sourceName;
     this.sourceId = sourceId;
     this.level = level ?? null;
+    if (characterLevel != null) this.characterLevel = characterLevel;
     this.description = description ?? null;
   }
 
@@ -118,6 +119,7 @@ export class SourceReference {
       sourceName: this.sourceName,
       sourceId: this.sourceId,
       level: this.level,
+      ...(this.characterLevel != null && { characterLevel: this.characterLevel }),
       description: this.description,
     };
   }

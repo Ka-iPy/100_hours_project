@@ -1,5 +1,7 @@
 import { createHash, randomInt } from "node:crypto";
 
+import { ruleDecision } from "./Story.js";
+import { materialize } from "../../utils/item_variants.js";
 import { Equipment } from "../Character.js";
 import { SourceReference } from "../TracedModifier.js";
 import { rollTables } from "./Tables.js";
@@ -64,7 +66,9 @@ export function describeRule(record, char, loader) {
   const options = (entity.entries || []).filter(e => e?.type === "options").map(e => ({
     count: e.count, names: (e.entries || []).map(v => v.name || v.optionalfeature || formatEntries(v)).filter(Boolean),
   }));
-  const inventory = row.collection === "items" && entity === parent ? {
+  const bases = loader.variantIndex?.variants.get(entity)?.map(({ name, base, id }) => ({ name, source: base.source, id }));
+  const inventory = (row.collection === "items" || bases?.length) && entity === parent ? {
+    bases,
     weight: entity.weight, value: entity.value, rarity: entity.rarity, attunement: entity.reqAttune,
   } : null;
   return { id, title, row, text, inventory, tables: rollTables(entity), rolls: rollExpressions(raw), options, test };
@@ -98,11 +102,15 @@ export function ruleAction(char, action, loader) {
   if (!record) invalid("Unknown rule");
   const { id, title } = record;
   if (action.type === "addItem") {
-    if (record.row.collection !== "items" || record.entity !== record.parent) invalid("Choose an item record");
-    const item = record.entity;
+    if (!["items","magicVariants"].includes(record.row.collection) || record.entity !== record.parent) invalid("Choose an item record");
+    const bases = loader.variantIndex?.variants.get(record.entity);
+    const item = bases ? materialize(record.entity, bases.find(b => b.id === action.base)?.base) : record.entity;
     const quantity = bounded(action.quantity ?? 1, 1, 1000);
     if (action.buy === true) purchase(char, item, quantity);
-    char.equipment.push(new Equipment({ item, quantity, source: SourceReference.item(item.name, item.source) }));
+    const single = item.reqAttune || item.charges || item.attachedSpells || item.containerCapacity || item.name === "Portable Hole";
+    for (let n = 0; n < (single ? quantity : 1); n++) {
+      char.equipment.push(new Equipment({ item, quantity: single ? 1 : quantity, source: SourceReference.item(item.name, item.source) }));
+    }
     return;
   }
   const rulings = state.rulings ??= [];
@@ -142,6 +150,8 @@ export function ruleAction(char, action, loader) {
     if (!["manual","turn","round","shortRest","longRest","dawn","dusk","midnight"].includes(action.recharge)) invalid("Invalid recharge");
     rule.recharge = action.recharge;
   }
+  ruleDecision(char, rule, rulings[index], action.approval);
+  if (rulings[index]?.spent) rule.spent = rulings[index].spent;
   if (index < 0) rulings.push(rule);
   else rulings[index] = rule;
 }

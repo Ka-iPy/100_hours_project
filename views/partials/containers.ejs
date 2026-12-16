@@ -1,0 +1,52 @@
+<% if (rules.containers.length) { %>
+  <details>
+    <summary>Containers · <%= rules.containers.length %></summary>
+    <p>Packed items are unavailable for use until retrieved. End attunement before packing an item.</p>
+    <% for (const bag of rules.containers) { %>
+      <details>
+        <summary><%= bag.name %> #<%= bag.index + 1 %><%= bag.weightlessContents ? " · contents add no carried weight" : "" %></summary>
+        <% for (const part of bag.sections) { %>
+          <fieldset class="storage-part" data-bag="<%= bag.index %>" data-section="<%= part.section %>">
+            <legend><%= bag.sections.length > 1 ? "Compartment " + (part.section + 1) : "Contents" %> ·
+              <%= part.weight %><%= part.maxWeight != null ? " / " + part.maxWeight : "" %> lb
+              <% if (part.maxVolume) { %> · <%= part.volume %> / <%= part.maxVolume %> ft³ <% } %>
+            </legend>
+            <% if (part.maxWeight) { %>
+              <progress max="<%= part.maxWeight %>" value="<%= part.weight %>" aria-label="Used weight capacity"></progress>
+            <% } %>
+            <% if (part.items) { %><p><%= Object.entries(part.items).map(([name, n]) => name.split("|")[0] + " × " + n).join(" or ") %></p><% } %>
+            <div class="rule-line">
+              <label>Item <select data-pack="item">
+                <% character.equipment.forEach((e, index) => { if (index !== bag.index && !e.attuned) { %>
+                  <option value="<%= index %>"><%= e.item.name %> #<%= index+1 %> × <%= e.quantity %></option>
+                <% } }); %>
+              </select></label>
+              <label>Quantity <input data-pack="count" type="number" min="1" value="1"></label>
+              <% if (part.maxVolume) { %><label>Volume each (ft³) <input data-pack="volume" type="number" min="0" step="any"></label><% } %>
+              <button type="button" data-act="store">Pack</button>
+            </div>
+            <% part.contents.forEach((row, i) => { %>
+              <div class="rule-line">
+                <span><%= row.name %> × <%= row.quantity %><%= row.nested ? " · contains items" : "" %></span>
+                <label>Quantity <input type="number" min="1" max="<%= row.quantity %>" value="<%= row.quantity %>"></label>
+                <button type="button" data-act="retrieve" data-row="<%= i %>">Retrieve</button>
+              </div>
+            <% }); %>
+            <% if (!part.maxVolume && (!part.items || part.maxWeight)) { %>
+              <div class="rule-line">
+                <label>Coins <select data-pack="coin">
+                  <% for (const key of ["cp","sp","ep","gp","pp"]) { %>
+                    <option value="<%= key %>"><%= key.toUpperCase() %> · <%= part.coins[key] || 0 %> packed · <%= character.currency[key] || 0 %> loose</option>
+                  <% } %>
+                </select></label>
+                <label>Amount <input data-pack="amount" type="number" min="1" value="1"></label>
+                <button type="button" data-act="storeCoins">Pack coins</button>
+                <button type="button" data-act="retrieveCoins">Retrieve coins</button>
+              </div>
+            <% } %>
+          </fieldset>
+        <% } %>
+      </details>
+    <% } %>
+  </details>
+<% } %>

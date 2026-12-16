@@ -67,6 +67,7 @@ const fields = [
 ];
 export function coverage(entity, collection = "features") {
   const name = entity.name;
+  if (collection === "magicVariants" && entity.requires) return ["partial", "Compatible base items and inherited properties"];
   if (collection === "skills" || collection === "languages") return ["descriptive", "Reference entry"];
   const book = typeof entity.source === "string" ? entity.source : entity.source?.sourceId?.split("|").at(-1);
   const exact = verified.get(name + "|" + book);
@@ -93,14 +94,19 @@ export function coverage(entity, collection = "features") {
   return ["unsupported", "No verified automatic handler"];
 }
 
+export const collections = ["classes","subclasses","classFeatures","subclassFeatures","races","subraces",
+    "backgrounds","feats","optionalFeatures","charoptions","items","itemGroups","itemEntries","magicVariants","spells","skills","languages"];
+
 export function* catalog(loader) {
-  for (const collection of ["classes","subclasses","classFeatures","subclassFeatures","races","subraces",
-    "backgrounds","feats","optionalFeatures","charoptions","items","spells","skills","languages"]) {
+  for (const collection of collections) {
     function* walk(entity, path, source) {
       if (!entity || typeof entity !== "object") return;
       if (Array.isArray(entity)) {
         for (const [i, child] of entity.entries()) yield* walk(child, path + "/" + i, source);
         return;
+      }
+      if (!entity.name && collection === "subraces" && !path.includes("/")) {
+        yield { collection, path, name: "Standard " + entity.raceName, status: "partial", reason: "Default ancestry package" };
       }
       if (entity.name) {
         const [status, reason] = coverage(entity.source ? entity : { ...entity, source }, collection);

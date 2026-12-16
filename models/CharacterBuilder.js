@@ -1,4 +1,9 @@
 import { resolveRuleset, casterLevels } from "./rules/RulesetResolver.js";
+import { campaignEligible, setStory } from "./rules/PrerequisiteEngine.js";
+import { optionPiety, recordOption } from "./rules/CharacterOptions.js";
+import { grantStartingGear } from "./rules/StartingGear.js";
+import { speciesFor } from "./rules/Origins.js";
+import { advancementOrder } from "./rules/Progression.js";
 import { syncResources } from "./rules/ResourceEngine.js";
 import {
   Character,
@@ -46,9 +51,8 @@ export class CharacterBuilder {
       abilityScores = {},
       alignment = "true neutral",
       startingEquipment = [],
-      selectedCantrips = [],
-      selectedSpells = [],
-      equipmentChoices = [],
+      selectedCantrips = classes[0]?.selectedCantrips || [],
+      selectedSpells = classes[0]?.selectedSpells || [],
     } = options;
 
     const character = new Character();
@@ -56,40 +60,39 @@ export class CharacterBuilder {
     character.player = player;
     character.playerID = playerID;
     character.alignment = alignment;
+    setStory(character, options.campaign, options.renown);
 
     character.revised = resolveRuleset(options).id === "2024";
-    const species = data => character.revised && data ? { ...data, ability: undefined } : data;
-    const raceData = species(this.loader.getRace(race, raceSource));
-    const subraceData = subrace
-      ? species(this.loader.getSubrace(subrace, subraceSource || raceSource, race, raceSource))
-      : null;
-
-    this.applyRace(character, raceData, raceSource, subraceData, subraceSource);
+    character.levelOrder = advancementOrder(classes, options.levelOrder);
+    const { raceData, subraceData } = speciesFor(this.loader, options, character.revised);
+    this.applyRace(character, raceData, raceSource, subraceData, subraceData?.source);
     this.applyBackgrounds(character, backgrounds);
     this.applyAbilityScores(character, abilityScores);
     this.applyFeats(character, feats);
     this.applyClasses(character, classes);
+    if (classes.length > 1) {
+      for (const cls of character.classes) {
+        const levels = [];
+        character.levelOrder.forEach((name, i) => { if (name === cls.className) levels.push(i + 1); });
+        cls.source.characterLevel = levels[0];
+        for (const { source } of cls.features) source.characterLevel = levels[source.level - 1];
+      }
+      character.features.sort((a,b) => (a.source.characterLevel || 0) - (b.source.characterLevel || 0));
+    }
+    optionPiety(character, charCreationOptions, options.piety);
     this.applyCharCreationOptions(character, charCreationOptions);
 
-    new FeatureResolver(character, this, options.featureSelections, options.preview).resolve(options, raceData, subraceData);
+    new FeatureResolver(character, this, options.featureSelections, options.preview || options.reconsider).resolve(options, raceData, subraceData);
 
-    this.applyStartingEquipment(
-      character,
-      startingEquipment,
-      raceData,
-      classes,
-      equipmentChoices,
-    );
+    character.gear = grantStartingGear(this, character, options);
+    this.applyExtraEquipment(character, startingEquipment);
 
     for (const entry of character.equipment) {
       const type = entry.item.type?.split("|")[0];
       if (["LA", "MA", "HA"].includes(type)) entry.equipped = options.wearArmor !== false;
       if (type === "S") entry.equipped = options.wearShield !== false;
     }
-    if (options.preview) {
-      this.calculateDerivedStats(character);
-      return character;
-    }
+
     this.applySpellSelections(
       character,
       classes,
@@ -124,57 +127,17 @@ export class CharacterBuilder {
     if (character.spellbooks[primary]) {
       character.spellbooks = { [primary]: character.spellbooks[primary], ...character.spellbooks };
     }
+    if (options.preview) {
+      this.calculateDerivedStats(character);
+      return character;
+    }
     // Cerberus Watchdog recursive evaluation
     character.cerberusReport = Cerberus.watchCharacter(character, this.loader);
-    this.applyCerberusAutoGrantedSpells(character);
+    // The report is diagnostic. FeatureResolver already placed each structured
+    // grant in the book belonging to its source, including on previews.
     this.calculateDerivedStats(character);
 
     return character;
-  }
-
-  applyCerberusAutoGrantedSpells(character) {
-    if (!character.cerberusReport?.aggregatedAutoGrants?.spells) return;
-    const grantedSpells = character.cerberusReport.aggregatedAutoGrants.spells;
-    if (!grantedSpells.some((spell) => !spell.expanded)) return;
-
-    const sbKeys = Object.keys(character.spellbooks);
-    let targetSB = sbKeys.length > 0 ? character.spellbooks[sbKeys[0]] : null;
-
-    if (!targetSB) {
-      targetSB = new Spellbook();
-      targetSB.spellcastingAbility = "int";
-      character.spellbooks["Innate & Granted"] = targetSB;
-    }
-
-    grantedSpells.forEach((sp) => {
-      if (sp.expanded || Object.values(character.spellbooks).some(book =>
-        [...book.cantripsKnown, ...book.known].some(spell => spell.origin && spell.name === sp.name))) return;
-      const spellData = this.loader.getSpell(sp.name, sp.source);
-      const spellInfo = {
-        name: spellData ? spellData.name : sp.name,
-        source: spellData ? spellData.source : (sp.source || "PHB"),
-        level: spellData ? (spellData.level || 0) : (sp.level || 0),
-        school: spellData ? spellData.school : (sp.school || ""),
-        expanded: sp.expanded || false,
-      };
-
-      const sourceRef = new SourceReference({
-        category: SOURCE_CATEGORIES.SPECIAL,
-        sourceName: sp.source || "Granted Spell",
-        sourceId: "cerberusAutoGrant",
-      });
-
-      if (spellInfo.level === 0) {
-        if (!targetSB.cantripsKnown.some((c) => c.name.toLowerCase() === spellInfo.name.toLowerCase())) {
-          targetSB.cantripsKnown.push(spellInfo);
-        }
-      } else {
-        if (!targetSB.known.some((s) => s.name.toLowerCase() === spellInfo.name.toLowerCase())) {
-          targetSB.addKnown(spellInfo, sourceRef);
-          targetSB.prepare(spellInfo);
-        }
-      }
-    });
   }
 
   applyRace(character, raceData, raceSource, subraceData, subraceSource) {
@@ -197,7 +160,7 @@ export class CharacterBuilder {
     if (raceData.ability) {
       raceData.ability.forEach((ability) => {
         Object.entries(ability).forEach(([score, bonus]) => {
-          if (score !== "choose") {
+          if (Object.values(ABILITY_ABBREVS).includes(score) && typeof bonus === "number") {
             character.abilityScores.addModifier(
               abilityName(score),
               new TracedModifier({ value: bonus }).addSource(character.race),
@@ -207,8 +170,6 @@ export class CharacterBuilder {
       });
     }
 
-    this.applySkillProficiencies(character, raceData.skillProficiencies || [], character.race);
-    this.applyLanguageProficiencies(character, raceData.languageProficiencies || [], character.race);
     if (raceData.traitTags) {
       character.features.push(...this.extractTraits(raceData, character.race));
     }
@@ -238,13 +199,12 @@ export class CharacterBuilder {
       parentRace.name,
     );
 
-    if (typeof subraceData.speed === "number") character.speed.baseValue = subraceData.speed;
-    this.applySkillProficiencies(character, subraceData.skillProficiencies || [], character.subrace);
-    this.applyLanguageProficiencies(character, subraceData.languageProficiencies || [], character.subrace);
+    const walk = subraceData.speed?.walk ?? subraceData.speed;
+    if (typeof walk === "number") character.speed.baseValue = walk;
     if (subraceData.ability) {
       subraceData.ability.forEach((ability) => {
         Object.entries(ability).forEach(([score, bonus]) => {
-          if (score !== "choose") {
+          if (Object.values(ABILITY_ABBREVS).includes(score) && typeof bonus === "number") {
             character.abilityScores.addModifier(
               abilityName(score),
               new TracedModifier({ value: bonus }).addSource(character.subrace),
@@ -277,22 +237,7 @@ export class CharacterBuilder {
 
         const bgRef = SourceReference.background(name, source);
         character.backgrounds.push(bgRef);
-
-        if (bgData.skillProficiencies) {
-          this.applySkillProficiencies(
-            character,
-            bgData.skillProficiencies,
-            bgRef,
-          );
-        }
-
-        if (bgData.languageProficiencies) {
-          this.applyLanguageProficiencies(
-            character,
-            bgData.languageProficiencies,
-            bgRef,
-          );
-        }
+        if (!campaignEligible(character, bgData, bgRef)) return;
 
         if (bgData.entries) {
           this.extractFeaturesFromEntries(character, bgData.entries, bgRef);
@@ -388,7 +333,7 @@ export class CharacterBuilder {
     const die = "d" + (classData.hd?.faces || 8);
     character.hitDice[die] = (character.hitDice[die] || 0) + level;
     const starting = (character.classes.length ? classData.multiclassing?.proficienciesGained : classData.startingProficiencies) || {};
-    for (const armor of starting.armor || []) character.proficiencies.addArmorProficiency(armor.full || armor, classLevel.source);
+    for (const armor of starting.armor || []) character.proficiencies.addArmorProficiency(armor.proficiency || armor.full || armor, classLevel.source);
     for (const weapon of starting.weapons || []) character.proficiencies.addWeaponProficiency(weapon.full || weapon, classLevel.source);
     if (!character.classes.length && classData.proficiency) {
       classData.proficiency.forEach((prof) => {
@@ -485,6 +430,12 @@ export class CharacterBuilder {
       source: sourceRef,
     });
 
+    feature.featCategory = featData.category;
+    if (!campaignEligible(character, featData, sourceRef)) {
+      feature.active = false;
+      character.feats.push(feature);
+      return;
+    }
     if (featData.ability) {
       featData.ability.forEach((ability) => {
         Object.entries(ability).forEach(([score, bonus]) => {
@@ -515,9 +466,7 @@ export class CharacterBuilder {
       const optionRef = SourceReference.charCreationOption(name, source);
       character.charCreationOptions.push(optionRef);
 
-      if (data.entries) {
-        this.extractFeaturesFromEntries(character, data.entries, optionRef);
-      }
+      recordOption(this, character, data, optionRef);
     });
   }
 
@@ -529,29 +478,7 @@ export class CharacterBuilder {
     });
   }
 
-  applyStartingEquipment(character, equipment, raceData, classes, equipmentChoices = []) {
-    const mainClass = classes[0];
-    const classData = mainClass
-      ? this.loader.getClass(mainClass.name, mainClass.source)
-      : null;
-
-    if (classData?.startingEquipment) {
-      this.applyEquipmentChoices(character, equipmentChoices, classes);
-    }
-
-    character.backgrounds.forEach((bg) => {
-      const bgData = this.loader.getBackground(
-        bg.sourceName,
-        bg.sourceId.split("|")[1],
-      );
-      if (bgData?.startingEquipment) {
-        this.applyBackgroundStartingEquipment(
-          character,
-          bgData.startingEquipment,
-        );
-      }
-    });
-
+  applyExtraEquipment(character, equipment) {
     equipment.forEach(({ item, quantity = 1 }) => {
       const itemData = this.loader.getItem(item);
       if (itemData) {
@@ -569,27 +496,6 @@ export class CharacterBuilder {
         );
       }
     });
-  }
-
-  applyBackgroundStartingEquipment(character, groups) {
-    for (const group of groups) {
-      this.addGear(character, group._ || Object.values(group)[0] || [], "Background Equipment");
-    }
-  }
-
-  addGear(character, items, sourceName) {
-    const source = new SourceReference({ category: SOURCE_CATEGORIES.SPECIAL, sourceName, sourceId: sourceName });
-    for (const entry of items) {
-      const [name, book] = (typeof entry === "string" ? entry : entry.item || "").split("|");
-      const item = name ? this.loader.getItem(name, book) || { name } : null;
-      const label = entry.special || entry.equipmentType;
-      if (item || label) character.equipment.push(new Equipment({
-        item: item || { name: label }, quantity: entry.quantity || 1, source, equipped: true,
-      }));
-      const coins = entry.value || entry.containsValue || 0;
-      character.currency.gp += Math.floor(coins / 100);
-      character.currency.cp += coins % 100;
-    }
   }
 
   calculateDerivedStats(character) {
@@ -690,7 +596,7 @@ export class CharacterBuilder {
     if (selectedCantrips && selectedCantrips.length > 0) {
       for (const cantrip of selectedCantrips) {
         const spellData = this.loader.getSpell(cantrip.name, cantrip.source);
-        if (spellData) {
+        if (spellData && !spellbook.cantripsKnown.some(s => s.name === spellData.name)) {
           spellbook.cantripsKnown.push({
             name: spellData.name,
             source: spellData.source,
@@ -721,33 +627,12 @@ export class CharacterBuilder {
           spellbook.addKnown(spellInfo, spellSource);
           // For prepared casters, initially prepare all known spells
           if (this.resolver.getAcquisitionType(classData, subclassData) !== "known" &&
-              spellbook.prepared.length < this.resolver.getNumSpells(classData, subclassData,
+              spellbook.prepared.filter(s => !s.grant).length < this.resolver.getNumSpells(classData, subclassData,
                 mainClass.level || 1, character.abilityScores.getModifier(spellbook.spellcastingAbility))) {
             spellbook.prepare(spellInfo);
           }
         }
       }
-    }
-  }
-
-  /**
-   * Apply equipment choices from the character creation form.
-   * equipmentChoices is an array of { groupIndex, choiceKey } objects
-   * where choiceKey is 'a', 'b', etc. from the defaultData.
-   */
-  applyEquipmentChoices(character, equipmentChoices, classes) {
-
-    const mainClass = classes[0];
-    if (!mainClass) return;
-
-    const classData = this.loader.getClass(mainClass.name, mainClass.source);
-    if (!classData?.startingEquipment?.defaultData) return;
-
-    const defaultData = classData.startingEquipment.defaultData;
-    for (const [index, group] of defaultData.entries()) {
-      const choice = equipmentChoices.find((row) => row.groupIndex === index);
-      const items = group[choice?.choiceKey] || Object.values(group)[0];
-      if (Array.isArray(items)) this.addGear(character, items, "Starting Equipment");
     }
   }
 

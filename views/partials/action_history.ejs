@@ -1,0 +1,18 @@
+<% if (state.history?.length) { %>
+  <details class="rule-history">
+    <summary>Recent actions · <%= state.history.length %> of 50</summary>
+    <% for (const entry of state.history.slice().reverse()) { %>
+      <details class="rule-card">
+        <summary>Round <%= entry.round %> · Turn <%= entry.turn %> · <%= label(entry.type) %> <%= entry.input?.name || "" %></summary>
+        <small><time datetime="<%= entry.at %>"><%= entry.at.slice(0, 19).replace("T", " ") %> UTC</time>
+          <%= entry.source ? " · " + entry.source : "" %></small>
+        <% for (const change of entry.changes) { %>
+          <div><%= change.key %> · <%= change.from ?? "—" %> → <%= change.to ?? "—" %></div>
+        <% } %>
+        <% if (entry.results.lastTest) { %><p><%= entry.results.lastTest.explanation %></p><% } %>
+        <% if (entry.results.lastDefense) { %><p><%= entry.results.lastDefense %></p><% } %>
+        <details><summary>Inputs and results</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere"><%= JSON.stringify({ input: entry.input, ...entry.results }, null, 2) %></pre></details>
+      </details>
+    <% } %>
+  </details>
+<% } %>

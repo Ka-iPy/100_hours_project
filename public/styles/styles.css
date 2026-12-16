@@ -824,39 +824,46 @@ blockquote {
    Character Builder Wizard (3-Column Step-by-Step UI - Obsidian Theme)
    ========================================================================== */
 
+body:has(.creator-page) {
+  padding: clamp(12px, 2vw, 28px);
+  background: radial-gradient(ellipse at 50% 0, #272437, var(--rpg-bg) 65%);
+}
+
 .creator-page {
-  padding: 0;
-  max-width: 100%;
+  color-scheme: dark;
+  --rpg-text-secondary: #acabb9;
+  --creator-height: calc(100dvh - clamp(24px, 4vw, 56px));
 }
 
 .creator-wizard-layout {
   display: grid;
-  grid-template-columns: 240px 1fr 300px;
-  grid-template-rows: 1fr;
-  gap: 14px;
-  height: calc(100vh - 40px);
-  max-width: 1800px;
+  grid-template-columns: clamp(190px, 17vw, 230px) minmax(0, 1fr) clamp(250px, 22vw, 340px);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 18px;
+  height: var(--creator-height);
+  max-width: 1680px;
   margin: 0 auto;
-  padding: 12px;
-  box-sizing: border-box;
 }
 
-@media (max-width: 1100px) {
-  .creator-wizard-layout {
-    grid-template-columns: 200px 1fr 260px;
-    gap: 10px;
-  }
+/* Keep the opening form compact. Show the inspector for catalog steps. */
+.creator-wizard-layout:where(:not(:has(:is(#step-panel-2, #step-panel-3, #step-panel-4):not(.hidden)))) {
+  grid-template-columns: clamp(190px, 17vw, 230px) minmax(0, 1fr);
+  max-width: 1140px;
 }
 
-@media (max-width: 860px) {
-  .creator-wizard-layout {
-    grid-template-columns: 1fr;
-    height: auto;
-    min-height: calc(100vh - 40px);
-  }
-  .creator-stepper-col, .creator-inspector-col {
-    display: none;
-  }
+.creator-wizard-layout:where(:not(:has(:is(#step-panel-2, #step-panel-3, #step-panel-4):not(.hidden)))) .creator-inspector-col {
+  display: none;
+}
+
+.creator-wizard-layout:has(#step-panel-1:not(.hidden)) {
+  max-width: 930px;
+  align-content: center;
+  grid-template-rows: minmax(0, max-content);
+}
+
+.creator-page :focus-visible {
+  outline: 2px solid #b4a7ff;
+  outline-offset: 2px;
 }
 
 /* Left Column: Stepper Sidebar */
@@ -866,34 +873,22 @@ blockquote {
 }
 
 .creator-stepper-panel {
-  background-color: var(--rpg-panel-bg);
-  border: 1px solid var(--rpg-border);
-  border-radius: 10px;
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  position: sticky;
-  top: 16px;
-  height: fit-content;
+  padding: 12px 0;
 }
 
 .stepper-header {
-  border-bottom: 1px solid var(--rpg-border);
-  padding-bottom: 12px;
-  margin-bottom: 4px;
+  padding: 0 12px 16px;
 }
 
 .stepper-title {
-  font-family: 'Inter', sans-serif;
-  font-size: 1.1rem;
-  font-weight: 700;
-  color: #ffffff;
+  margin: 0;
+  font-size: 1.22rem;
+  letter-spacing: -0.03em;
+  color: #fff;
 }
 
-.stepper-subtitle {
-  font-size: 0.75rem;
-  color: var(--rpg-text-secondary);
+.stepper-subtitle, .step-label-desc, .stepper-progress-text {
+  display: none;
 }
 
 .stepper-progress-container {
@@ -915,18 +910,9 @@ blockquote {
   transition: width 0.3s ease;
 }
 
-.stepper-progress-text {
-  font-size: 0.7rem;
-  color: var(--rpg-text-secondary);
-  text-align: right;
-  margin-top: 4px;
-}
-
-/* Stepper Steps Navigation */
 .stepper-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  gap: 4px;
 }
 
 .stepper-step-btn {
@@ -950,10 +936,9 @@ blockquote {
 }
 
 .stepper-step-btn.active {
-  background: rgba(127, 109, 242, 0.15);
-  border-color: var(--rpg-border-glow);
-  color: #ffffff;
-  box-shadow: 0 0 12px rgba(127, 109, 242, 0.2);
+  background: #332e4b;
+  color: #fff;
+  box-shadow: inset 3px 0 #a495ff;
 }
 
 .stepper-step-btn.completed {
@@ -1003,128 +988,155 @@ blockquote {
   line-height: 1.2;
 }
 
-.step-label-desc {
-  font-size: 0.68rem;
-  opacity: 0.75;
+/* Keep navigation visible while the active step scrolls. */
+.creator-middle-section {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  background: var(--rpg-panel-bg);
+  border: 1px solid var(--rpg-border);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 12px 32px #0002;
 }
 
-/* Middle Section: Flanked Side Nav Buttons + Main Panel */
-.creator-middle-section {
-  grid-column: 2 / 3;
-  grid-row: 1 / 2;
-  display: flex;
-  flex-direction: row;
-  align-items: stretch;
-  gap: 10px;
-  height: 100%;
-  min-height: 0;
-  width: 100%;
+.creator-side-nav-right, .creator-side-nav-btn.btn-prev {
+  grid-row: 2;
+  margin: 14px clamp(12px, 2vw, 26px);
 }
 
 .creator-side-nav-right {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
+  justify-self: end;
 }
 
-/* Full-Height Vertical Side Navigation Buttons */
 .creator-side-nav-btn {
-  width: 52px;
-  height: 100%;
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 16px;
-  background-color: var(--rpg-panel-bg);
-  border: 1px solid var(--rpg-border);
-  border-radius: 10px;
-  color: var(--rpg-border-glow);
-  font-family: 'Inter', sans-serif;
-  font-weight: 700;
-  font-size: 0.85rem;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: #6956cb;
+  color: white;
+  font: 600 .83rem 'Inter', sans-serif;
+  letter-spacing: .05em;
   cursor: pointer;
-  transition: all 0.2s ease;
-  user-select: none;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-  flex-shrink: 0;
 }
 
-.nav-btn-icon {
-  font-size: 1.1rem;
-}
-
-.nav-btn-label {
-  writing-mode: vertical-rl;
-  text-orientation: upright;
-  letter-spacing: 0.2em;
-  font-size: 0.82rem;
-  font-weight: 700;
+.creator-side-nav-btn.btn-prev {
+  justify-self: start;
+  background: transparent;
+  border-color: var(--rpg-border);
 }
 
 .creator-side-nav-btn:hover:not(:disabled) {
-  border-color: var(--rpg-border-glow);
-  color: #ffffff;
-  background: rgba(127, 109, 242, 0.2);
-  box-shadow: 0 0 16px rgba(127, 109, 242, 0.3);
-}
-
-.creator-side-nav-btn.btn-submit:hover:not(:disabled) {
-  border-color: #52b788;
-  color: #ffffff;
-  background: rgba(45, 106, 79, 0.3);
-  box-shadow: 0 0 16px rgba(45, 106, 79, 0.4);
+  background: #7865d7;
 }
 
 .creator-side-nav-btn:disabled {
-  opacity: 0.25;
+  opacity: .42;
   cursor: not-allowed;
-  border-color: var(--rpg-border);
-  color: var(--rpg-text-secondary);
-  background-color: #141416;
-  box-shadow: none;
 }
 
-/* Middle Column: Options Grid & Content */
+.nav-btn-icon { font-size: .7rem; }
+
 .creator-main-panel {
-  flex: 1;
-  background-color: var(--rpg-panel-bg);
-  border: 1px solid var(--rpg-border);
-  border-radius: 10px;
+  grid-area: 1 / 1 / 2 / -1;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
   min-height: 0;
-  height: 100%;
+  min-width: 0;
+  border-bottom: 1px solid var(--rpg-border);
 }
 
 .creator-main-header {
-  background-color: var(--rpg-panel-header-bg);
-  border-bottom: 1px solid var(--rpg-border);
-  padding: 14px 20px;
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  flex-shrink: 0;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px clamp(16px, 2vw, 28px);
+  border-bottom: 1px solid var(--rpg-border);
 }
 
 .creator-step-title {
-  font-family: 'Inter', sans-serif;
-  font-size: 1.2rem;
-  font-weight: 700;
-  color: #ffffff;
+  margin: 0;
+  font-size: clamp(1.08rem, 2vw, 1.42rem);
+  letter-spacing: -.025em;
+  line-height: 1.3;
+  color: #faf9ff;
+}
+
+.creator-main-header .label-small {
+  color: #c0b6ff;
+  white-space: nowrap;
 }
 
 .creator-main-body {
-  padding: 20px;
-  flex: 1;
+  padding: clamp(16px, 2vw, 28px);
   overflow-y: auto;
-  min-height: 0;
+  overflow-wrap: anywhere;
+  margin-block: auto;
+  scrollbar-color: #514b67 transparent;
+}
+
+.creator-main-body:not(:has(#step-panel-1:not(.hidden))) {
+  flex: 1;
+}
+
+.creator-main-body :is(input[type="text"], select, .w-full) {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+}
+
+.creator-field + .creator-field { margin-top: 22px; }
+.creator-main-body .mb-4 { margin-bottom: 18px; }
+.creator-main-body .mb-3 { margin-bottom: 12px; }
+
+.creator-main-body label.block {
+  display: block;
+  font-size: .84rem;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.creator-main-body .grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+  gap: 12px;
+}
+
+.creator-main-body .flex {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.creator-main-body .justify-between { justify-content: space-between; }
+.creator-main-body .text-xs { font-size: .8rem; }
+.creator-main-body .text-gray-400 { color: var(--rpg-text-secondary); }
+.creator-main-body .text-yellow-500 { color: #c0b6ff; }
+.creator-main-body .space-y-4 > * + * { margin-top: 16px; }
+.creator-main-body .creator-ability-card input { width: 4rem; }
+.creator-ability-card {
+  padding: 12px;
+  background: var(--rpg-input-bg);
+  border-radius: 8px;
+}
+
+#background-cards-grid, #feat-cards-grid {
+  overflow-y: auto;
+  max-height: 36dvh;
 }
 
 .creator-cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
   gap: 14px;
 }
 
@@ -1135,7 +1147,7 @@ blockquote {
 }
 
 .creator-pick-grid--spells {
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
   gap: 10px;
 }
 
@@ -1507,15 +1519,14 @@ blockquote {
 }
 
 .creator-option-card:hover {
-  border-color: var(--rpg-border-glow);
-  transform: translateY(-2px);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  border-color: var(--obsidian-accent-hover);
+  background: #242330;
 }
 
 .creator-option-card.selected {
-  background: rgba(127, 109, 242, 0.12);
-  border: 1.5px solid var(--rpg-border-glow);
-  box-shadow: 0 0 16px rgba(127, 109, 242, 0.25);
+  background: #302b45;
+  border-color: #a495ff;
+  box-shadow: inset 3px 0 #a495ff;
 }
 
 .card-title-row {
@@ -1700,4 +1711,32 @@ blockquote {
   font-size: 0.8rem;
   color: var(--rpg-text-secondary);
   font-style: italic;
+}
+
+@media (max-width: 960px) {
+  .creator-page .creator-wizard-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .creator-page .creator-wizard-layout:has(#step-panel-1:not(.hidden)) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, auto);
+  }
+
+  .creator-stepper-panel { padding: 0; }
+  .stepper-header, .creator-inspector-col { display: none; }
+  .step-label-container {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .stepper-nav { grid-template-columns: repeat(8, 1fr); }
+  .stepper-step-btn { justify-content: center; padding: 7px 0; }
+  .creator-side-nav-btn { padding: 0 12px; }
+  .creator-middle-section { grid-row: 2; }
+  .creator-main-body :is(input[type="text"], select) { font-size: 1rem; }
 }

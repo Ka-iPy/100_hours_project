@@ -28,7 +28,9 @@ document.addEventListener("DOMContentLoaded", () => {
       get("check").textContent = [data.row.status, data.row.reason, data.test.reason].filter(Boolean).join(" · ");
       get("item").hidden = !data.inventory;
       if (data.inventory) {
-        const { weight, value, rarity, attunement } = data.inventory;
+        const { weight, value, rarity, attunement, bases } = data.inventory;
+        get("bases").hidden = !bases?.length;
+        get("base").replaceChildren(...(bases || []).map(b => new Option(b.name + " · " + b.source, b.id)));
         get("properties").textContent = [rarity, weight != null && weight + " lb",
           value != null && value + " cp", attunement && "Requires attunement"].filter(Boolean).join(" · ");
         get("quantity").value = 1;
@@ -70,6 +72,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         get("choices").append(field);
       });
+      get("approval").value = saved?.approval || "unknown";
       get("note").value = saved?.note || "";
       get("max").value = saved?.maximum || 0;
       get("recharge").value = saved?.recharge || "manual";

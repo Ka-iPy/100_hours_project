@@ -1,5 +1,6 @@
 import { rollDice } from "./CatalogEngine.js";
 import { bounded, invalid, situation } from "./ConditionEngine.js";
+import { harmAtZero } from "./Life.js";
 import { absorbFormDamage } from "./Forms.js";
 import { evaluate } from "./ModifierEngine.js";
 import { spend } from "./ResourceEngine.js";
@@ -45,10 +46,11 @@ export function defenses(char) {
     if (s.feature("Uncanny Dodge") && s.sourceVisible && !s.has("blinded")) reactions.push("Uncanny Dodge");
     if (s.feature("Deflect Attacks") && (s.feature("Deflect Energy") || ["bludgeoning","piercing","slashing"].includes(s.damage)))
       reactions.push("Deflect Attacks");
+    if (s.feature("Unscarred Resilience") && char.resources["Unscarred Resilience"]?.currentUses) reactions.push("Unscarred Resilience");
     if (s.feature("Stone's Endurance") && char.resources["Stone's Endurance"]?.currentUses) reactions.push("Stone's Endurance");
   }
   if (char.currentHitPoints > 0) {
-    for (const name of ["Undying Sentinel","Relentless Endurance"]) {
+    for (const name of ["Undying Sentinel","Relentless Endurance","Hard to Kill"]) {
       if (s.feature(name) && char.resources[name]?.currentUses) rescues.push(name);
     }
     if (s.feature("Relentless Rage") && s.active("Rage")) rescues.push("Relentless Rage");
@@ -123,7 +125,7 @@ export function takeDamage(char, action) {
     }
   }
   if (reaction) state.reactionTurn = state.turn;
-  if (reaction === "Stone's Endurance") spend(char, reaction);
+  if (["Stone's Endurance", "Unscarred Resilience"].includes(reaction)) spend(char, reaction);
   if (roll) state.lastRoll = roll;
   if (resistanceRoll) {
     state.lastRoll = { ...resistanceRoll, title: "Resistance" };
@@ -136,9 +138,12 @@ export function takeDamage(char, action) {
   }
   char.tempHitPoints -= temp;
   const lost = absorbFormDamage(char, amount - temp);
-  char.currentHitPoints = Math.min(effectiveHP, Math.max(recover, char.currentHitPoints - lost));
+  const before = char.currentHitPoints;
+  char.currentHitPoints = Math.min(effectiveHP, Math.max(recover, before - lost));
+  const life = harmAtZero(char, { before, damage: lost, critical: action.critical === true, max: effectiveHP });
+  if (life.dead) steps.push(life.cause);
+  else if (life.failures) steps.push(life.failures + " failed death saves");
   if (temp) steps.push("Temporary HP absorbed " + temp);
   steps.push(amount + " damage taken", char.currentHitPoints + " HP left");
-  if (excess >= effectiveHP) steps.push("Massive damage");
   state.lastDefense = steps.join(" · ");
 }

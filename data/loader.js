@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 
+import { variantIndex } from "../utils/item_variants.js";
 import { resolveCopies } from "../utils/catalog_copies.js";
 import Parser from "../utils/parser.js";
 
@@ -41,6 +42,8 @@ class DataLoader {
     this.spells = [];
     this.filteredSpells = [];
     this.items = [];
+    this.magicVariants = [];
+    this.itemBases = [];
     this.skills = [];
     this.languages = [];
     this.spellSourceLookup = null;
@@ -192,6 +195,7 @@ class DataLoader {
         // pool so getItemByName/getItem resolve starting equipment like
         // "rapier|phb" even when items.json only carries the magic-item subset.
         const baseItems = itemsBaseData.baseitem || [];
+        this.itemBases = baseItems;
         if (baseItems.length > 0) {
           const knownKeys = new Set(
             this.items.map((i) => `${i.name}|${i.source}`.toLowerCase()),
@@ -269,6 +273,10 @@ class DataLoader {
       this.findSpell = this._indexByName(this.spells);
       this.spellAliases = new Map(this.spells.filter((spell) => typeof spell.srd === "string")
         .map((spell) => [spell.srd.toLowerCase(), spell.name]));
+      const templates = path.join(this.dataDir, "magicvariants.json");
+      const variants = fs.existsSync(templates) ? JSON.parse(fs.readFileSync(templates, "utf8")).magicvariant : [];
+      this.variantIndex = variantIndex(variants, this.itemBases);
+      this.magicVariants = this.variantIndex.templates;
       this.findItem = this._indexByName(this.items);
       this._inspectLinks();
       this.isLoaded = true;
@@ -1089,7 +1097,9 @@ class DataLoader {
   }
 
   getItem(name, source = null) {
-    return this.findItem(name, source);
+    const item = this.findItem(name, source);
+    if (item && (!source || item.source.toLowerCase() === source.toLowerCase())) return item;
+    return this.variantIndex.find(name, source) || item;
   }
 
   getItemByName(name) {

@@ -1,6 +1,13 @@
 import { gzipSync } from "node:zlib";
 
 import { act, inspect, refresh } from "../models/rules/RulesEngine.js";
+import { actionRequest, replay } from "../models/rules/ActionHistory.js";
+import { updateDeathSaves } from "../models/rules/Life.js";
+import { instanceItem } from "../models/rules/ItemMagic.js";
+import { checkHands } from "../models/rules/Hands.js";
+import { hasContents } from "../models/rules/Containers.js";
+import { recordCampaign } from "../models/rules/Story.js";
+import { classChoices, revisedClass, spellSelections, subclassUnlock } from "../models/rules/Progression.js";
 import { breakdown } from "../models/rules/ModifierEngine.js";
 import { SKILL_ABILITIES } from "../models/rules/ConditionEngine.js";
 import { searchRules } from "../models/rules/CatalogEngine.js";
@@ -8,7 +15,7 @@ import { coverage } from "../models/rules/Coverage.js";
 import { CharacterBuilder } from "../models/CharacterBuilder.js";
 import { Character, Equipment, TracedFeature, Spellbook } from "../models/Character.js";
 import loader from "../data/loader.js";
-import SpellListResolver from "../models/SpellListResolver.js";
+import { carryProgress, creationRecord, creatorInput } from "../models/rules/CreationRecord.js";
 
 async function ownedCharacter(req, id) {
   const owner = req.session?.user?.id;
@@ -36,12 +43,12 @@ export default {
 
     const races = loader
       .getRaces()
-      .filter((r) => !r.lineage && !r.traitTags?.includes("NPC Race"))
+      .filter((r) => !r.traitTags?.includes("NPC Race"))
       .map((race) => safeStringify(race));
 
     const subraces = loader.getSubraces().map((sr) => safeStringify(sr));
 
-    const classes = loader.getClasses().map((cls) => safeStringify(cls));
+    const classes = loader.getClasses().map(cls => safeStringify({ ...cls, subclassLevel: subclassUnlock(cls) }));
 
     const subclasses = loader.getSubclasses().map((sc) => safeStringify(sc));
 
@@ -77,6 +84,7 @@ export default {
       subclasses,
       backgrounds,
       feats,
+      creationOptions: loader.getCharCreationOptions().map(safeStringify),
       alignments,
       abilities,
     }, (err, html) => {
@@ -88,6 +96,7 @@ export default {
 
   previewCharacter: (req, res) => buildCharacter(req, res, true),
   createCharacter: (req, res) => buildCharacter(req, res, false),
+  advanceCharacter: (req, res) => buildCharacter(req, res, false, req.params.id),
 
 
   getCharacter: async (req, res) => {
@@ -119,15 +128,32 @@ export default {
       }
 
       const updates = req.body || {};
-      if (updates.revision != null && Number(updates.revision) !== character.revision) {
-        return res.status(409).json({ error: "Sheet changed. Reload before saving." });
-      }
       await loader.loadAll();
       if (updates.ruleAction) {
+        const request = actionRequest(updates.ruleAction, updates.revision, updates.requestId);
+        const simulate = updates.simulate === true;
+        const reply = (sheet, event, repeated = false) => res.json({
+          revision: sheet.revision, rules: inspect(sheet, loader), resources: sheet.resources, event, repeated,
+        });
+        const earlier = !simulate && replay(character, request);
+        if (earlier) return reply(character, earlier, true);
         if (updates.revision !== character.revision) return res.status(409).json({ error: "Reload this sheet before applying an action." });
-        act(character, updates.ruleAction, loader);
-        if (!updates.simulate) await character.save();
-        return res.json({ revision: character.revision, rules: inspect(character, loader), resources: character.resources });
+        const event = act(character, updates.ruleAction, loader, { request, simulate });
+        if (!simulate) {
+          try {
+            await character.save();
+          } catch (err) {
+            if (err.status !== 409 || !request.id) throw err;
+            const latest = await ownedCharacter(req, id);
+            const saved = latest && replay(latest, request);
+            if (!saved) throw err;
+            return reply(latest, saved, true);
+          }
+        }
+        return reply(character, event);
+      }
+      if (updates.revision != null && Number(updates.revision) !== character.revision) {
+        return res.status(409).json({ error: "Sheet changed. Reload before saving." });
       }
       if (updates.customSections != null && (!Array.isArray(updates.customSections) ||
           updates.customSections.some((s) => !s || !/^[a-zA-Z0-9_-]+$/.test(s.id) ||
@@ -143,7 +169,7 @@ export default {
       for (const field of ["experience", "maxHitPoints", "currentHitPoints", "tempHitPoints", "passivePerception"]) {
         if (!Object.hasOwn(updates, field)) continue;
         const number = Number(updates[field]);
-        if (!Number.isSafeInteger(number)) return res.status(400).json({ error: "Invalid " + field });
+        if (!Number.isSafeInteger(number) || number < 0 || field === "maxHitPoints" && !number) return res.status(400).json({ error: "Invalid " + field });
         character[field] = number;
       }
       for (const field of ["equipment", "features", "cantrips", "spells"]) {
@@ -225,12 +251,28 @@ export default {
         character.passivePerception += character.skillModifier("perception", "wisdom") - initialPerception;
       }
       if (updates.equipment) {
+        const indices = new Set();
+        for (const row of updates.equipment) {
+          if (row.quantity != null && (!Number.isSafeInteger(Number(row.quantity)) || Number(row.quantity) < 1))
+            return res.status(400).json({ error: "Invalid item quantity" });
+          if (row.index == null) continue;
+          const index = Number(row.index);
+          const item = character.equipment[index];
+          if (!item || indices.has(index)) return res.status(400).json({ error: "Invalid equipment reference" });
+          indices.add(index);
+          if (hasContents(item) && (row.name !== item.item.name || Number(row.quantity ?? 1) !== 1))
+            return res.status(400).json({ error: "Empty this container before replacing it" });
+        }
+        if (character.equipment.some((item, i) => hasContents(item) && !indices.has(i)))
+          return res.status(400).json({ error: "Empty this container before removing it" });
         character.equipment = updates.equipment.map((e) => {
           const existing = e.index == null ? null : character.equipment[e.index];
           if (existing) {
             if (typeof e.equipped === "boolean") existing.equipped = e.equipped;
+            if (!existing.equipped || existing.item.name !== e.name) existing.wielded = false;
             if (existing.item.name !== e.name) {
-              existing.item = loader.getItem(e.name) || { name: e.name };
+              existing.item = instanceItem(loader.getItem(e.name) || { name: e.name });
+              delete existing.runes;
               existing.attuned = false;
               existing.charges = undefined;
               existing.spellUses = undefined;
@@ -246,6 +288,7 @@ export default {
         });
       }
 
+      checkHands(character.equipment);
       character.refreshEquipmentModifiers();
       for (const key of ["armorClass", "initiative", "speed"]) {
         const total = parseInt(updates[key], 10);
@@ -292,18 +335,7 @@ export default {
         spellbook.spellAttackBonus = bonus;
       }
 
-      if (typeof updates.deathSaveSuccess1 !== "undefined")
-        character.deathSaveSuccess1 = updates.deathSaveSuccess1;
-      if (typeof updates.deathSaveSuccess2 !== "undefined")
-        character.deathSaveSuccess2 = updates.deathSaveSuccess2;
-      if (typeof updates.deathSaveSuccess3 !== "undefined")
-        character.deathSaveSuccess3 = updates.deathSaveSuccess3;
-      if (typeof updates.deathSaveFail1 !== "undefined")
-        character.deathSaveFail1 = updates.deathSaveFail1;
-      if (typeof updates.deathSaveFail2 !== "undefined")
-        character.deathSaveFail2 = updates.deathSaveFail2;
-      if (typeof updates.deathSaveFail3 !== "undefined")
-        character.deathSaveFail3 = updates.deathSaveFail3;
+      updateDeathSaves(character, updates);
 
       if (
         updates.otherProficiencies &&
@@ -367,6 +399,7 @@ export default {
       }
 
       refresh(character, loader);
+      if (attribute === "creator") return res.json(creatorInput(character, loader));
       if (attribute === "catalog") return res.json(searchRules(loader, character, req.query));
       if (attribute === "rules") return res.json(inspect(character, loader));
       if (attribute === "resources") return res.json(character.resources);
@@ -590,9 +623,17 @@ ${customSectionsMarkdown}
   },
 };
 
-async function buildCharacter(req, res, preview) {
+async function buildCharacter(req, res, preview, advanceId) {
   try {
     await loader.loadAll();
+    if (preview && req.body?.advanceId) advanceId = req.body.advanceId;
+    let previous;
+    if (advanceId) {
+      previous = typeof advanceId === "string" && await ownedCharacter(req, advanceId);
+      if (!previous) return res.status(404).json({ error: "Character not found" });
+      if (previous.revision !== req.body?.revision)
+        return res.status(409).json({ error: "This character changed. Reopen it from your sheet." });
+    }
 
     const {
       name,
@@ -619,7 +660,7 @@ async function buildCharacter(req, res, preview) {
 
     if (![name, race, className, background].every((v) => typeof v === "string" && v.trim()) ||
         (classSource === "XPHB" && subclass && Number(level) < 3) ||
-        (req.body.ruleset === "2024" && classSource !== "XPHB") ||
+        (req.body.ruleset === "2024" && !revisedClass(classSource)) ||
         (subrace && typeof subrace !== "string") ||
         !Number.isInteger(Number(level)) || level < 1 || level > 20 ||
         loader.getRace(race, raceSource)?.source !== raceSource ||
@@ -630,7 +671,7 @@ async function buildCharacter(req, res, preview) {
           sc.classSource === classSource && sc.source === (subclassSource || classSource))) ||
         ![feats, selectedCantrips, selectedSpells, equipmentChoices, charCreationOptions].every(Array.isArray) ||
         ![...selectedCantrips, ...selectedSpells, ...charCreationOptions].every((row) => typeof row?.name === "string") ||
-        equipmentChoices.some((row) => !Number.isInteger(row?.groupIndex)) ||
+        equipmentChoices.some((row) => !Number.isInteger(row?.groupIndex) || typeof row.choiceKey !== "string") ||
         !stats || Array.isArray(stats) || Object.values(stats).some((v) => !Number.isInteger(v) || v < 1 || v > 30)) {
       return res.status(400).json({ error: "Invalid character selections or level." });
     }
@@ -641,13 +682,23 @@ async function buildCharacter(req, res, preview) {
         (req.body.abilityMode === "array" && scores.sort((a, b) => b - a).join() !== "15,14,13,12,10,8")) {
       return res.status(400).json({ error: "Invalid ability score allocation." });
     }
+    if (charCreationOptions.length > loader.getCharCreationOptions().length ||
+        new Set(charCreationOptions.map(c => c.name + "|" + c.source)).size !== charCreationOptions.length ||
+        charCreationOptions.some(o => typeof o.source !== "string" ||
+          !loader.getCharCreationOptions().some(c => c.name === o.name && c.source === o.source))) {
+      return res.status(400).json({ error: "Choose distinct character options from the catalog." });
+    }
     const selectedFeats = feats.map((f) => typeof f === "string" ? JSON.parse(f) : f);
-    if ((classSource === "XPHB" || req.body.ruleset === "2014") && selectedFeats.length) {
+    if ((revisedClass(classSource) || req.body.ruleset === "2014") && selectedFeats.length) {
       return res.status(400).json({ error: "Choose feats from your background, species or class slots." });
     }
     if (selectedFeats.some((f) => typeof f?.name !== "string" || !loader.getFeat(f.name, f.source))) {
       return res.status(400).json({ error: "Invalid feat." });
     }
+    const classes = classChoices({
+      name: className, source: classSource, level: Number(level), variants: req.body.variants,
+      role: req.body.role, subclass, subclassSource, selectedCantrips, selectedSpells,
+    }, req.body.additionalClasses ?? [], loader);
     const builder = new CharacterBuilder(loader);
     const character = builder.build({
       name,
@@ -658,19 +709,9 @@ async function buildCharacter(req, res, preview) {
       subrace,
       subraceSource,
       backgrounds: [{ name: background, source: backgroundSource }],
-      classes: [
-        {
-          name: className,
-          source: classSource,
-          level: Number(level),
-          variants: req.body.variants,
-          role: req.body.role,
-          subclass,
-          subclassSource,
-        },
-      ],
+      classes, levelOrder: req.body.levelOrder, enforceMulticlass: true, previous,
       preview,
-      ruleset: req.body.ruleset, campaign: req.body.campaign, renown: req.body.renown,
+      ruleset: req.body.ruleset, campaign: req.body.campaign, renown: req.body.renown, piety: req.body.piety,
       wearArmor: req.body.wearArmor, wearShield: req.body.wearShield,
       featureSelections: req.body.featureSelections,
       feats: selectedFeats,
@@ -679,23 +720,25 @@ async function buildCharacter(req, res, preview) {
       alignment,
       selectedCantrips,
       selectedSpells,
-      equipmentChoices,
+      equipmentChoices, startingGold: req.body.startingGold,
     });
+    if (previous) {
+      carryProgress(character, previous);
+      refresh(character, loader);
+    }
+    const classSpells = spellSelections(character, classes, builder.resolver, !preview);
+    character.creation = creationRecord(character, {
+      ...req.body, feats: selectedFeats,
+    }, classes, classSpells, loader);
     if (preview) {
-      const cls = loader.getClass(className, classSource);
-      const sub = subclass ? loader.getSubclass(className, subclass, subclassSource || classSource, classSource) : null;
-      const spells = builder.resolver;
-      const caster = spells.getCasterProgression(cls, sub);
-      const ability = className === "Spellcaster Sidekick" ? spells.sidekickRole(req.body.role).ability
-        : spells.getSpellcastingAbility(cls, sub);
-      const mod = character.abilityScores.getModifier(ability);
-      const spellLimits = {
-        cantrips: caster ? spells.getNumCantrips(cls, sub, Number(level)) : 0,
-        spells: caster && spells.getMaxSpellLevel(caster, Number(level))
-          ? spells.getNumSelectable(cls, sub, Number(level), mod) : 0,
-      };
+      const { cantrips, spells } = classSpells[0];
+      const spellLimits = { cantrips, spells };
       return res.json({
-        spellLimits,
+        spellLimits, classSpells, startingGold: character.gear?.gold,
+        completion: { status: character.creation.status, pending: character.creation.pending, remaining: character.creation.remaining },
+        classVariants: character.classes.map(c => ({ name: c.className, variants: c.variants, options: c.variantOptions })),
+        slots: Object.entries(character.spellbooks).filter(([,book]) => !book.sharedSlots).map(([name, book]) =>
+          ({ name, levels: Object.values(book.slots.slots).map(s => s.max) })),
         variantOptions: character.classes[0]?.variantOptions || [],
         variants: character.classes[0]?.variants || [],
         locked: character.lockedChoices,
@@ -704,7 +747,7 @@ async function buildCharacter(req, res, preview) {
         breakdown: breakdown(character),
         review: character.features.filter(f => coverage(f)[0] === "unsupported").map(f => f.name),
         choices: character.featureChoices.map(({ id, featureName, source, count, availableOptions, warning }) =>
-          ({ id, featureName, source: source.sourceName, level: source.level, count, availableOptions, warning })),
+          ({ id, featureName, source: source.sourceName, level: source.characterLevel || source.level, count, availableOptions, warning })),
         selections: character.featureSelections,
         scores: Object.fromEntries(ABILITIES.map(key => [key, character.abilityScores.getTotal(key)])),
         armor: character.equipment.find(e => ["LA", "MA", "HA"].includes(e.item.type?.split("|")[0]))?.item.name,
@@ -717,25 +760,12 @@ async function buildCharacter(req, res, preview) {
         traits: character.traitGrants.map(t => t.key + " " + t.value + " (" + t.source.sourceName + ")"),
       });
     }
-    if (selectedSpells.length || selectedCantrips.length) {
-      const ability = character.spellbooks[className]?.spellcastingAbility;
-      const context = new SpellListResolver(loader).getSpellSelectionContext(
-        className, classSource, Number(level), subclass, subclassSource,
-        character.abilityScores.getModifier(ability), req.body.role,
-      );
-      const valid = (picks, options, max) => picks.length <= max &&
-        new Set(picks.map((p) => p.name)).size === picks.length &&
-        picks.every((p) => options.some((s) => s.name === p.name && (!p.source || s.source === p.source)));
-      if (!context || !valid(selectedSpells, context.spells, context.numSelectable) ||
-          !valid(selectedCantrips, context.cantrips, context.numCantrips)) {
-        return res.status(400).json({ error: "Review spell selections for this class and level." });
-      }
-    }
-    character.experience = Math.max(0, Number(experience) || 0);
+    recordCampaign(character, previous);
+    if (!previous) character.experience = Math.max(0, Number(experience) || 0);
     await character.save();
-    res.status(201).json(character);
+    res.status(previous ? 200 : 201).json(character);
   } catch (err) {
-    if (err.status === 400) return res.status(400).json({ error: err.message });
+    if ([400, 409].includes(err.status)) return res.status(err.status).json({ error: err.message });
     if (err instanceof SyntaxError) return res.status(400).json({ error: "Invalid character input." });
     console.error("Error creating character:", err);
     res.status(500).json({ error: "Unable to create character." });

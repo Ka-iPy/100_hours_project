@@ -1,3 +1,4 @@
+import { revisedClass } from "./Progression.js";
 import legacy from "./editions/legacy.js";
 import revised from "./editions/revised.js";
 
@@ -15,10 +16,10 @@ export function resolveRuleset(options) {
     throw Object.assign(new Error("Choose a legacy origin for 2014 rules"), { status: 400 });
   }
   const explicit = options.ruleset === "2024" || options.ruleset === "2014";
-  if (explicit && source && (source === "XPHB") !== (options.ruleset === "2024")) {
+  if (explicit && source && revisedClass(source) !== (options.ruleset === "2024")) {
     throw Object.assign(new Error("Class edition does not match the selected rules"), { status: 400 });
   }
-  return options.ruleset === "2024" || source === "XPHB" ? revised : legacy;
+  return options.ruleset === "2024" || revisedClass(source) ? revised : legacy;
 }
 
 export function casterLevels(classes) {

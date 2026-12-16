@@ -1,0 +1,65 @@
+<% const rest = rules.rest, running = rest.active, dice = Object.entries(character.hitDice);
+   const left = running ? running.required - running.minutes : 0; %>
+<details class="rule-rest" <%= running ? "open" : "" %>>
+  <summary>Rest and Hit Dice · <%= dice.map(([key, max]) => (max - (character.usedHitDice[key] || 0)) + "/" + max + " " + key).join(" · ") %></summary>
+  <% for (const [die, total] of dice) { const available = total - (character.usedHitDice[die] || 0); %>
+    <div class="rule-line">
+      <label><%= die %> · <%= available %> / <%= total %>
+        <progress aria-label="<%= die %> remaining" max="<%= total %>" value="<%= available %>"></progress>
+      </label>
+      <label>Spend on short rest <input type="number" data-rest-die="<%= die %>" min="0" max="<%= available %>" value="0"></label>
+      <label>One die <input type="number" min="1" max="<%= die.slice(1) %>" data-die-roll placeholder="Auto"></label>
+      <button type="button" data-act="hitDie" data-name="<%= die %>" <%= !available ? "disabled" : "" %>>Spend one and heal</button>
+      <% if (rest.speedy) { %>
+        <button type="button" data-act="speedyRecovery" data-name="<%= die %>" <%= !available ? "disabled" : "" %>>Speedy Recovery · bonus action</button>
+      <% } %>
+    </div>
+  <% } %>
+  <div class="rule-line">
+    <% if (rest.chef) { %><label><input type="checkbox" id="rest-meal"> Eat a Chef meal with ingredients and utensils</label><% } %>
+    <% if (rest.song) { %><label><input type="checkbox" id="rest-song"> Perform Song of Rest</label><% } %>
+    <% if (!character.revised && dice.length > 1) { %>
+      <label>Recover first on a long rest
+        <select id="recover-first"><% for (const [key] of dice) { %><option><%= key %></option><% } %></select>
+      </label>
+    <% } %>
+    <% if (!running) { %><button type="button" data-act="shortRest">Short rest with selected dice</button><% } %>
+  </div>
+  <h3>Track time</h3>
+  <% if (rest.time) { %>
+    <p>Day <%= rest.day %> · <%= rest.time %> · Dawn 06:00 · Dusk 18:00
+      <% if (rest.wait) { %> · Long rest available in <%= rest.wait %> minutes<% } %>
+    </p>
+  <% } else { %>
+    <label>Starting hour <input id="clock-hour" type="number" min="0" max="23" value="8"></label>
+    <small>Starting the clock tracks daily recharge and time between long rests.</small>
+  <% } %>
+  <% if (running) { %>
+    <div class="rule-line"><strong><%= label(running.type) %> <%= running.paused ? "· Interrupted" : "" %></strong>
+      <progress aria-label="Rest minutes" max="<%= running.required %>" value="<%= running.minutes %>"></progress>
+      <%= running.minutes %> / <%= running.required %> minutes · <%= left %> left
+      <% if (running.paused) { %>
+        <button type="button" data-act="resumeRest">Resume</button>
+      <% } else { %>
+        <button type="button" data-act="advanceTime" data-finish="<%= left %>" data-rest="<%= running.type %>">Finish rest</button>
+        <button type="button" data-act="interruptRest">Interrupt with exertion</button>
+      <% } %>
+      <button type="button" data-act="cancelRest">Cancel rest</button>
+    </div>
+  <% } else { %>
+    <div class="rule-line">
+      <button type="button" data-act="beginRest" data-name="shortRest">Start short rest · 1 hour</button>
+      <button type="button" data-act="beginRest" data-name="longRest" <%= rest.wait ? "disabled" : "" %>>Start long rest · <%= rest.long %> hours</button>
+    </div>
+  <% } %>
+  <div class="rule-line">
+    <label>Minutes <input id="clock-minutes" type="number" min="1" max="<%= running && !running.paused ? left : 43200 %>" value="<%= running && !running.paused ? Math.min(30, left) : 60 %>"></label>
+    <button type="button" data-act="advanceTime" data-rest="<%= running?.type || '' %>" data-left="<%= left %>">Advance time</button>
+  </div>
+  <% if (state.lastRest) { const last = state.lastRest; %>
+    <p>Last rest · <%= label(last.type) %> · <%= last.minutes %> minutes
+      <%= last.interruption ? " · Interrupted by " + last.interruption : "" %>
+      <%= last.benefits ? last.interruption ? " · Short rest benefits" : " · Completed" : " · No rest benefits" %>
+    </p>
+  <% } %>
+</details>

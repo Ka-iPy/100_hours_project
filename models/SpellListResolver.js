@@ -1,3 +1,5 @@
+import { spellQuery, spellReference, spellRows } from "./rules/AdditionalSpells.js";
+
 const FULL_CASTER_SLOTS = [
   [2, 0, 0, 0, 0, 0, 0, 0, 0],
   [3, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -324,51 +326,23 @@ class SpellListResolver {
     );
   }
 
-  getSubclassGrantedSpells(subclassData, characterLevel) {
-    if (!subclassData?.additionalSpells) return { prepared: [], expanded: [] };
-
+  getSubclassGrantedSpells(data, level, slotLevel = 9) {
     const prepared = [];
     const expanded = [];
-
-    for (const spellBlock of subclassData.additionalSpells) {
-      if (spellBlock.prepared) {
-        for (const [levelStr, spells] of Object.entries(spellBlock.prepared)) {
-          const reqLevel = parseInt(levelStr);
-          if (reqLevel > characterLevel) continue;
-          const entries = Array.isArray(spells) ? spells : Object.values(spells.daily || {}).flat();
-          for (const spellEntry of entries) {
-            const name =
-              typeof spellEntry === "string" ? spellEntry : spellEntry.name;
-            if (name) {
-              const raw = this._findRawSpell(name);
-              const fspell = this._findFilteredSpell(name);
-              if (raw) {
-                prepared.push({
-                  ...this._formatSpell(raw, fspell),
-                  alwaysPrepared: true,
-                  grantedAtLevel: reqLevel,
-                });
-              }
-            }
-          }
-        }
-      }
-
-      if (spellBlock.expanded) {
-        for (const [levelStr, filters] of Object.entries(spellBlock.expanded)) {
-          const reqLevel = parseInt(levelStr);
-          if (reqLevel > characterLevel) continue;
-          for (const filter of filters) {
-            if (filter.all) {
-              const parsed = this._parseFilterString(filter.all);
-              const matching = this._getSpellsMatchingFilter(parsed);
-              expanded.push(...matching);
-            }
-          }
-        }
+    // Choices are resolved on the actual character. A generic class lookup
+    // must not combine the spells of mutually exclusive lands, patrons, etc.
+    const lists = data?.additionalSpells || [];
+    if (lists.length !== 1) return { prepared, expanded };
+    const revised = ["XPHB", "EFA"].includes(data.classSource || data.source);
+    for (const row of spellRows(lists[0], level, slotLevel)) {
+      const raw = row.ref && spellReference(this.loader, row.ref).spell;
+      if (row.kind === "prepared" && raw) {
+        prepared.push({ ...this._formatSpell(raw), alwaysPrepared: true, grantedAtLevel: Number(row.gate) || 1 });
+      } else if (row.kind === "expanded") {
+        const matches = row.ref ? [raw] : spellQuery(this.loader, row.query, revised);
+        for (const spell of matches) if (spell && spell.level <= slotLevel) expanded.push(this._formatSpell(spell));
       }
     }
-
     return { prepared, expanded };
   }
 
@@ -568,12 +542,16 @@ class SpellListResolver {
     const cantrips = numCantrips ? mergeLists((name) => this.getAvailableCantrips(name, classSource)) : [];
     const spells = mergeLists((name) => this.getAvailableSpells(name, classSource, maxSpellLevel));
 
-    const classSpells = this.getSubclassGrantedSpells(classData, characterLevel);
+    const classSpells = this.getSubclassGrantedSpells(classData, characterLevel, maxSpellLevel);
     const subclassSpells = subclassData
-      ? this.getSubclassGrantedSpells(subclassData, characterLevel)
+      ? this.getSubclassGrantedSpells(subclassData, characterLevel, maxSpellLevel)
       : { prepared: [], expanded: [] };
 
     const always = [...classSpells.prepared, ...subclassSpells.prepared];
+    for (const extra of [...classSpells.expanded, ...subclassSpells.expanded]) {
+      const target = extra.level ? spells : cantrips;
+      if (!target.some(s => s.name === extra.name)) target.push(extra);
+    }
     const fixed = new Set(always.map(s => s.name.toLowerCase()));
     return {
       isCaster: true,

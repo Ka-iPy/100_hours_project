@@ -1,6 +1,12 @@
+import { randomUUID } from "node:crypto";
+
 import { bounded, damageTypes, invalid, situation, SKILL_ABILITIES } from "./ConditionEngine.js";
 import { rollDice, rollExpressions } from "./CatalogEngine.js";
+import { grantPayment } from "./GrantedSpells.js";
+import { checkComponents, consumeComponents } from "./Components.js";
 import { wardCast } from "./DefenseEngine.js";
+import { hasRune } from "./Runes.js";
+import { planarCheck } from "./ItemSpells.js";
 import { itemSpells, payItem } from "./Inventory.js";
 import { polymorphForms } from "./Forms.js";
 import { spend } from "./ResourceEngine.js";
@@ -52,17 +58,11 @@ function castDamage(char, spell, option, profile, modifier) {
   });
 }
 
-function expertDivination(char, spell, payment) {
-  if (spell.school !== "D" || !payment.book || payment.level < 2 || !char.getFeature("Expert Divination")) return;
+function recoveryChoices(char, spell, payment) {
+  if (spell.school !== "D" || !payment.book || payment.level < 2 || !char.getFeature("Expert Divination")) return [];
   const book = char.spellbooks[char.spellbooks.Wizard?.sharedSlots || "Wizard"];
-  if (!book || !char.revised && spell.level < 2) return;
-  for (let level = Math.min(5, payment.level - 1); level > 0; level--) {
-    const slot = book.slots.slots[level];
-    if (slot?.used) {
-      slot.used--;
-      return level;
-    }
-  }
+  if (!book || !char.revised && spell.level < 2) return [];
+  return Object.values(book.slots.slots).flatMap((slot, i) => i < Math.min(5, payment.level - 1) && slot.used ? [i + 1] : []).reverse();
 }
 
 function spellChoices(spell) {
@@ -100,7 +100,7 @@ export function spellProfile(spell, slot, characterLevel) {
     saves: spell.savingThrow, attacks: spell.spellAttack, range: spell.range?.distance, ritual: !!spell.meta?.ritual };
 }
 
-export function castingOptions(char, loader) {
+export function castingOptions(char, loader, details = true) {
   if (!loader) return [];
   const slots = [];
   for (const [book, sb] of Object.entries(char.spellbooks)) {
@@ -117,31 +117,58 @@ export function castingOptions(char, loader) {
       if (!spell) continue;
       names.add(entry.name);
       const payments = [];
+      const grant = entry.grant || {};
       const prepared = book !== "Wizard" || sb.prepared.some(s => s.name === entry.name);
       if (!spell.level) payments.push({ label: "Cantrip" });
       else if (entry.arcanum) {
         const pool = "Mystic Arcanum (" + spell.level + "th level)";
         if (char.resources[pool]?.currentUses) payments.push({ pool, label: pool });
       } else {
+        grantPayment(char, grant, spell, payments);
         for (const pool of freeCasts.get(spell.name) || []) {
+          if (grant.pool === pool || !char.classes.some(c => c.className === book)) continue;
           if (char.resources[pool]?.currentUses) payments.push({ pool, label: pool + " · free cast" });
         }
-        if (prepared) {
+        if (prepared && grant.slots !== false) {
           for (const slot of slots) if (slot.level >= spell.level) payments.push({ ...slot, label: slot.book + " · slot " + slot.level });
         }
-        if (spell.meta?.ritual && (book === "Wizard" || prepared && (char.revised || ["Druid","Cleric","Bard"].includes(book))))
+        if (grant.slots !== false && spell.meta?.ritual && (book === "Wizard" || prepared && (char.revised || ["Druid","Cleric","Bard"].includes(book))))
           payments.push({ ritual: true, label: "Ritual · extra 10 minutes" });
       }
-      list.push({ book, name: spell.name, source: spell.source, level: spell.level, payments,
+      if (grant.rune) {
+        if (!hasRune(char, grant.rune)) payments.length = 0;
+        else for (const payment of payments) if (payment.pool === grant.pool) payment.noMaterial = true;
+      }
+      if (grant.pendingAbility) payments.length = 0;
+      list.push({ book, name: spell.name, source: spell.source, level: spell.level, payments, grant, ability: entry.ability,
         forms: spell.name === "Polymorph" ? polymorphForms(char, spell.source === "XPHB").map(m => m.name) : undefined,
         profile: spellProfile(spell, spell.level, char.getTotalLevel()) });
     }
   }
   for (const option of itemSpells(char, loader)) {
     const spell = loader.getSpell(option.name, option.source);
-    option.profile = spellProfile(spell, spell.level, char.getTotalLevel());
+    option.profile = spellProfile(spell, option.payments[0].level, char.getTotalLevel());
+    if (option.payments[0].noConcentration) option.profile.concentration = false;
     if (spell.name === "Polymorph") option.forms = polymorphForms(char, spell.source === "XPHB").map(m => m.name);
     list.push(option);
+  }
+  if (details) for (const option of list) {
+    const spell = loader.getSpell(option.name, option.source);
+    const decision = checkComponents(char, spell, { book: option.book, grant: option.grant, fromItem: option.payments[0]?.index != null });
+    if (option.grant?.rune && !hasRune(char, option.grant.rune))
+      decision.reasons.push("Inscribe the " + option.grant.rune + " rune and carry its object.");
+    if (option.grant?.pendingAbility) decision.reasons.push("Choose the spellcasting ability in the creator.");
+    const { verbal, somatic, material } = decision.components;
+    option.requirements = {
+      verbal, somatic, material,
+      waived: option.payments.map(p => p.noMaterial ? checkComponents(char, spell, {
+        book: option.book, grant: { ...option.grant, noMaterial: true },
+      }).reasons : null),
+      source: decision.material.source, eligible: decision.material.eligible, reasons: decision.reasons,
+      time: option.payments[0]?.time || spell.time?.map(t => t.number + " " + t.unit).join(" or "),
+      recoveries: option.payments.map(p => recoveryChoices(char, spell, p)),
+      ward: spell.school === "A" && spell.level > 0 && !!char.getFeature("Arcane Ward") && char.encounter.ward == null,
+    };
   }
   return list;
 }
@@ -149,7 +176,7 @@ export function castingOptions(char, loader) {
 export function castSpell(char, action, loader) {
   const state = char.encounter;
   const s = situation(char);
-  const option = castingOptions(char, loader).find(o => o.book === action.book && o.name === action.name);
+  const option = castingOptions(char, loader, false).find(o => o.book === action.book && o.name === action.name);
   if (!option) invalid("The spell is not in this spellbook");
   const payment = option.payments[bounded(action.payment, 0, option.payments.length - 1)];
   const slot = payment.level ?? option.level;
@@ -162,7 +189,17 @@ export function castSpell(char, action, loader) {
   if (s.form && !(s.feature("Beast Spells") && (char.revised || option.book === "Druid") && beastMaterial ||
     char.revised && s.feature("Circle Forms") && ["Cure Wounds","Starry Wisp","Moonbeam","Conjure Animals","Fount of Moonlight","Mass Cure Wounds"].includes(spell.name)))
     invalid("Cannot cast this spell in Wild Shape");
-  const self = action.self === true;
+  const decision = checkComponents(char, spell, {
+    book: option.book, grant: payment.noMaterial ? { ...option.grant, noMaterial: true } : option.grant, ritual: payment.ritual, fromItem: payment.index != null,
+    materialAvailable: action.materialAvailable === true, materialItemIndex: action.materialItemIndex,
+    consumeOptional: action.consumeOptional === true,
+  });
+  if (!decision.ok) invalid(decision.reasons.join(" "));
+  const levels = recoveryChoices(char, spell, payment);
+  const restore = action.restoreSlot ?? levels[0];
+  if (restore !== undefined && restore !== 0 && !levels.includes(restore)) invalid("Choose an expended lower-level slot");
+  const self = action.self === true || option.grant?.self === true || payment.self === true;
+  if (payment.noConcentration) profile.concentration = false;
   const choice = self && profile.choices.length ? action.choice : undefined;
   if (self && profile.choices.length && !profile.choices.includes(choice)) invalid("Choose an eligible spell benefit");
   if (self && spell.name === "Mage Armor" && s.armor) invalid("Mage Armor requires an unarmored target");
@@ -173,18 +210,32 @@ export function castSpell(char, action, loader) {
   }
   const key = self ? spell.name : "external|" + spell.name;
   if (profile.remaining && s.active(key)) invalid("End the existing effect first");
-  if (payment.index != null) payItem(char, payment);
-  if (payment.pool) spend(char, payment.pool);
+  const travel = payment.check ? planarCheck(char, payment.check) : undefined;
+  if (travel) {
+    state.lastTest = travel.test;
+    if (!travel.test.success) {
+      state.lastCast = { name: spell.name, source: spell.source, book: option.book, payment: payment.label, failed: true, travel };
+      return;
+    }
+  }
+  const item = payment.index != null ? payItem(char, payment) : undefined;
+  if (payment.pool) spend(char, payment.pool, payment.amount ?? 1);
   if (payment.book && !char.spellbooks[payment.book].slots.use(payment.level)) invalid("Slot unavailable");
   if (profile.concentration || payment.ritual || spell.time?.some(t => ["minute","hour"].includes(t.unit))) {
     state.effects = state.effects.filter(e => !e.concentration);
     delete state.concentrationDC;
   }
-  wardCast(char, spell, payment);
+  if (action.createWard !== false || state.ward != null) wardCast(char, spell, payment);
   const origin = { name: spell.name, source: spell.source, book: option.book, level: slot };
-  const result = { ...origin, ...profile, choice, self, payment: payment.label };
-  result.restoredSlot = expertDivination(char, spell, payment);
-  if (profile.remaining) state.effects.push({ ...origin, key, choice, name: spell.name + (self ? "" : " (other target)"),
+  const result = { ...origin, ...profile, item, dc: payment.dc, travel, choice: option.grant?.mode ?? choice, self, payment: payment.label };
+  result.components = { ...decision.components, source: decision.material.source,
+    item: decision.material.matched?.name, ...consumeComponents(char, decision) };
+  if (restore) {
+    const book = char.spellbooks[char.spellbooks.Wizard.sharedSlots || "Wizard"];
+    book.slots.slots[restore].used--;
+    result.restoredSlot = restore;
+  }
+  if (profile.remaining) state.effects.push({ ...origin, dependsOn: payment.dependsOn, instance: randomUUID(), key, choice, name: spell.name + (self ? "" : " (other target)"),
     remaining: profile.remaining, concentration: profile.concentration, spell: true });
   if (form) {
     const effect = state.effects.find(e => e.key === key);
@@ -194,7 +245,7 @@ export function castSpell(char, action, loader) {
       state.polymorphTemp = true;
     } else effect.beastHP = form.hp;
   }
-  const modifier = char.abilityScores.getModifier(char.spellbooks[option.book]?.spellcastingAbility || option.ability);
+  const modifier = char.abilityScores.getModifier(option.ability || char.spellbooks[option.book]?.spellcastingAbility);
   const revised = spell.source === "XPHB";
   if (self && spell.name === "Heroism") state.effects.find(e => e.key === key).heroism = Math.max(0, modifier);
   if (self && spell.name === "Enhance Ability" && choice === "constitution") result.temporary = rollDice("2d6").total;

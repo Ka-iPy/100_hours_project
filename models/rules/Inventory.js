@@ -1,28 +1,14 @@
+import { randomInt } from "node:crypto";
+
+import { itemSpellCosts } from "./ItemSpells.js";
+import { spendCharges } from "./ItemMagic.js";
+import { abilityName } from "./AdditionalSpells.js";
 import { Equipment } from "../Character.js";
 import { isPotion } from "./Potions.js";
 import { SourceReference } from "../TracedModifier.js";
 import { bounded, invalid, situation } from "./ConditionEngine.js";
 
-export function inventorySummary(char) {
-  const s = situation(char);
-  const large = s.active("Large Form") || s.active("Giant's Might");
-  const size = s.form?.size || (large ? "L" : char.traitGrants.find(t => t.key === "size")?.value || "M");
-  let multiplier = { T: .5, S: 1, M: 1, L: 2, H: 4, G: 8 }[size] ?? 1;
-  if (s.feature("Powerful Build") || s.feature("Equine Build") || s.feature("Hippo Build"))
-    multiplier = Math.min(8, multiplier * 2);
-  const strength = s.form?.strength ?? char.abilityScores.getTotal("strength");
-  const enhanced = s.effects.some(e => e.key === "Enhance Ability" && e.source === "PHB" && e.choice === "strength");
-  const capacity = 15 * strength * multiplier * (enhanced ? 2 : 1);
-  let weight = 0, value = 0, unknownWeight = 0, unknownValue = 0;
-  for (const e of char.equipment) {
-    if (Number.isFinite(e.item.weight)) weight += e.item.weight * e.quantity;
-    else unknownWeight++;
-    if (Number.isFinite(e.item.value)) value += e.item.value * e.quantity;
-    else unknownValue++;
-  }
-  return { weight: Math.round(weight * 1000) / 1000, value, capacity, unknownWeight, unknownValue,
-    over: weight > capacity, size };
-}
+export { inventorySummary } from "./Containers.js";
 
 export function unpack(char, index, loader) {
   const entry = char.equipment[bounded(index, 0, char.equipment.length - 1)];
@@ -41,60 +27,96 @@ export function unpack(char, index, loader) {
   char.equipment.push(...contents);
 }
 
+function prices(entry, index, spell, cost) {
+  const { mode, amount, label, level = spell.level } = cost;
+  const payment = { index, mode, level, check: cost.check, dc: cost.dc, time: cost.time,
+    noConcentration: cost.noConcentration, requiresScrying: cost.requiresScrying, self: cost.self };
+  const rate = (fields, text) => ({ ...payment, ...fields,
+    label: [text, label, cost.constraint, fields.level > spell.level && "Level " + fields.level].filter(Boolean).join(" · ") });
+  if (mode === "consume") return [rate({ consume: true }, "Consume one")];
+  if (mode === "ritual") return [rate({ ritual: true }, "Ritual")];
+  if (mode === "will") return [rate({}, "At will")];
+  if (entry.quantity !== 1) return [];
+  if (mode === "charges") {
+    const left = entry.charges ?? entry.item.charges;
+    if (!Number.isInteger(left) || left < amount) return [];
+    const increase = cost.variable ? Math.min(9 - level, left - amount) : 0;
+    return Array.from({ length: increase + 1 }, (_, extra) => {
+      const charges = amount + extra;
+      return rate({ charges, level: level + extra }, charges + " charge" + (charges === 1 ? "" : "s") + " · " + left + " left");
+    });
+  }
+  const key = cost.key || (cost.each ? amount + "e|" + spell.name : String(amount));
+  const counter = mode + "|" + (mode === "days" ? spell.name : key);
+  const left = amount - (entry.spellUses?.[counter] || 0);
+  if (left <= 0) return [];
+  if (cost.variable && mode === "limited") {
+    return Array.from({ length: left }, (_, extra) => {
+      const effective = entry.item.source === "XDMG" ? Math.min(4, extra) : extra;
+      return rate({ counter, units: extra + 1, level: level + effective },
+        (extra + 1) + (extra ? " beads" : " bead") + " · " + left + " left");
+    });
+  }
+  const limit = mode === "days" ? cost.days + " days" : mode + " · " + left + " / " + amount;
+  return [rate({ counter, randomLock: cost.randomLock, days: cost.days }, limit)];
+}
+
 export function itemSpells(char, loader) {
   const options = [];
-  if (situation(char).form) return options;
+  const s = situation(char);
+  if (s.form) return options;
   for (const [index, entry] of char.equipment.entries()) {
     const { item } = entry;
-    const spells = item.attachedSpells;
-    if (isPotion(item) || !entry.equipped || entry.quantity <= 0 || item.reqAttune && !entry.attuned || !spells) continue;
+    if (!item.attachedSpells || isPotion(item) || !entry.equipped || entry.quantity <= 0 || item.reqAttune && !entry.attuned) continue;
     const book = item.name + " #" + (index + 1);
-    const append = (values, mode, amount) => {
-      for (const ref of values) {
-        if (typeof ref !== "string") continue;
-        const [name, source = "PHB"] = ref.split("|");
-        const spell = loader.getSpell(name, source);
-        if (!spell) continue;
-        const price = { index, mode };
-        if (mode === "charges") {
-          const available = entry.charges ?? item.charges;
-          if (!Number.isInteger(available)) continue;
-          price.charges = Number(amount);
-          if (price.charges > available) continue;
-          price.label = amount + " charges · " + available + " left";
-        } else if (["daily","rest","limited"].includes(mode)) {
-          const limit = Number.parseInt(amount, 10);
-          price.counter = mode + "|" + amount + (amount.endsWith("e") ? "|" + spell.name : "");
-          const left = limit - (entry.spellUses?.[price.counter] || 0);
-          if (left <= 0) continue;
-          price.label = mode + " · " + left + " / " + limit;
-        } else if (mode === "ritual") {
-          price.label = "Ritual";
-          price.ritual = true;
-        } else if (mode === "will") price.label = "At will";
-        else continue;
-        let option = options.find(o => o.book === book && o.name === spell.name);
-        if (!option) {
-          option = { book, name: spell.name, level: spell.level, source: spell.source, payments: [], ability: spells.ability };
-          options.push(option);
-        }
-        option.payments.push(price);
+    const ability = abilityName(item.attachedSpells.ability) || Object.values(char.spellbooks).find(b => b.spellcastingAbility)?.spellcastingAbility ||
+      (item.name === "Amulet of the Inferno" ? "intelligence" : undefined);
+    for (const cost of itemSpellCosts(item)) {
+      const spell = loader.getSpell(cost.name, cost.source.toUpperCase());
+      if (!spell) continue;
+      const parent = cost.requiresScrying && s.effects.find(e => e.book === book && e.key.split("|").at(-1) === "Scrying");
+      if (cost.requiresScrying && !parent) continue;
+      const payments = prices(entry, index, spell, cost);
+      if (!payments.length) continue;
+      if (parent) for (const p of payments) p.dependsOn = parent.instance;
+      let option = options.find(o => o.book === book && o.name === spell.name && o.source === spell.source);
+      if (!option) {
+        option = { book, name: spell.name, level: spell.level, source: spell.source, payments: [], ability };
+        options.push(option);
       }
-    };
-    for (const [mode, group] of Object.entries(spells)) {
-      if (Array.isArray(group)) append(group, mode);
-      else if (group && typeof group === "object") for (const [amount, refs] of Object.entries(group))
-        if (Array.isArray(refs)) append(refs, mode, amount);
+      option.payments.push(...payments);
     }
   }
   return options;
 }
 
-export function payItem(char, payment) {
+export function payItem(char, payment, roll = sides => randomInt(1, sides + 1)) {
   const entry = char.equipment[payment.index];
-  if (payment.charges) entry.charges = (entry.charges ?? entry.item.charges) - payment.charges;
+  const item = entry.item;
+  const result = { name: item.name, source: item.source };
+  if (payment.charges) {
+    const spent = spendCharges(entry, payment.charges, roll);
+    if (spent) char.encounter.depletion = { ...result, ...spent };
+    result.charges = payment.charges;
+  }
   if (payment.counter) {
     const uses = entry.spellUses ??= {};
-    uses[payment.counter] = (uses[payment.counter] || 0) + 1;
+    let units = payment.units ?? 1;
+    if (payment.days) units = payment.days === "1d10+10" ? roll(10) + 10 : payment.days;
+    if (payment.randomLock) {
+      result.lockDie = roll(8);
+      if (![3, 8].includes(result.lockDie)) units = 0;
+    }
+    if (units) uses[payment.counter] = (uses[payment.counter] || 0) + units;
+    result.units = units;
+    if (item.name === "Chime of Opening" && uses[payment.counter] === 10) entry.quantity = 0;
+    if (item.name === "Necklace of Fireballs" && uses[payment.counter] >= item.magicContents.fireball) entry.quantity = 0;
+    if (item.name.startsWith("Elemental Gem, ") || item.name === "Candle of Invocation") entry.quantity = 0;
   }
+  if (payment.consume) entry.quantity--;
+  if (entry.quantity === 0) {
+    result.consumed = true;
+    char.equipment.splice(payment.index, 1);
+  }
+  return result;
 }

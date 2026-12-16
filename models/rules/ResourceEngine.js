@@ -1,5 +1,8 @@
 import { SourceReference, TracedResource } from "../TracedModifier.js";
 import { bounded, invalid } from "./ConditionEngine.js";
+import { revisedClass } from "./Progression.js";
+import { optionPool } from "./CharacterOptions.js";
+import { grantPools } from "./GrantedSpells.js";
 import { subclassPool } from "./classes/subclasses.js";
 import { pools } from "./classes/resources.js";
 
@@ -31,12 +34,13 @@ export function syncResources(char, loader) {
       if (resources[name] && feature) name += " (" + cls.className + ")";
       register(name, maximum, recharge, feature, partial, detail);
     };
-    pools[cls.className]?.({ cls, table, add, level, revised: cls.classSource === "XPHB",
+    pools[cls.className]?.({ cls, table, add, level, revised: revisedClass(cls.classSource),
       mod: ability => char.abilityScores.getModifier(ability) });
   }
   const pb = char.calculateProficiencyBonus();
   for (const f of char.features) {
     if (!f.source) continue;
+    optionPool(char, f, register);
     if (!resources[f.name]) subclassPool(char, f, register);
     const feat = f.source.category === "feat";
     const revised = f.source.sourceId?.endsWith("|XPHB");
@@ -74,12 +78,15 @@ export function syncResources(char, loader) {
       register("Psionic Energy Dice", revised ? 4 + 2 * Math.floor((level - 1) / 4) : 2 * pb, "longRest", f, revised ? 1 : 0, "d" + size);
     }
   }
+  grantPools(char, register);
   for (const rule of char.encounter.rulings || []) {
     if (!rule.maximum) continue;
     const key = "catalog|" + rule.id;
     const source = new SourceReference({ category: "variantRule", sourceId: key, sourceName: rule.title });
     const prev = previous[key];
-    const spent = prev ? prev.calculateMax() - prev.currentUses : 0;
+    const spent = prev ? prev.calculateMax() - prev.currentUses : rule.spent || 0;
+    if (rule.reason) { rule.spent = spent; continue; }
+    delete rule.spent;
     resources[key] = new TracedResource({ name: key, detail: rule.title, maxUses: rule.maximum, managed: true,
       currentUses: Math.max(0, rule.maximum - spent), rechargeType: rule.recharge }).addSource(source);
   }

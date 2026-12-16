@@ -1,0 +1,91 @@
+const abilities = ["str", "dex", "con", "int", "wis", "cha"];
+
+// Treat a subrace as a patch. A replacement removes both the original grant
+// and its feature text. Never mutate a cached source used by later builds.
+export function speciesFor(loader, options, revised) {
+  const { race, raceSource = "PHB", subrace, subraceSource } = options;
+  const original = race && loader.getRace(race, raceSource);
+  if (!original) return {};
+  if (options.charCreationOptions?.some(o => o.name === "Doppelganger" && o.source === "IDRotF")) {
+    return { raceData: { name: original.name, source: original.source, speed: 30, size: original.size } };
+  }
+  const base = { ...original };
+  const selected = loader.getSubrace(subrace || "Standard", subraceSource || raceSource, base.name, base.source);
+  const child = selected && { ...selected };
+  if (child) {
+    for (const [key, replace] of Object.entries(child.overwrite || {})) if (replace) delete base[key];
+    const replaced = new Set((child.entries || []).map(e => e.data?.overwrite).filter(Boolean));
+    if (replaced.size) base.entries = base.entries?.filter(entry => !replaced.has(entry.name));
+    for (const key of ["darkvision", "blindsight", "tremorsense", "truesight"]) if (child[key]) delete base[key];
+    if (replaced.has("Damage Resistance")) delete base.resist;
+    if (replaced.has("Skill Versatility")) delete base.skillProficiencies;
+  }
+  if (revised) {
+    delete base.ability;
+    if (child) delete child.ability;
+  } else if (base.lineage === "VRGR") {
+    base.ability ??= [[2, 1], [1, 1, 1]].map(weights => ({ choose: { weighted: { from: abilities, weights } } }));
+    base.languageProficiencies ??= [{ common: true, anyStandard: 1 }];
+  }
+  return { raceData: base, subraceData: child };
+}
+
+export function lineageOptions(resolver, race, source) {
+  const char = resolver.character;
+  const choose = (label, options, apply) => resolver.choose(source, label, 1, options, apply);
+  const trait = (key, value) => char.traitGrants.push({ key, value, source });
+  if (race.name === "Custom Lineage" && race.source === "TCE") {
+    const { darkvision, skillProficiencies, ...base } = race;
+    choose("Variable Trait", ["Darkvision", "Skill Proficiency"], option => {
+      if (option === "Darkvision") trait("darkvision", darkvision);
+      else resolver.proficiencies({ skillProficiencies }, source);
+    });
+    return base;
+  }
+  if (race.name === "Kobold" && race.source === "MPMM") {
+    // The named Kobold Legacy group is already resolved from its list.
+    const { skillProficiencies, additionalSpells, ...base } = race;
+    return base;
+  }
+  const label = {
+    "Aasimar|MPMM": "Celestial Revelation", "Shifter|MPMM": "Shifting", "Shifter|EFA": "Shifting",
+    "Faerie|LFL": "Faerie Lineage", "Kithkin|LFL": "Kithkin Lineage",
+  }[race.name + "|" + race.source];
+  if (label && (race.name !== "Aasimar" || char.getTotalLevel() >= 3)) {
+    const options = race._versions.map(version => {
+      const entries = [version._mod.entries].flat().find(m => m.mode === "replaceArr")?.items?.entries;
+      return { name: version.name.split("; ").at(-1), description: resolver.builder.formatEntries(entries || []) };
+    });
+    choose(label, options, option => {
+      trait(label, option.name);
+      const parent = char.features.find(f => f.source === source && f.name === label);
+      if (parent) parent.selectedOption = [option.name];
+    });
+  }
+  return race;
+}
+
+export function chooseTraining(resolver, data, source) {
+  // A list of templates represents alternatives. Keys within a single
+  // template are cumulative. Resolve the template before its nested choices.
+  const result = { ...data };
+  for (const [key, label] of [
+    ["toolProficiencies", "Tool training"], ["languageProficiencies", "Language training"],
+    ["skillToolLanguageProficiencies", "Training package"],
+  ]) {
+    const entries = data[key];
+    if (!entries || entries.length < 2) continue;
+    const options = entries.map((entry, i) => {
+      const fields = Object.entries(entry).map(([field, value]) => {
+        if (field === "choose") return value.from.join(" or ");
+        if (value === true) return field;
+        const name = field.replace(/^any/, "").replace(/([A-Z])/g, " $1").trim().toLowerCase();
+        return value + " " + name + (value > 1 ? "s" : "");
+      });
+      return { name: (i + 1) + ". " + fields.join(" + "), entry };
+    });
+    result[key] = [];
+    resolver.choose(source, label, 1, options, option => { result[key] = [option.entry]; });
+  }
+  return result;
+}

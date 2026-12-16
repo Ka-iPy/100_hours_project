@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import loader from "./data/loader.js";
+import { Character } from "./models/Character.js";
+import { CharacterBuilder } from "./models/CharacterBuilder.js";
+import { ruleIndex } from "./models/rules/CatalogEngine.js";
+import { creationRecord } from "./models/rules/CreationRecord.js";
+import { act } from "./models/rules/RulesEngine.js";
+
+await loader.loadAll();
+const builder = new CharacterBuilder(loader);
+const classes = [{ name: "Fighter", source: "PHB", level: 1, selectedCantrips: [], selectedSpells: [] }];
+const inputs = { race: "Human", classes, feats: [], backgrounds: [{ name: "Gate Warden", source: "SatO" }] };
+const blocked = builder.build(inputs);
+assert.ok(blocked.encounter.blockedOrigins.includes("Gate Warden|SatO"));
+assert.ok(!blocked.proficiencies.skills.persuasion?.proficient);
+const initial = builder.build({ ...inputs, campaign: "Planescape" });
+const list = initial.featureChoices.find(c => c.featureName === "Spell list");
+let char = builder.build({ ...inputs, campaign: "Planescape", featureSelections: {
+  [list.id]: ["Good Outer Plane"],
+  "feat|Scion of the Outer Planes|SatO||Spellcasting Ability": ["cha"],
+} });
+char.creation = creationRecord(char, inputs, classes, [{ ok: true, cantrips: 0, spells: 0 }], loader);
+const run = (type, fields) => act(char, { type, ...fields }, loader);
+assert.ok(char.proficiencies.skills.persuasion.proficient);
+assert.ok(char.traitGrants.some(t => t.key === "resist" && t.value === "radiant"));
+assert.equal(char.spellbooks["Scion of the Outer Planes"].cantripsKnown[0].name, "Sacred Flame");
+char.currency.gp = 28;
+run("story", { campaign: "Eberron", renown: 25 });
+assert.equal(char.currency.gp, 28);
+assert.ok(!char.proficiencies.skills.persuasion?.proficient);
+assert.ok(!char.traitGrants.some(t => t.key === "resist" && t.value === "radiant"));
+assert.equal(char.spellbooks["Scion of the Outer Planes"], undefined);
+char = Character.fromJSON(JSON.parse(JSON.stringify(char)));
+run("story", { campaign: "Planescape" });
+assert.equal(char.currency.gp, 28);
+assert.equal(char.spellbooks["Scion of the Outer Planes"].cantripsKnown[0].name, "Sacred Flame");
+assert.ok(char.traitGrants.some(t => t.key === "resist" && t.value === "radiant"));
+assert.equal(char.encounter.decisions.length, 2);
+
+const house = [...ruleIndex(loader).values()].find(r => r.row.name === "Celebrated in House");
+const { id } = house;
+const key = "catalog|" + id;
+const pin = approval => run("pinRule", { id, approval, maximum: 3, recharge: "longRest", note: "House records" });
+const speed = char.calculateSpeed();
+pin("unknown");
+assert.equal(char.encounter.rulings[0].status, "unknown");
+assert.equal(char.resources[key], undefined);
+run("override", { name: "Campaign benefit", ruleId: id, kind: "speed", trigger: "always", value: 5 });
+assert.equal(char.calculateSpeed(), speed);
+run("story", { campaign: "Eberron", renown: 25 });
+assert.equal(char.calculateSpeed(), speed + 5);
+run("spend", { name: key });
+pin("revoked");
+assert.equal(char.resources[key], undefined);
+assert.equal(char.calculateSpeed(), speed);
+assert.throws(() => run("spend", { name: key }), { status: 400 });
+run("story", { campaign: "Eberron", renown: 2 });
+pin("approved");
+assert.equal(char.resources[key], undefined);
+run("story", { campaign: "Eberron", renown: 25 });
+assert.equal(char.resources[key].currentUses, 2);
+assert.equal(char.encounter.rulings[0].status, "satisfied");
+assert.ok(char.encounter.decisions.some(d => d.source === id && d.approval === "revoked"));
+console.log("Campaign origins, revocation, renown and decision history passed.");

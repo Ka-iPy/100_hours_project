@@ -3,11 +3,15 @@ import path from "path";
 import { fileURLToPath } from "url";
 
 import { reconcileForms } from "./rules/Forms.js";
-import { initialState } from "./rules/ConditionEngine.js";
+import { syncLife } from "./rules/Life.js";
+import { initialState, invalid } from "./rules/ConditionEngine.js";
 import { celestialResilience } from "./rules/classes/subclasses.js";
 import { recharge } from "./rules/ResourceEngine.js";
-import { rulesFor } from "./rules/RulesetResolver.js";
+import { fadeRunes } from "./rules/Runes.js";
+import { restoreHitDice } from "./rules/HitDice.js";
+import { elapse, longRestHours } from "./rules/Rest.js";
 import { applyModifiers } from "./rules/ModifierEngine.js";
+import { instanceItem, recoverItemSpells } from "./rules/ItemMagic.js";
 import { changeCharges, syncItemStats } from "./rules/ItemEngine.js";
 import {
   SourceReference,
@@ -34,7 +38,7 @@ function indexCharacter(data) {
   if (!hallIndex.has(owner)) hallIndex.set(owner, new Map());
   hallIndex.get(owner).set(id, {
     id, name, race: race?.sourceName || race?.name, subrace: subrace?.sourceName || subrace?.name,
-    className: classes[0]?.className, level: classes.reduce((sum, cl) => sum + Number(cl.level), 0),
+    className: classes.map(c => c.className).join(" / "), level: classes.reduce((sum, cl) => sum + Number(cl.level), 0),
   });
 }
 
@@ -244,6 +248,7 @@ export class TracedFeature {
       selectedOption: this.selectedOption,
       effects: this.effects,
       prerequisites: this.prerequisites,
+      featCategory: this.featCategory,
       category: this.category,
     };
   }
@@ -258,6 +263,7 @@ export class TracedFeature {
       availableOptions: json.availableOptions ?? null,
       category: json.category ?? FEATURE_CATEGORIES.REAL_FEATURE,
     });
+    tf.featCategory = json.featCategory;
     tf.selectedOption = json.selectedOption ?? null;
     tf.effects = json.effects || [];
     tf.prerequisites = json.prerequisites || [];
@@ -551,16 +557,20 @@ export class Equipment {
     attuned = false,
     equipped = false,
     wielded = false,
-    charges, spellUses,
+    charges, spellUses, storage, volume, wornInForm, runes,
   }) {
-    this.item = item;
+    this.item = instanceItem(item);
     this.quantity = quantity;
     this.source = source;
     this.attuned = attuned;
     this.equipped = equipped;
     this.wielded = wielded;
+    this.wornInForm = wornInForm;
+    this.runes = runes;
     this.charges = charges;
     this.spellUses = spellUses;
+    this.storage = storage;
+    this.volume = volume;
   }
 
   toJSON() {
@@ -570,8 +580,9 @@ export class Equipment {
       source: this.source ? this.source.toJSON() : null,
       attuned: this.attuned,
       equipped: this.equipped,
-      wielded: this.wielded,
-      charges: this.charges, spellUses: this.spellUses,
+      wielded: this.wielded, wornInForm: this.wornInForm,
+      runes: this.runes, charges: this.charges, spellUses: this.spellUses, volume: this.volume,
+      storage: this.storage?.map(s => ({ coins: s.coins, items: s.items.map(e => e.toJSON()) })),
     };
   }
 
@@ -582,8 +593,9 @@ export class Equipment {
       source: json.source ? SourceReference.fromJSON(json.source) : null,
       attuned: json.attuned,
       equipped: json.equipped,
-      wielded: json.wielded,
-      charges: json.charges, spellUses: json.spellUses,
+      wielded: json.wielded, wornInForm: json.wornInForm,
+      runes: json.runes, charges: json.charges, spellUses: json.spellUses, volume: json.volume,
+      storage: json.storage?.map(s => ({ coins: s.coins, items: s.items.map(Equipment.fromJSON) })),
     });
   }
 }
@@ -592,6 +604,8 @@ export class Character {
   constructor() {
     this.id = crypto.randomUUID();
     this.revision = 0;
+    this.creation = null;
+    this.advancements = [];
     this.player = "";
     this.playerID = "";
     this.name = "";
@@ -604,6 +618,7 @@ export class Character {
     this.charCreationOptions = [];
 
     this.classes = [];
+    this.levelOrder = [];
     this.feats = [];
 
     this.abilityScores = new AbilityScoreSet();
@@ -624,6 +639,7 @@ export class Character {
     this.proficiencyBonus = new TracedValue(2);
 
     this.passivePerception = 10;
+    this.passiveInvestigation = 10;
     this.features = [];
     this.spellbooks = {};
     this.resources = {};
@@ -837,6 +853,8 @@ export class Character {
     this.proficiencyBonus.baseValue = Math.floor((level - 1) / 4) + 2;
     this.initiative.baseValue = this.abilityScores.getModifier("dexterity");
 
+    if (this.encounter) this.encounter.passiveBonus = 0;
+    this.passiveInvestigation = 10 + this.skillModifier("investigation", "intelligence");
     this.passivePerception = 10 + this.skillModifier("perception", "wisdom");
   }
 
@@ -848,37 +866,37 @@ export class Character {
     return this.resources[name] || null;
   }
 
-  longRest() {
+  longRest(rounds = longRestHours(this) * 600, order) {
+    if (syncLife(this).dead) invalid("Dead characters cannot rest");
     for (const e of this.equipment) if (Number.isInteger(e.item.charges) && e.item.charges > 0) changeCharges(e, "longRest");
+    fadeRunes(this);
+    if (this.encounter.training) (this.encounter.restChoices ??= {}).training = true;
     if (this.revised && this.resources["Wild Shape"]) this.encounter.replaceForm = true;
     if (this.getFeature("Resourceful")) this.inspiration = true;
     this.currentHitPoints = this.maxHitPoints;
     this.tempHitPoints = 0;
     this.exhaustion = Math.max(0, this.exhaustion - 1);
 
-    let budget = Math.max(1, Math.floor(this.getTotalLevel() * rulesFor(this).hitDiceRecovery));
-    for (const die of Object.keys(this.hitDice)) {
-      const recovered = Math.min(budget, this.usedHitDice[die] || 0);
-      this.usedHitDice[die] = (this.usedHitDice[die] || 0) - recovered;
-      budget -= recovered;
-    }
+    const refill = restoreHitDice(this, order);
     for (const book of Object.values(this.spellbooks)) book.slots.longRest();
-    this.finishRest("longRest", 4800);
+    this.finishRest("longRest", rounds);
+    return refill;
   }
 
-  shortRest() {
+  shortRest(rounds = 600) {
+    if (syncLife(this).dead) invalid("Dead characters cannot rest");
     this.spellbooks.Warlock?.slots.longRest();
-    this.finishRest("shortRest", 600);
+    this.finishRest("shortRest", rounds);
   }
 
   finishRest(event, rounds) {
+    elapse(this, rounds);
+    delete this.encounter.life.saveTurn;
     recharge(this, event);
     celestialResilience(this);
-    for (const entry of this.equipment) for (const key of Object.keys(entry.spellUses || {})) {
-      if (key.startsWith("rest|")) delete entry.spellUses[key];
-    }
-    this.encounter.effects = this.encounter.effects.filter(effect => (effect.remaining -= rounds) > 0);
+    for (const entry of this.equipment) recoverItemSpells(entry, event);
     reconcileForms(this);
+    syncLife(this);
     this.encounter.round = this.encounter.turn = 1;
     delete this.encounter.resurgenceTurn;
     delete this.encounter.resistanceTurn;
@@ -905,6 +923,8 @@ export class Character {
     return {
       id: this.id,
       revision: this.revision,
+      creation: this.creation,
+      advancements: this.advancements,
       player: this.player,
       playerID: this.playerID,
       name: this.name,
@@ -915,6 +935,7 @@ export class Character {
       backgrounds: this.backgrounds.map((b) => b.toJSON()),
       charCreationOptions: this.charCreationOptions.map((o) => o.toJSON()),
       classes: this.classes.map((c) => c.toJSON()),
+      levelOrder: this.levelOrder,
       feats: this.feats.map((f) => f.toJSON()),
       abilityScores: this.abilityScores.toJSON(),
       proficiencies: this.proficiencies.toJSON(),
@@ -938,6 +959,7 @@ export class Character {
         ? this.proficiencyBonus.toJSON()
         : { baseValue: this.proficiencyBonus ?? 2, modifiers: [] },
       passivePerception: this.passivePerception,
+      passiveInvestigation: this.passiveInvestigation,
       features: this.features.map((f) => f.toJSON()),
       spellbooks: Object.fromEntries(
         Object.entries(this.spellbooks).map(([k, v]) => [k, v.toJSON()]),
@@ -976,6 +998,8 @@ export class Character {
     const char = new Character();
     char.id = json.id || crypto.randomUUID();
     char.revision = json.revision ?? 0;
+    char.creation = json.creation ?? null;
+    char.advancements = json.advancements ?? [];
     char.player = json.player || "";
     char.playerID = json.playerID || "";
     char.name = json.name || "";
@@ -990,6 +1014,8 @@ export class Character {
       SourceReference.fromJSON(o),
     );
     char.classes = (json.classes || []).map((c) => ClassLevel.fromJSON(c));
+    char.levelOrder = json.levelOrder?.length ? [...json.levelOrder] :
+      char.classes.flatMap(c => Array(c.level).fill(c.className));
     char.feats = (json.feats || []).map((f) => TracedFeature.fromJSON(f));
     char.abilityScores = AbilityScoreSet.fromJSON(json.abilityScores);
     char.proficiencies = ProficiencySet.fromJSON(json.proficiencies);
@@ -1004,7 +1030,8 @@ export class Character {
     char.initiative = TracedValue.fromJSON(json.initiative);
     char.speed = TracedValue.fromJSON(json.speed);
     char.proficiencyBonus = TracedValue.fromJSON(json.proficiencyBonus);
-    char.passivePerception = json.passivePerception || 10;
+    char.passivePerception = json.passivePerception ?? 10;
+    char.passiveInvestigation = json.passiveInvestigation ?? 10;
     char.features = (json.features || []).map((f) => TracedFeature.fromJSON(f));
     char.spellbooks = Object.fromEntries(
       Object.entries(json.spellbooks || {}).map(([k, v]) => [
@@ -1024,7 +1051,7 @@ export class Character {
     char.ruleWarnings = json.ruleWarnings || [];
     char.encounter = { ...initialState(), ...json.encounter };
     char.exhaustion = json.exhaustion || 0;
-    char.revised = json.revised ?? (char.classes[0]?.classSource === "XPHB");
+    char.revised = json.revised ?? (["XPHB", "EFA"].includes(char.classes[0]?.classSource));
     char.featureSelections = json.featureSelections || {};
     for (const key of ["traitGrants", "toolExpertise"]) {
       char[key] = (json[key] || []).map(row => ({ ...row, source: SourceReference.fromJSON(row.source) }));
@@ -1054,9 +1081,9 @@ export class Character {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
-    if (!filepath && this.revision > 0) {
+    if (!filepath && (this.revision > 0 || fs.existsSync(savePath))) {
       const current = fs.existsSync(savePath) && JSON.parse(fs.readFileSync(savePath, "utf8"));
-      if (!current || current.revision !== this.revision) {
+      if (!current || (current.revision ?? 0) !== this.revision) {
         throw Object.assign(new Error("Character changed. Reload before saving."), { status: 409 });
       }
     }

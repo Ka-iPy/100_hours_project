@@ -94,6 +94,7 @@
           <span id="wizard-step-indicator" class="label-small">Step 1 / 8</span>
         </div>
 
+        <div id="creator-status" hidden role="status"></div>
         <div id="choice-budget" class="choice-budget" hidden>
           <strong id="choice-count" aria-live="polite">Checking choices…</strong>
           <progress id="choice-meter" value="0" max="1" aria-label="Feature picks completed"></progress>
@@ -140,7 +141,7 @@
             <div class="sticky -top-5 z-20 mb-4 p-3 bg-slate-900/95 backdrop-blur-md rounded-xl border border-slate-800 shadow-xl">
               <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <label for="level" class="font-bold block mb-1 text-gray-200 text-xs uppercase tracking-wider">Starting Level</label>
+                  <label for="level" class="font-bold block mb-1 text-gray-200 text-xs uppercase tracking-wider">Starting Class Level</label>
                   <input type="number" id="level" name="level" min="1" max="20" value="1" class="w-full bg-slate-800 border border-slate-700 text-white rounded p-2 text-sm font-bold" required onchange="onLevelChange()">
                 </div>
                 <div id="subclassContainer" class="hidden">
@@ -154,6 +155,7 @@
             <label id="role-label" class="hidden">Spellcaster role
               <select id="sidekick-role" onchange="onLevelChange()"><option>Mage</option><option>Healer</option><option>Prodigy</option></select>
             </label>
+            <div id="advancement" class="choice-group"></div>
             <input type="hidden" id="className" name="className" required>
             <div id="class-cards-grid" class="creator-cards-grid pr-1">
               <!-- Dynamically rendered class cards -->
@@ -174,6 +176,7 @@
               <label>Campaign <select id="campaign"><option value="">Unspecified</option>
                 <% for(const campaign of ["Eberron","Dragonlance","Planescape"]) { %><option><%= campaign %></option><% } %>
               </select></label>
+              <label id="piety-field" hidden>Theros piety <input type="number" id="piety" min="0" max="1000000" placeholder="Starting score"></label>
               <label>Dragonmarked House renown <input type="number" id="renown" min="0" placeholder="Unknown"></label>
             </div>
             <input type="hidden" id="background" name="background" required>
@@ -181,6 +184,11 @@
               <!-- Dynamically rendered background cards -->
             </div>
 
+            <details class="choice-group">
+              <summary id="option-summary">Campaign options · none</summary>
+              <p>Choose the secrets, gifts or replacement features granted by your campaign. Check their prerequisites in the next step.</p>
+              <div id="campaign-options"></div>
+            </details>
             <p id="feat-guide" hidden>Origin feats and class feat slots appear in Scores &amp; Features.</p>
             <div id="extra-feats" class="p-4 bg-slate-900/60 rounded-xl border border-slate-800">
               <div class="flex justify-between items-center mb-2">
@@ -239,6 +247,7 @@
 
           <!-- STEP 7: Spells -->
           <div id="step-panel-7" class="wizard-step-panel hidden">
+            <div id="spell-books" role="group" aria-label="Class spellbooks"></div>
             <div id="spellInfo" class="mb-4"></div>
             <div id="cantripSection" style="display: none;">
               <div class="flex items-center justify-between mb-2">
@@ -313,6 +322,8 @@
   window.Parser = Parser;
 </script>
 
+<script src="/js/advancement.js"></script>
+<script src="/js/starting_gear.js"></script>
 <script>
   // Raw Data Passed from Express
   const rawRaces = [<%- races.join(',') %>];
@@ -320,6 +331,7 @@
   const rawClasses = [<%- classes.join(',') %>];
   const rawSubclasses = [<%- subclasses.join(',') %>];
   const rawBackgrounds = [<%- backgrounds.join(',') %>];
+  const creationOptions = [<%- creationOptions.join(',') %>];
   const allFeats = [<%- feats.join(',') %>];
 
   // Wizard Step Navigation State
@@ -332,6 +344,9 @@
   const standardArray = [15, 14, 13, 12, 10, 8];
 
   // Selected Entity State
+  const advanceId = new URLSearchParams(location.search).get('advance');
+  let savedRevision;
+  let charCreationOptions = [];
   let selectedRaceObj = null;
   let selectedSubraceObj = null;
   let selectedClassObj = null;
@@ -342,7 +357,9 @@
   let selectedCantrips = [];
   let selectedSpells = [];
   let selectedEquipmentChoices = [];
-  const equipChoicesByGroup = {};
+  let startingGold = false;
+  let pendingGear = [];
+  let classGearGroups = 0;
   let spellContextData = null;
 
   const ABILITIES = ['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma'];
@@ -368,7 +385,7 @@
       }
     });
 
-    const isRevised = selectedClassObj?.source === "XPHB" || document.getElementById("ruleset").value === "2024";
+    const isRevised = selectedClassObj?.edition === "one" || document.getElementById("ruleset").value === "2024";
     document.getElementById('extra-feats').hidden = isRevised || document.getElementById("ruleset").value === "2014";
     document.getElementById('feat-guide').hidden = !isRevised;
     document.getElementById('choice-budget').hidden = ![5, 8].includes(window.currentStep);
@@ -530,7 +547,7 @@
 
     rawClasses.forEach(c => {
       const ruleset = document.getElementById("ruleset").value;
-      if (ruleset === "2024" && c.source !== "XPHB" || ruleset === "2014" && c.source === "XPHB") return;
+      if (ruleset === "2024" && c.edition !== "one" || ruleset === "2014" && c.edition === "one") return;
       const card = document.createElement('div');
       card.className = 'creator-option-card';
       if (selectedClassObj && selectedClassObj.name === c.name && selectedClassObj.source === c.source) {
@@ -555,15 +572,17 @@
     selectedSubclassObj = null;
     selectedSpells = [];
     selectedCantrips = [];
-    selectedEquipmentChoices = [];
-    Object.keys(equipChoicesByGroup).forEach(key => delete equipChoicesByGroup[key]);
+    if (!advanceId) {
+      selectedEquipmentChoices = [];
+      startingGold = false;
+    }
     document.getElementById("role-label").classList.toggle("hidden", cData.name !== "Spellcaster Sidekick");
     equipmentRequest++;
     spellRequest++;
     selectedClassObj = cData;
     calculateRacialASIs();
     worn.wearArmor = worn.wearShield = true;
-    if (cData.source === "XPHB") {
+    if (cData.edition === "one") {
       selectedFeats = [];
       document.getElementById('feat-counter').textContent = '0 selected';
     }
@@ -573,6 +592,8 @@
     renderClassCards();
     inspectEntity(cData, 'Class');
     updateSubclasses(cData);
+    advancement.reset();
+    advancement.render();
   }
 
   function updateSubclasses(cData) {
@@ -584,7 +605,7 @@
       sc.className === cData.name && sc.classSource === cData.source
     );
 
-    if (cData.source === "XPHB" && Number(document.getElementById("level").value) < 3) {
+    if (Number(document.getElementById("level").value) < (cData.subclassLevel || 1)) {
       container.classList.add("hidden");
       selectedSubclassObj = null;
       return;
@@ -613,12 +634,12 @@
   };
 
   window.onLevelChange = function() {
-    if (selectedClassObj?.source === "XPHB") {
+    advancement.render();
+    if (selectedClassObj) {
       updateSubclasses(selectedClassObj);
       if (selectedSubclassObj) document.getElementById("subclass").value = JSON.stringify(selectedSubclassObj);
     }
-    selectedSpells = [];
-    selectedCantrips = [];
+    spellRequest++;
   };
 
   function renderBackgroundCards() {
@@ -647,7 +668,51 @@
     });
   }
 
+  function renderCampaignOptions() {
+    const container = document.getElementById('campaign-options');
+    const groups = { CS: 'Secrets', DG: 'Dark gifts', SG: 'Supernatural gifts', 'RF:B': 'Background features' };
+    const summary = () => {
+      document.getElementById('piety-field').hidden = !charCreationOptions.some(o => o.source === 'MOT' && ['Oracle','Pious'].includes(o.name));
+      document.getElementById('option-summary').textContent = 'Campaign options · ' + charCreationOptions.length + ' selected';
+    };
+    summary();
+    container.replaceChildren();
+    for (const [key, title] of Object.entries(groups)) {
+      const group = document.createElement('details');
+      const heading = document.createElement('summary');
+      heading.textContent = title;
+      group.append(heading);
+      for (const option of creationOptions.filter(o => o.optionType === key)) {
+        const label = document.createElement('label');
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        const same = o => o.name === option.name && o.source === option.source;
+        input.checked = charCreationOptions.some(same);
+        input.onchange = () => {
+          if (input.checked) charCreationOptions.push({ name: option.name, source: option.source });
+          else charCreationOptions = charCreationOptions.filter(o => !same(o));
+          summary();
+          inspectEntity(option, title);
+        };
+        label.append(input, option.name + ' · ' + option.source);
+        const info = document.createElement('button');
+        info.type = 'button';
+        info.textContent = 'Read';
+        info.setAttribute('aria-label', 'Read ' + option.name);
+        info.onclick = () => inspectEntity(option, title);
+        const row = document.createElement('div');
+        row.append(label, info);
+        group.append(row);
+      }
+      container.append(group);
+    }
+  }
+
   function selectBackground(bData) {
+    if (!advanceId && (selectedBackgroundObj?.name !== bData.name || selectedBackgroundObj?.source !== bData.source)) {
+      selectedEquipmentChoices = selectedEquipmentChoices.filter(row => row.groupIndex < classGearGroups);
+      equipmentRequest++;
+    }
     selectedBackgroundObj = bData;
     document.getElementById('background').value = JSON.stringify(bData);
 
@@ -877,7 +942,7 @@
       }
     };
 
-    if (selectedClassObj?.source !== 'XPHB' && document.getElementById('ruleset').value !== '2024') {
+    if (selectedClassObj?.edition !== 'one' && document.getElementById('ruleset').value !== '2024') {
       applyAbilities(selectedRaceObj);
       applyAbilities(selectedSubraceObj);
     }
@@ -978,148 +1043,49 @@
   async function loadEquipmentStep() {
     const request = ++equipmentRequest;
     const container = document.getElementById('equipmentChoices');
-    if (!container) return;
-
+    container.hidden = false;
+    container.textContent = 'Loading equipment…';
+    document.getElementById('equipmentSummary').replaceChildren();
+    document.getElementById('equipmentGoldAlt').replaceChildren();
     if (!selectedClassObj) {
-      container.innerHTML = '<div class="text-gray-400 italic p-4 bg-slate-900/60 rounded-xl border border-slate-800">Select a Class in Step 3 first.</div>';
+      container.textContent = 'Select a class in step 3 first.';
       return;
     }
-
-    container.innerHTML = '<div class="text-gray-400 italic p-4 bg-slate-900/60 rounded-xl border border-slate-800 animate-pulse">Loading class starting equipment options...</div>';
-
     try {
-      const res = await fetch(`/api/equipment/class/${encodeURIComponent(selectedClassObj.name)}?classSource=${encodeURIComponent(selectedClassObj.source || 'PHB')}`);
-      if (!res.ok) throw new Error('Failed to load equipment');
-      const data = await res.json();
-      if (request !== equipmentRequest) return;
-
-      if (!data.choices || data.choices.length === 0) {
-        container.innerHTML = `<div class="p-4 bg-slate-900/60 rounded-xl border border-slate-800 text-sm text-gray-300">Standard starting equipment will be assigned for ${selectedClassObj.name}.</div>`;
-        selectedEquipmentChoices = [];
-        Object.keys(equipChoicesByGroup).forEach(k => delete equipChoicesByGroup[k]);
-        return;
+      let data = { choices: [] };
+      if (!advanceId) {
+        const query = new URLSearchParams({ classSource: selectedClassObj.source || 'PHB' });
+        if (selectedBackgroundObj) {
+          query.set('background', selectedBackgroundObj.name);
+          query.set('backgroundSource', selectedBackgroundObj.source || 'PHB');
+        }
+        const res = await fetch('/api/equipment/class/' + encodeURIComponent(selectedClassObj.name) + '?' + query);
+        if (!res.ok) throw new Error('Unable to load these equipment packages.');
+        data = await res.json();
+        if (request !== equipmentRequest) return;
+        classGearGroups = data.choices.filter(group => group.category === 'class').length;
       }
-
-      let html = `<div class="font-bold text-yellow-500 mb-3 text-sm">Starting Equipment Options for ${selectedClassObj.name}</div>`;
-      html += '<div id="equipmentGroups" class="space-y-4">';
-      html += renderEquipmentGroups(data);
-      html += '</div>';
-
-      container.innerHTML = html;
-      renderEquipmentSummary(data);
+      const training = Object.values(featureSelections).flat().map(v => v.toLowerCase());
+      window.renderStartingGear(data, { resume: !!advanceId, pending: pendingGear, choices: selectedEquipmentChoices, startingGold, training },
+        (choices, gold) => { selectedEquipmentChoices = choices; startingGold = gold; });
     } catch (err) {
-      console.error(err);
-      container.innerHTML = `<div class="p-4 bg-slate-900/60 rounded-xl border border-slate-800 text-sm text-gray-400">Standard starting equipment will be provided automatically.</div>`;
+      if (request !== equipmentRequest) return;
+      container.textContent = err.message;
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.textContent = 'Retry';
+      retry.onclick = loadEquipmentStep;
+      container.append(retry);
     }
   }
-
-  let lastEquipmentData = null;
-
-  function equipItemName(it) {
-    return cleanTags(it.name).replace(/<\/?p[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-  }
-
-  function equipItemMetaChips(it) {
-    const P = window.Parser;
-    const chips = [];
-    if (P && it.data) {
-      if (it.data.weight) {
-        const w = P.itemWeightToFull({ weight: it.data.weight });
-        if (w) chips.push(`<span class="spell-meta-chip">⚖ ${w}</span>`);
-      }
-      if (it.data.value) {
-        const v = P.itemValueToFull({ value: it.data.value }, { isShortForm: true });
-        if (v) chips.push(`<span class="spell-meta-chip">◎ ${v}</span>`);
-      }
-    }
-    return chips.join('');
-  }
-
-  function renderEquipmentGroups(data) {
-    lastEquipmentData = data;
-    let html = '';
-
-    data.choices.forEach((choiceGroup, groupIdx) => {
-      const cleanGroupText = choiceGroup.text ? cleanTags(choiceGroup.text) : `Choose one of the following`;
-      html += `<div class="equip-group">`;
-      html += `<div class="equip-group-head"><span class="equip-group-num">${groupIdx + 1}</span><span class="equip-group-text">${cleanGroupText}</span></div>`;
-
-      if (choiceGroup.isAutomatic && choiceGroup.options.length > 0) {
-        const chips = choiceGroup.options[0].items.map(it =>
-          `<span class="equip-item-chip">${equipItemName(it)}${it.quantity > 1 ? ` <span class="equip-qty">×${it.quantity}</span>` : ''}</span>`
-        ).join('');
-        html += `<div class="equip-granted-card"><span class="equip-granted-icon">✔</span><span class="equip-granted-items">${chips}</span></div>`;
-        equipChoicesByGroup[groupIdx] = { groupIndex: groupIdx, choiceKey: '_' };
-      } else {
-        const selectedKey = equipChoicesByGroup[groupIdx]?.choiceKey;
-        html += `<div class="space-y-2">`;
-        choiceGroup.options.forEach((opt, optIdx) => {
-          const selected = selectedKey ? selectedKey === opt.key : optIdx === 0;
-          if (!selectedKey && optIdx === 0) {
-            equipChoicesByGroup[groupIdx] = { groupIndex: groupIdx, choiceKey: opt.key };
-          }
-          const itemNames = opt.items.map(it =>
-            `<span>${equipItemName(it)}${it.quantity > 1 ? `<span class="equip-qty"> ×${it.quantity}</span>` : ''}</span>`
-          ).join('<span class="equip-item-sep"> + </span>');
-          const meta = opt.items.map(equipItemMetaChips).join('');
-          html += `
-            <label class="equip-option-card ${selected ? 'selected' : ''}">
-              <input type="radio" name="equip_group_${groupIdx}" value='${opt.key}' ${selected ? 'checked' : ''} onchange="onEquipmentChoiceChange(${groupIdx}, this.value)" class="sr-only">
-              <span class="equip-letter-badge">${opt.key.toUpperCase()}</span>
-              <span class="equip-option-body">
-                <span class="equip-option-items">${itemNames}</span>
-                ${meta ? `<span class="spell-meta">${meta}</span>` : ''}
-              </span>
-              <span class="spell-card-check">✓</span>
-            </label>
-          `;
-        });
-        html += `</div>`;
-      }
-      html += `</div>`;
-    });
-
-    selectedEquipmentChoices = Object.values(equipChoicesByGroup);
-    const goldAlt = document.getElementById('equipmentGoldAlt');
-    if (goldAlt) {
-      goldAlt.innerHTML = data.goldAlternative
-        ? `<div class="equip-gold-alt">🪙 Gold Alternative: ${cleanTags(data.goldAlternative)}</div>`
-        : '';
-    }
-
-    return html;
-  }
-
-  function renderEquipmentSummary(data) {
-    const summaryEl = document.getElementById('equipmentSummary');
-    if (!summaryEl) return;
-    const parts = [];
-    (data.choices || []).forEach((choiceGroup, groupIdx) => {
-      const choice = equipChoicesByGroup[groupIdx];
-      if (!choice) return;
-      const group = choiceGroup.options.find(o => o.key === choice.choiceKey);
-      if (!group) return;
-      group.items.forEach(it => parts.push(`${equipItemName(it)}${it.quantity > 1 ? ` ×${it.quantity}` : ''}`));
-    });
-    summaryEl.innerHTML = parts.length
-      ? `<span class="spell-level-head"><span class="spell-pips">◆</span> Selected Equipment: <span class="text-gray-300 font-medium">${parts.join(' + ')}</span></span>`
-      : '';
-  }
-
-  window.onEquipmentChoiceChange = function(groupIdx, choiceKey) {
-    if (!choiceKey) return;
-    equipChoicesByGroup[groupIdx] = { groupIndex: groupIdx, choiceKey };
-    selectedEquipmentChoices = Object.values(equipChoicesByGroup);
-    if (lastEquipmentData) {
-      const groupsEl = document.getElementById('equipmentGroups');
-      if (groupsEl) groupsEl.innerHTML = renderEquipmentGroups(lastEquipmentData);
-      renderEquipmentSummary(lastEquipmentData);
-    }
-  };
 
   // Step 7: Dynamic Spell & Cantrip Selection
   async function loadSpellsStep() {
     const request = ++spellRequest;
+    advancement.bookTabs();
+    spellFilterQuery = document.getElementById('spellSearch').value = '';
+    const row = advancement.current();
+    const total = advancement.rows().reduce((sum, c) => sum + c.level, 0);
     const info = document.getElementById('spellInfo');
     const cantripSec = document.getElementById('cantripSection');
     const spellPickSec = document.getElementById('spellPickSection');
@@ -1132,23 +1098,22 @@
       return;
     }
 
-    const level = parseInt(document.getElementById('level')?.value) || 1;
-    const subclassName = selectedSubclassObj ? selectedSubclassObj.name : '';
-    const subclassSource = selectedSubclassObj ? selectedSubclassObj.source : '';
-
+    const { level, subclass: subclassName = '', subclassSource = '' } = row;
+    cantripSec.style.display = spellPickSec.style.display = 'none';
+    spellContextData = null;
     info.innerHTML = '<div class="text-gray-400 italic p-4 bg-slate-900/60 rounded-xl border border-slate-800 animate-pulse">Loading spellcasting context...</div>';
 
     try {
-      // Compute the spellcasting ability modifier from the user's ability scores
-      // We need to know the class's spellcasting ability first — fetch with mod=0 to get the ability key,
-      // but since we know common mappings, compute it eagerly
-      const classData = rawClasses.find(c => c.name === selectedClassObj.name && c.source === (selectedClassObj.source || 'PHB'));
+      const classData = rawClasses.find(c => c.name === row.name && c.source === row.source);
+      const sub = rawSubclasses.find(s => s.name === subclassName && s.source === subclassSource &&
+        s.className === row.name && s.classSource === row.source);
       const role = document.getElementById("sidekick-role").value;
       const rawAbility = classData.name === "Spellcaster Sidekick" ? ({ Mage: "int", Healer: "wis", Prodigy: "cha" })[role]
-        : selectedSubclassObj?.spellcastingAbility || classData.spellcastingAbility || "int";
-      const abilityMod = getSpellcastingAbilityMod(rawAbility);
-
-      const url = `/api/spells/context/${encodeURIComponent(selectedClassObj.name)}/${level}?classSource=${encodeURIComponent(selectedClassObj.source || 'PHB')}&subclassName=${encodeURIComponent(subclassName)}&subclassSource=${encodeURIComponent(subclassSource)}&abilityMod=${abilityMod}&role=${role}`;
+        : sub?.spellcastingAbility || classData.spellcastingAbility || "int";
+      const details = await spellDetails(row);
+      const abilityMod = details?.mod ?? getSpellcastingAbilityMod(rawAbility);
+      if (request !== spellRequest) return;
+      const url = `/api/spells/context/${encodeURIComponent(row.name)}/${level}?classSource=${encodeURIComponent(row.source || 'PHB')}&subclassName=${encodeURIComponent(subclassName)}&subclassSource=${encodeURIComponent(subclassSource)}&abilityMod=${abilityMod}&role=${role}&totalLevel=${total}`;
       const res = await fetch(url);
       if (!res.ok) throw new Error('Failed to fetch spell context');
       const context = await res.json();
@@ -1159,16 +1124,26 @@
         info.innerHTML = `
           <div class="p-4 bg-slate-900/60 rounded-xl border border-slate-800 text-sm space-y-1">
             <div class="font-bold text-gray-300">🛡️ Non-Spellcasting Class</div>
-            <p class="text-xs text-gray-400"><strong>${selectedClassObj.name}</strong> (level ${level}) does not prepare spells at this level. You may proceed to Review.</p>
+            <p class="text-xs text-gray-400"><strong>${row.name}</strong> (level ${level}) does not prepare spells at this level. You may proceed to Review.</p>
           </div>
         `;
         if (cantripSec) cantripSec.style.display = 'none';
         if (spellPickSec) spellPickSec.style.display = 'none';
-        selectedCantrips = [];
-        selectedSpells = [];
+        row.selectedCantrips.length = row.selectedSpells.length = 0;
         return;
       }
 
+      if (details) {
+        const fixed = new Set(details.granted.map(s => s.name));
+        context.numSelectable = context.maxSpells = details.spells;
+        context.cantripList = (context.cantripList || []).filter(s => !fixed.has(s.name));
+        for (const [key, spells] of Object.entries(context.spellList)) context.spellList[key] = spells.filter(s => !fixed.has(s.name));
+        for (const spell of details.added) {
+          const list = spell.level ? context.spellList[spell.level] ??= [] : context.cantripList;
+          if (!list.some(s => s.name === spell.name)) list.push(spell);
+        }
+        context.alwaysPrepared = details.granted;
+      }
       // Build acquisition type description
       const acqType = spellContextData.acquisitionType || 'known';
       const numSelectable = spellContextData.numSelectable || spellContextData.maxSpells || 0;
@@ -1182,28 +1157,28 @@
 
       let acqDescription = '';
       if (gainsSpellcastingLater) {
-        acqDescription = `<div class="text-xs text-sky-300 mt-1">⏳ <strong>${selectedClassObj.name}</strong> gains spellcasting at <strong>level 2</strong> — you have no spells to prepare at this level.</div>`;
+        acqDescription = `<div class="text-xs text-sky-300 mt-1">⏳ <strong>${row.name}</strong> gains spellcasting at <strong>level 2</strong> — you have no spells to prepare at this level.</div>`;
       } else if (acqType === 'spellbook') {
         acqDescription = `<div class="text-xs text-amber-300 mt-1">📖 <strong>Spellbook:</strong> Choose <strong>${numSelectable}</strong> spells for your spellbook. Your first <strong>${numPrepared}</strong> selections start prepared.</div>`;
       } else if (acqType === 'prepared_formula') {
-        acqDescription = `<div class="text-xs text-sky-300 mt-1">📋 <strong>Prepared Caster:</strong> Choose <strong>${numSelectable}</strong> spells to prepare from all ${selectedClassObj.name} spells (Level + ${abilityLabel} mod).</div>`;
+        acqDescription = `<div class="text-xs text-sky-300 mt-1">📋 <strong>Prepared Caster:</strong> Choose <strong>${numSelectable}</strong> spells to prepare from all ${row.name} spells (Level + ${abilityLabel} mod).</div>`;
       } else if (acqType === 'prepared_list') {
-        acqDescription = `<div class="text-xs text-violet-300 mt-1">✨ <strong>Prepared Spells:</strong> Choose <strong>${numSelectable}</strong> prepared spells from the ${selectedClassObj.name} spell list.</div>`;
+        acqDescription = `<div class="text-xs text-violet-300 mt-1">✨ <strong>Prepared Spells:</strong> Choose <strong>${numSelectable}</strong> prepared spells from the ${row.name} spell list.</div>`;
       } else {
         acqDescription = `<div class="text-xs text-emerald-300 mt-1">🎵 <strong>Known Spells:</strong> Choose <strong>${numSelectable}</strong> spells you know permanently.</div>`;
       }
 
       info.innerHTML = `
         <div class="p-4 bg-slate-900/60 rounded-xl border border-slate-800 text-sm space-y-1">
-          <div class="font-bold text-yellow-500">${selectedClassObj.name} Spellcasting</div>
-          <p class="text-xs text-gray-300">Ability: <strong>${abilityLabel}</strong> (mod: <strong>${abilityMod >= 0 ? '+' : ''}${abilityMod}</strong>) | Save DC: <strong>${spellContextData.dc || '8+'}</strong> | Attack Bonus: <strong>+${spellContextData.attackBonus || 2}</strong></p>
+          <div class="font-bold text-yellow-500">${row.name} Spellcasting</div>
+          <p class="text-xs text-gray-300">Ability: <strong>${abilityLabel}</strong> (mod: <strong>${abilityMod >= 0 ? '+' : ''}${abilityMod}</strong>) | Save DC: <strong>${spellContextData.dc || '8+'}</strong> | Attack Bonus: <strong>+${spellContextData.attackBonus ?? 2}</strong></p>
           ${acqDescription}
         </div>
       `;
 
       if (spellContextData.alwaysPrepared?.length) {
         const granted = document.createElement('p');
-        granted.textContent = 'Always prepared · ' + spellContextData.alwaysPrepared.map(s => s.name).join(', ');
+        granted.textContent = 'Granted by features · ' + spellContextData.alwaysPrepared.map(s => s.name).join(', ');
         info.append(granted);
       }
       // Render Cantrips
@@ -1228,7 +1203,7 @@
         if (spellPickSec) spellPickSec.style.display = 'block';
         document.getElementById('spellList').innerHTML = `
           <div class="p-3 bg-slate-900/60 rounded-xl border border-slate-800 text-xs text-sky-300">
-            <strong>${selectedClassObj.name}</strong> gains spellcasting at <strong>level 2</strong> — you have no spells to prepare at this level.
+            <strong>${row.name}</strong> gains spellcasting at <strong>level 2</strong> — you have no spells to prepare at this level.
           </div>
         `;
       } else {
@@ -1236,6 +1211,7 @@
       }
 
     } catch (err) {
+      if (request !== spellRequest) return;
       console.error(err);
       info.innerHTML = '<div class="p-4 bg-slate-900/60 rounded-xl border border-slate-800 text-sm text-gray-400">Standard spellcasting will be initialized automatically.</div>';
     }
@@ -1284,7 +1260,9 @@
 
   function buildSpellCard(spell, level, isSelected, onToggle) {
     const school = spellSchoolInfo(spell.school);
-    const card = document.createElement('div');
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.setAttribute('aria-pressed', String(isSelected));
     card.className = `spell-card ${isSelected ? 'selected' : ''}`;
     card.style.setProperty('--spell-school-color', school.color);
     card.title = spell.source ? `Source: ${(window.Parser && window.Parser.sourceJsonToFull) ? window.Parser.sourceJsonToFull(spell.source) : spell.source}` : '';
@@ -1320,6 +1298,7 @@
   let spellFilterQuery = '';
 
   function renderSpellSummary(spellListByLevel, maxSpells) {
+    const { selectedSpells, selectedCantrips } = advancement.current();
     const container = document.getElementById('spellSummary');
     if (!container) return;
     container.innerHTML = '';
@@ -1342,6 +1321,7 @@
   }
 
   function renderCantripPickGrid(cantrips, maxCantrips) {
+    const { selectedSpells, selectedCantrips } = advancement.current();
     const container = document.getElementById('cantripList');
     const counter = document.getElementById('cantripCounter');
     if (!container) return;
@@ -1369,6 +1349,7 @@
   }
 
   function renderSpellPickGrid(spellListByLevel, maxSpells) {
+    const { selectedSpells, selectedCantrips } = advancement.current();
     const container = document.getElementById('spellList');
     if (!container) return;
 
@@ -1447,6 +1428,25 @@
   const worn = { wearArmor: true, wearShield: true };
   let featureSelections = {};
   let variants = [];
+  const advancement = createAdvancement(rawClasses, rawSubclasses, () => ({
+    name: selectedClassObj?.name, source: selectedClassObj?.source,
+    level: Math.max(1, Math.min(20, parseInt(document.getElementById('level').value) || 1)),
+    subclass: selectedSubclassObj?.name, subclassSource: selectedSubclassObj?.source,
+    selectedSpells, selectedCantrips, variants,
+  }), loadSpellsStep);
+  let spellPreview;
+  async function spellDetails(row) {
+    if (!selectedRaceObj || !selectedBackgroundObj) return;
+    const body = JSON.stringify(getFormPayload());
+    if (spellPreview?.body !== body) {
+      const res = await fetch('/createCharacter/preview', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body
+      });
+      if (!res.ok) return;
+      spellPreview = { body, books: (await res.json()).classSpells };
+    }
+    return spellPreview.books.find(book => book.name === row.name);
+  }
   let previewRequest = 0;
   const drafts = new Map();
 
@@ -1471,7 +1471,12 @@
       if (request !== previewRequest) return;
       if (!response.ok) throw new Error(result.error);
       featureSelections = result.selections;
+      const pending = result.completion.pending;
+      const unfinished = result.completion.status === 'draft';
+      button.title = unfinished ? 'Save draft and finish choices later' : advanceId ? 'Update character' : 'Create character';
+      button.querySelector('.nav-btn-label').textContent = unfinished ? 'SAVE DRAFT' : advanceId ? 'UPDATE' : 'CREATE';
       variants = result.variants;
+      spellPreview = { body: JSON.stringify(payload), books: result.classSpells };
       for (const key of drafts.keys()) {
         if (!result.choices.some(c => c.id === key)) drafts.delete(key);
       }
@@ -1482,20 +1487,25 @@
         p.textContent = text;
         box.append(p);
       };
-      if (result.variantOptions.length) {
+      const classes = advancement.rows();
+      for (const [i, group] of result.classVariants.entries()) {
+        const row = classes[i];
+        row.variants = group.variants || [];
+        if (!group.options?.length) continue;
         const panel = document.createElement("details");
         panel.className = "choice-group";
-        panel.open = variants.length > 0;
+        panel.open = row.variants.length > 0;
         const heading = document.createElement("summary");
-        heading.textContent = "Optional class features · " + variants.length + " enabled";
+        heading.textContent = (classes.length > 1 ? row.name + " · " : "") + "Optional class features · " + row.variants.length + " enabled";
         panel.append(heading);
-        for (const option of result.variantOptions) {
+        for (const option of group.options) {
           const label = document.createElement("label");
           const input = document.createElement("input");
           input.type = "checkbox";
-          input.checked = variants.includes(option.name);
+          input.checked = row.variants.includes(option.name);
           input.onchange = () => {
-            variants = input.checked ? [...variants, option.name] : variants.filter(v => v !== option.name);
+            row.variants = input.checked ? [...row.variants, option.name] : row.variants.filter(v => v !== option.name);
+            if (!i) variants = row.variants;
             refreshChoices();
           };
           label.append(input, " " + option.name + " · level " + option.level + " · " + option.source);
@@ -1511,6 +1521,7 @@
         ' · Speed ' + result.speed + ' ft · Passive Perception ' + result.passive);
       if (step === 8) document.getElementById('review-feats').textContent = result.feats.join(', ') || 'None';
       else if (result.feats.length) line('Feats — ' + result.feats.join(', '));
+      if (charCreationOptions.length) line('Campaign options · ' + charCreationOptions.map(o => o.name).join(', '));
       if (result.languages.length) line('Languages — ' + result.languages.join(', '));
       if (result.traits.length) line(result.traits.join(' · '));
       const summaryList = (title, entries) => {
@@ -1541,21 +1552,49 @@
       dashboard.className = 'choice-summary';
       box.append(dashboard);
       const spellSlots = [];
-      let rendering = true;
-      for (const [label, limit, picks] of [
-        ['Cantrips', result.spellLimits.cantrips, selectedCantrips],
-        ['Class spells', result.spellLimits.spells, selectedSpells],
-      ]) {
-        if (!limit && !picks.length) continue;
-        spellSlots.push({ category: label, count: limit, filled: Math.min(limit, picks.length), excess: Math.max(0, picks.length - limit) });
-        if (step === 8) {
+      const originPicks = pending.filter(c => c.step !== 5 && c.step !== 7)
+        .map(c => ({ category: c.label, count: c.count, filled: 0, step: c.step }));
+      if (step === 8) {
+        for (const pick of originPicks) {
           const link = document.createElement('button');
           link.type = 'button';
           link.className = 'spell-reminder';
-          link.textContent = label + ' · ' + picks.length + ' / ' + limit +
-            (picks.length > limit ? ' · Remove ' + (picks.length - limit) : ' · ' + (limit - picks.length) + ' left') + ' →';
-          link.onclick = () => goToStep(7);
+          link.textContent = pick.category + ' · ' + pick.count + ' left →';
+          link.onclick = () => goToStep(pick.step);
           box.append(link);
+        }
+        if (unfinished) line('Save a draft to keep your progress. Resume from the character sheet.');
+        if (advanceId) line('Updating recalculates class grants and derived stats. Your inventory, notes, conditions and spent uses carry over.');
+      }
+      let rendering = true;
+      for (const slot of result.slots) {
+        if (slot.levels.some(Boolean)) line(slot.name + ' slots · ' + slot.levels
+          .map((n, i) => n ? 'L' + (i + 1) + ' × ' + n : '').filter(Boolean).join(' · '));
+      }
+      const openBook = name => {
+        advancement.selectBook(name);
+        goToStep(7);
+      };
+      for (const [i, book] of result.classSpells.entries()) {
+        const row = classes[i];
+        if (!book.ok) line('Review ' + row.name + ' spell choices for this level.');
+        for (const [kind, limit, picks] of [
+          ['Cantrips', book.cantrips, row.selectedCantrips],
+          ['Class spells', book.spells, row.selectedSpells],
+        ]) {
+          if (!limit && !picks.length) continue;
+          const label = (classes.length > 1 ? row.name + ' · ' : '') + kind;
+          spellSlots.push({ category: label, count: limit, filled: Math.min(limit, picks.length),
+            excess: Math.max(0, picks.length - limit), book: row.name, invalid: !book.ok });
+          if (step === 8) {
+            const link = document.createElement('button');
+            link.type = 'button';
+            link.className = 'spell-reminder';
+            link.textContent = label + ' · ' + picks.length + ' / ' + limit +
+              (picks.length > limit ? ' · Remove ' + (picks.length - limit) : ' · ' + (limit - picks.length) + ' left') + ' →';
+            link.onclick = () => openBook(row.name);
+            box.append(link);
+          }
         }
       }
       const meter = document.getElementById('choice-meter');
@@ -1563,11 +1602,11 @@
       const budget = document.getElementById('choice-budget');
       function updateBudget() {
         if (rendering) return;
-        const tracked = step === 8 ? rows.concat(spellSlots) : rows;
+        const tracked = step === 8 ? rows.concat(originPicks, spellSlots) : rows;
         const total = tracked.reduce((n, row) => n + row.count, 0);
         const filled = tracked.reduce((n, row) => n + row.filled, 0);
         const left = total - filled;
-        const problems = result.warnings.filter(w => !w.manual).length + tracked.filter(row => row.excess).length;
+        const problems = result.warnings.filter(w => !w.manual).length + tracked.filter(row => row.excess || row.invalid).length;
         const text = problems ? problems + ' to review' : left ? left + (left === 1 ? ' pick left' : ' picks left') : 'All choices complete';
         dashboard.replaceChildren();
         for (const category of new Set(tracked.map(row => row.category))) {
@@ -1580,7 +1619,8 @@
           badge.textContent = category + ' · ' + done + '/' + needed;
           badge.dataset.complete = String(done === needed && !target.excess);
           badge.onclick = () => {
-            if (!target.group) return goToStep(7);
+            if (target.step) return goToStep(target.step);
+            if (!target.group) return openBook(target.book);
             target.group.scrollIntoView({ block: 'center' });
             (target.selects.find(s => !s.value) || target.selects[0])?.focus({ preventScroll: true });
           };
@@ -1600,7 +1640,8 @@
       }
       jump.onclick = () => {
         const row = rows.find(r => r.filled < r.count && r.ready) || rows.find(r => r.filled < r.count);
-        if (!row) return goToStep(7);
+        if (!row && originPicks.length) return goToStep(originPicks[0].step);
+        if (!row) return openBook(spellSlots.find(r => r.filled < r.count || r.invalid)?.book);
         row.group.scrollIntoView({ block: 'center' });
         row.selects.find(s => !s.value)?.focus({ preventScroll: true });
       };
@@ -1726,12 +1767,15 @@
       name: document.getElementById('name')?.value || 'Unnamed Hero',
       race: selectedRaceObj ? selectedRaceObj.name : '',
       raceSource: selectedRaceObj ? (selectedRaceObj.source || 'PHB') : 'PHB',
-      abilityMode,
+      abilityMode, charCreationOptions,
+      ...(advanceId ? { advanceId, revision: savedRevision } : {}),
       ...worn,
       ruleset: document.getElementById("ruleset").value,
       campaign: document.getElementById("campaign").value,
       renown: document.getElementById("renown").valueAsNumber,
+      piety: document.getElementById("piety").valueAsNumber,
       variants,
+      ...advancement.payload(),
       featureSelections,
       role: document.getElementById("sidekick-role").value,
       className: selectedClassObj ? selectedClassObj.name : '',
@@ -1751,7 +1795,7 @@
       feats: selectedFeats.map(({name, source}) => ({name, source})),
       selectedCantrips: selectedCantrips,
       selectedSpells: selectedSpells,
-      equipmentChoices: selectedEquipmentChoices
+      startingGold, equipmentChoices: startingGold ? [] : selectedEquipmentChoices
     };
 
     if (selectedSubraceObj) {
@@ -1772,9 +1816,11 @@
     const name = document.getElementById('name')?.value || 'Unnamed Hero';
     const raceName = selectedRaceObj ? selectedRaceObj.name : 'Unselected Race';
     const subraceName = selectedSubraceObj ? ` (${selectedSubraceObj.name})` : '';
-    const className = selectedClassObj ? selectedClassObj.name : 'Unselected Class';
-    const subclassName = selectedSubclassObj ? ` (${selectedSubclassObj.name})` : '';
-    const level = document.getElementById('level')?.value || 1;
+    const classes = advancement.rows();
+    const classSummary = classes.map(c => (c.name || 'Unselected Class') +
+      (c.subclass ? ' (' + c.subclass + ')' : '') + ' Lvl ' + c.level).join(' / ');
+    const selectedCantrips = classes.flatMap(row => row.selectedCantrips);
+    const selectedSpells = classes.flatMap(row => row.selectedSpells);
     const bgName = selectedBackgroundObj ? selectedBackgroundObj.name : 'Unselected Background';
 
     const escaped = document.createElement("span");
@@ -1784,7 +1830,7 @@
       summaryGrid.innerHTML = `
         <div><span class="text-gray-500 block text-xs">Name:</span> <strong>${escaped.innerHTML}</strong></div>
         <div><span class="text-gray-500 block text-xs">Race:</span> <strong>${raceName}${subraceName}</strong></div>
-        <div><span class="text-gray-500 block text-xs">Class:</span> <strong>${className}${subclassName} Lvl ${level}</strong></div>
+        <div><span class="text-gray-500 block text-xs">Class:</span> <strong>${classSummary}</strong></div>
         <div><span class="text-gray-500 block text-xs">Background:</span> <strong>${bgName}</strong></div>
         <div><span class="text-gray-500 block text-xs">Feats:</span> <strong id="review-feats">Checking…</strong></div>
         <div><span class="text-gray-500 block text-xs">Cantrips Selected:</span> <strong>${selectedCantrips.length > 0 ? selectedCantrips.map(c => c.name).join(', ') : 'None'}</strong></div>
@@ -1828,8 +1874,8 @@
     const payload = getFormPayload();
 
     try {
-      const response = await fetch('/createCharacter', {
-        method: 'POST',
+      const response = await fetch(advanceId ? '/character/' + encodeURIComponent(advanceId) + '/advance' : '/createCharacter', {
+        method: advanceId ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
@@ -1838,7 +1884,7 @@
       if (response.ok) {
         if (result.id) window.location.href = `/character/${result.id}`;
       } else {
-        alert('Error creating character: ' + (result.error || 'Unknown error'));
+        alert('Unable to save character. ' + (result.error || 'Unknown error'));
       }
     } catch (err) {
       console.error(err);
@@ -1847,6 +1893,71 @@
       button.disabled = false;
     }
   });
+
+  async function resumeCreator() {
+    const status = document.getElementById('creator-status');
+    status.hidden = false;
+    status.textContent = 'Restoring choices…';
+    const form = document.getElementById('characterForm');
+    form.inert = true;
+    try {
+      const response = await fetch('/api/character/' + encodeURIComponent(advanceId) + '/sources/creator');
+      const { inputs, revision, notes, error, pendingGear: missingGear } = await response.json();
+      if (!response.ok) throw new Error(error || 'Unable to resume character');
+      const field = id => document.getElementById(id);
+      savedRevision = revision;
+      field('name').value = inputs.name;
+      field('ruleset').value = inputs.ruleset;
+      field('ruleset').dispatchEvent(new Event('change'));
+      field('level').value = inputs.level;
+      field('sidekick-role').value = inputs.role;
+      field('campaign').value = inputs.campaign;
+      field('renown').value = inputs.renown ?? '';
+      field('piety').value = inputs.piety ?? '';
+      const alignment = field('alignment');
+      alignment.value = inputs.alignment;
+      if (!alignment.value) alignment.add(new Option(inputs.alignment, inputs.alignment, true, true));
+      const lookup = (list, name, source) => list.find(c => c.name === name && c.source === source);
+      selectRace(lookup(rawRaces, inputs.race, inputs.raceSource));
+      selectClass(lookup(rawClasses, inputs.className, inputs.classSource));
+      selectBackground(lookup(rawBackgrounds, inputs.background, inputs.backgroundSource));
+      for (const key of ['subrace', 'subclass']) {
+        if (!inputs[key]) continue;
+        const opt = [...field(key).options].find(o => {
+          const data = safeParse(o.value);
+          return data?.name === inputs[key] && data.source === inputs[key + 'Source'];
+        });
+        if (opt) {
+          field(key).value = opt.value;
+          field(key).dispatchEvent(new Event('change'));
+        } else notes.push('Review your ' + key + ' selection.');
+      }
+      setAbilityMode(inputs.abilityMode);
+      for (const name of ABILITIES) field('stat_' + name).value = inputs.stats[name];
+      updatePointBuy();
+      featureSelections = inputs.featureSelections;
+      variants = inputs.variants;
+      selectedFeats = inputs.feats.map(f => lookup(allFeats, f.name, f.source)).filter(Boolean);
+      field('feat-counter').textContent = selectedFeats.length + ' selected';
+      charCreationOptions = inputs.charCreationOptions;
+      renderCampaignOptions();
+      pendingGear = missingGear || [];
+      selectedEquipmentChoices = inputs.equipmentChoices;
+      selectedSpells = inputs.selectedSpells;
+      selectedCantrips = inputs.selectedCantrips;
+      advancement.restore(inputs.additionalClasses, inputs.levelOrder);
+      status.textContent = ['Editing ' + inputs.name + ' · Current inventory will be kept.', ...notes].join(' ');
+      form.inert = false;
+      goToStep(3);
+    } catch (error) {
+      status.textContent = error.message + ' ';
+      const back = document.createElement('a');
+      back.href = '/hall';
+      back.textContent = 'Return to your characters';
+      status.append(back);
+      form.before(status);
+    }
+  }
 
   // Initialization
   document.addEventListener('DOMContentLoaded', () => {
@@ -1863,8 +1974,9 @@
           document.getElementById("background").value = "";
         }
       }
-      if (event.target.value === "2024" && selectedClassObj?.source !== "XPHB" ||
-          event.target.value === "2014" && selectedClassObj?.source === "XPHB") {
+      if (event.target.value === "2024" && selectedClassObj?.edition !== "one" ||
+          event.target.value === "2014" && selectedClassObj?.edition === "one") {
+        advancement.reset();
         selectedClassObj = selectedSubclassObj = null;
         document.getElementById("className").value = "";
         document.getElementById("subclassContainer").classList.add("hidden");
@@ -1881,6 +1993,8 @@
     });
     updatePointBuy();
     window.updateWizardUI();
+    renderCampaignOptions();
+    if (advanceId) resumeCreator();
   });
 </script>
 
