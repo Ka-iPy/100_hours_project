@@ -1,3 +1,5 @@
+import { classList, preferSpell } from "./SpellCatalog.js";
+
 // Decode 5etools additionalSpells once for both the choice UI and the builder.
 // A number gates character or class level. An s-prefix gates spell level.
 const abilityNames = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"];
@@ -36,17 +38,15 @@ export function spellQuery(loader, filter, revised = false) {
   const sources = params.get("source");
   const classes = params.get("class");
   const ritual = params.get("components & miscellaneous")?.includes("ritual");
-  const allowed = classes && new Set((loader.filteredSpells || []).filter(s =>
-    s.classes?.some(c => classes.includes(c.toLowerCase()))).map(s => s.name.toLowerCase()));
+  const allowed = classes && new Set(classes.flatMap(name => classList(loader, name, revised ? "XPHB" : "PHB")));
   const byName = new Map();
   for (const s of loader.getSpells()) {
     if (levels && !levels.includes(s.level) || schools && !schools.includes(s.school.toLowerCase()) ||
         ritual && !s.meta?.ritual) continue;
-    if (classes && !allowed.has(s.name.toLowerCase()) &&
-      !s.classes?.fromClassList?.some(c => classes.includes(c.name.toLowerCase()))) continue;
+    if (classes && !allowed.has(s)) continue;
     if (sources && !sources.includes(s.source.toLowerCase())) continue;
     if (!revised && s.source === "XPHB") continue;
-    if (!byName.has(s.name) || s.source === (revised ? "XPHB" : "PHB")) byName.set(s.name, s);
+    if (preferSpell(byName.get(s.name), s, revised)) byName.set(s.name, s);
   }
   const options = [...byName.values()].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
   cache.set(key, options);

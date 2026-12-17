@@ -1,0 +1,148 @@
+<% const hero = actor.id === "self";
+   const own = hero && !actor.form;
+   const b = actor.budget;
+   const normal = op === "attack";
+   const exhausted = actor.unable || actor.surprised || b.lethargic;
+   const targets = board.actors.filter(a => a.id !== actor.id).sort((a,b) =>
+     Number((a.role === "enemy") === (actor.role === "enemy")) - Number((b.role === "enemy") === (actor.role === "enemy")));
+   const modes = Object.keys(actor.speed).filter(m => actor.speed[m] > 0);
+   const opportunity = op === "opportunity"; %>
+<div class="turn-controls" data-actor="<%= actor.id %>">
+  <% if (normal) { %>
+    <div class="turn-budget" aria-label="Turn budget">
+      <% for (const [key,text] of [["action","Action"],["bonus","Bonus"],["reaction","Reaction"],["attacks","Extra attacks"],["haste","Haste"]]) {
+        if (!b[key] && ["attacks","haste"].includes(key)) continue; %>
+        <span class="<%= !b[key] || exhausted ? 'spent' : '' %>"><%= text %> <b><%= exhausted ? 0 : b[key] %></b></span>
+      <% } %>
+      <% for (const mode of modes) { %><span><%= mode %> <b><%= actor.movement[mode] %> ft</b></span><% } %>
+    </div>
+    <% if (exhausted) { %><p><%= actor.name %> cannot act this turn.</p><% } %>
+  <% } %>
+  <% if (!exhausted) { %>
+    <% if (targets.length) { %>
+      <div data-scope>
+        <div class="rule-line">
+          <% if (!opportunity) { %>
+            <label>Target <select data-param="target">
+              <% for (const a of targets) { %><option value="<%= a.id %>"><%= a.name %> · <%= a.id %> · <%= a.hp %> HP</option><% } %>
+            </select></label>
+          <% } %>
+          <% if (own) { %>
+            <label>Attack <select data-param="index">
+              <% for (const a of board.attacks.filter(a => !opportunity || !a.ranged)) { %>
+                <option value="<%= a.index %>"><%= a.name %> · <%= a.dice %> <%= a.type %><%= a.mastery ? " · " + a.mastery : "" %></option>
+              <% } %>
+            </select></label>
+            <% if (normal) { %>
+              <label>Use <select data-param="mode">
+                <option value="normal"><%= b.attacks ? "Remaining attack" : "Attack action · " + board.count %></option>
+                <% if (b.haste) { %><option value="haste">Haste</option><% } %>
+                <% if (b.light != null && !b.used.includes("Light")) { %><option value="light">Light extra attack</option><% } %>
+                <% if (b.cleave) { %><option value="cleave">Cleave</option><% } %>
+                <% if (board.attacks.some(a => a.monk)) { %><option value="martialArts">Martial Arts</option><% } %>
+              </select></label>
+            <% } %>
+            <button type="button" data-act="board" data-op="<%= op %>"><%= normal ? "Make attack" : "Use reaction" %></button>
+          <% } else {
+            const choices = actor.actions.filter(a => a.enabled && !actor.recharge.includes(a.name) &&
+              (normal ? a.cost !== "reaction" : a.canReact)); %>
+            <% if (choices.length) { %>
+              <label>Creature action <select data-param="action">
+                <% for (const a of choices) { %><option value="<%= a.index %>"><%= a.name %> · <%= a.cost %></option><% } %>
+              </select></label>
+              <button type="button" data-act="board" data-op="<%= normal ? 'creatureAction' : op %>"><%= normal ? "Resolve action" : "Use reaction" %></button>
+            <% } %>
+          <% } %>
+        </div>
+        <details>
+          <summary><%= own ? "Attack options" : "Action descriptions and defenses" %></summary>
+          <% if (own) { %>
+            <div class="rule-line">
+              <label>Ability <select data-param="ability"><option value="">Best eligible</option><option>strength</option><option>dexterity</option></select></label>
+              <label><input type="checkbox" data-param="throw"> Throw</label>
+              <label><input type="checkbox" data-param="versatile"> Versatile grip</label>
+              <label><input type="checkbox" data-param="mastery" checked> Use learned mastery</label>
+              <% if (character.resources["Sneak Attack"]) { %>
+                <label><input type="checkbox" data-param="sneak" checked> Sneak Attack · <%= character.resources["Sneak Attack"].currentUses %> left</label>
+              <% } %>
+            </div>
+            <% if (board.strikes.length) { %>
+              <div class="rule-line">
+                <span>Cunning Strike</span>
+                <% for (const strike of board.strikes) { %>
+                  <label><input type="checkbox" value="<%= strike.name %>" data-list="strikes" <%= strike.requiresKit ? "disabled" : "" %>>
+                    <%= strike.name %> · <%= strike.cost %>d6<%= strike.requiresKit ? " · needs kit" : "" %></label>
+                <% } %>
+              </div>
+            <% } %>
+          <% } else { %>
+            <div class="rule-line">
+              <% if (normal) { %><label><input type="checkbox" data-param="ranged"> Use ranged option</label><% } %>
+              <% if (rules.defenses.reactions.length || rules.itemReactions.length) { %><label>Hero reaction <select data-param="reaction"><option value="">None</option>
+                <% for (const r of [...rules.defenses.reactions, ...rules.itemReactions]) { %><option><%= r %></option><% } %>
+              </select></label><% } %>
+              <% if (rules.itemReactions.includes("Repulsion Shield")) { %>
+                <label>Shield push <select data-param="repel"><option value="15">15 ft</option><option value="10">10 ft</option><option value="5">5 ft</option></select></label>
+              <% } %>
+              <% if (rules.defenses.project) { %><label><input type="checkbox" data-param="project"> Project ward</label><% } %>
+            </div>
+            <% for (const a of actor.actions) { %><p><strong><%= a.name %></strong> · <%= a.text %> <%= !a.enabled ? "Resolve at the table." : actor.recharge.includes(a.name) ? "Recharging." : "" %></p><% } %>
+          <% } %>
+        </details>
+        <% if (normal) { %><div class="rule-line">
+          <button type="button" data-act="board" data-op="help" <%= !b.action ? "disabled" : "" %>>Help against target</button>
+          <button type="button" data-act="board" data-op="search" <%= !b.action ? "disabled" : "" %>>Search</button>
+          <% for (const name of ["Hunter's Mark","Hex"]) {
+            if (hero && character.encounter.effects.some(e => e.key === "external|" + name)) { %>
+              <button type="button" data-act="board" data-name="<%= name %>" data-op="transfer">Move <%= name %></button>
+          <% }} %>
+        </div><% } %>
+      </div>
+    <% } %>
+    <% if (normal) { %>
+      <% if (hero) { for (const effect of character.encounter.effects.filter(e => e.zone?.point && !e.zone.follow)) { %>
+        <div class="rule-line" data-scope>
+          <strong><%= effect.zone.name %> · <%= effect.zone.area.size %> ft</strong>
+          <% if (["Moonbeam","Conjure Animals"].includes(effect.zone.name)) { %>
+            <input type="hidden" data-param="instance" value="<%= effect.instance %>">
+            <%- include("position", { group: "point", point: effect.zone.point }) %>
+            <button type="button" data-act="board" data-op="zone">Move area</button>
+          <% } else { %><span><%= Object.values(effect.zone.point).join(", ") %> ft</span><% } %>
+        </div>
+      <% }} %>
+      <div class="rule-line" data-scope>
+        <span>Move to</span>
+        <%- include("position", { group: "position", point: actor.position }) %>
+        <select aria-label="Movement mode" data-param="mode"><% for (const mode of modes) { %><option><%= mode %></option><% } %></select>
+        <% if (b.withdraw) { %><label><input type="checkbox" data-param="withdraw"> Withdraw <%= b.withdraw %> ft</label><% } %>
+        <button type="button" data-act="board" data-op="move" <%= modes.length ? "" : "disabled" %>>Move</button>
+        <% if (actor.conditions.includes("prone")) { %><button type="button" data-act="board" data-op="stand">Stand up</button><% } %>
+      </div>
+      <div class="rule-line" data-scope>
+        <% if (hero && character.getFeature("Cunning Action")) { %><label><input type="checkbox" data-param="bonus"> Cunning Action</label><% } %>
+        <% if (b.haste) { %><label><input type="checkbox" data-param="haste"> Haste action</label><% } %>
+        <% for (const key of ["dash","dodge","disengage","hide"]) { %>
+          <button type="button" data-act="board" data-op="<%= key %>"><%= key[0].toUpperCase() + key.slice(1) %></button>
+        <% } %>
+        <% if (hero && character.resources["Action Surge"]) { %>
+          <button type="button" data-act="board" data-op="surge" <%= b.surge || !character.resources["Action Surge"].currentUses ? "disabled" : "" %>>Action Surge</button>
+        <% } %>
+      </div>
+      <% if (actor.effects.some(e => e.escape)) { %>
+        <div class="rule-line" data-scope>
+          <select aria-label="Escape skill" data-param="skill"><option>acrobatics</option><option>athletics</option></select>
+          <button type="button" data-act="board" data-op="escape">Attempt escape</button>
+        </div>
+      <% } %>
+      <% if (b.action && b.reaction) { %>
+        <details data-scope>
+          <summary>Ready an attack</summary>
+          <div class="rule-line">
+            <label>Trigger <input data-param="trigger" maxlength="200"></label>
+            <button type="button" data-act="board" data-op="ready">Spend action to ready</button>
+          </div>
+        </details>
+      <% } %>
+    <% } %>
+  <% } %>
+</div>

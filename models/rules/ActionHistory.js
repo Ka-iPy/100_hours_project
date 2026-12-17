@@ -69,14 +69,16 @@ function values(char) {
   for (const [die, total] of Object.entries(char.hitDice)) record["Hit Dice · " + die] = total - (char.usedHitDice[die] || 0);
   for (const [coin, n] of Object.entries(char.currency)) record[coin] = n;
   for (const actor of char.encounter.board?.actors || []) {
+    const { x, y, z } = actor.position;
+    record[actor.name + " #" + actor.id + " position"] = [x, y, z].join(", ");
     if (actor.id === "self") continue;
     record[actor.name + " #" + actor.id + " HP"] = actor.hp;
-    record[actor.name + " #" + actor.id + " conditions"] = actor.conditions?.join(", ");
+    record[actor.name + " #" + actor.id + " conditions"] = [...new Set([...actor.conditions, ...actor.effects.flatMap(e => e.conditions || [])])].join(", ");
   }
   return record;
 }
 
-const outcomes = ["lastTest", "lastRoll", "lastCast", "lastRecovery", "lastDefense", "lastFeature", "lastTrade", "depletion",
+const outcomes = ["lastItem", "lastArtifice", "lastStudy", "lastTest", "lastRoll", "lastCast", "lastRecovery", "lastDefense", "lastFeature", "lastTrade", "depletion",
   "lastAction", "lastRest"];
 const compact = (value, size) => {
   const json = JSON.stringify(value);
@@ -110,7 +112,7 @@ export function transact(char, action, apply, options = {}) {
     const state = char.encounter;
     const results = Object.fromEntries(outcomes.filter(k => state[k] != null && previous[k] !== state[k]).map(k => [k, state[k]]));
     const feature = typeof action.name === "string" && char.getFeature(action.name);
-    const source = feature?.source?.sourceId || action.id || action.book || (item && item.name + "|" + item.source);
+    const source = results.lastArtifice?.source || feature?.source?.sourceId || action.id || (item && item.name + "|" + item.source) || action.book;
     const event = { ...request, at: new Date().toISOString(), revision: char.revision, round: state.round, turn: state.turn,
       type: action.type, source, input: compact(action, 1800), changes: changes.slice(0, 50), results: compact(results, 6000) };
     state.history = [...(state.history || []).slice(-49), event];

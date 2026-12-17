@@ -91,8 +91,7 @@ function createAdvancement(classes, subclasses, primary, switchBook) {
           const sub = subs[select.value];
           row.subclass = sub?.name;
           row.subclassSource = sub?.source;
-          row.selectedCantrips = [];
-          row.selectedSpells = [];
+          // Keep existing picks available for review after a subclass unlock.
         };
         group.append(control(row.name + " subclass", select));
       }
@@ -112,7 +111,7 @@ function createAdvancement(classes, subclasses, primary, switchBook) {
     const insert = button("Add class", () => {
       const c = options[add.value];
       if (!c || total >= 20) return;
-      extra.push({ name: c.name, source: c.source, level: 1, selectedSpells: [], selectedCantrips: [], variants: [] });
+      extra.push({ name: c.name, source: c.source, level: 1, selectedSpells: [], selectedCantrips: [], variants: [], ...wizardSelections() });
       render();
       panel.querySelector("fieldset:last-of-type input")?.focus();
     });
@@ -161,7 +160,7 @@ function createAdvancement(classes, subclasses, primary, switchBook) {
     current: () => rows()[activeBook] || primary(),
     selectBook(name) { activeBook = Math.max(0, rows().findIndex(c => c.name === name)); },
     restore(entries, sequence) {
-      extra.splice(0, extra.length, ...entries);
+      extra.splice(0, extra.length, ...entries.map(row => ({ ...row, ...wizardSelections(row) })));
       activeBook = 0;
       order = [...sequence];
       render();

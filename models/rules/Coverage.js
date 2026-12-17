@@ -2,12 +2,8 @@ import { potionProfile } from "./Potions.js";
 import { exchangeable } from "./Trade.js";
 import { toolProfile } from "./ToolChecks.js";
 
-// "Automated" only covers the exact catalog grant and edition tested below.
-const verified = new Map([
-  ["Tough|PHB", "Maximum HP increases by 2 per character level"],
-  ["Tough|XPHB", "Maximum HP increases by 2 per character level"],
-  ["Dwarven Toughness|XPHB", "Maximum HP increases by 1 per character level"],
-]);
+// These names provide review hints only. A tested status requires the
+// matching record and content digest checked by ruleIndex.
 const supported = new Set([
   "Implements of Mercy", "Iron Mind", "Slippery Mind", "Diamond Soul", "Disciplined Survivor",
   "Thieves' Cant", "Druidic", "Vitality of the Tree", "Vitality Surge",
@@ -70,8 +66,6 @@ export function coverage(entity, collection = "features") {
   if (collection === "magicVariants" && entity.requires) return ["partial", "Compatible base items and inherited properties"];
   if (collection === "skills" || collection === "languages") return ["descriptive", "Reference entry"];
   const book = typeof entity.source === "string" ? entity.source : entity.source?.sourceId?.split("|").at(-1);
-  const exact = verified.get(name + "|" + book);
-  if (exact && ["feats", "races", "features"].includes(collection)) return ["automated", exact];
   if (entity.consumes || entity.effects?.some(e => e.type === "consume")) return ["partial", "Feature cost can be spent from its resource pool"];
   if (collection === "spells" && entity.duration && !conditional.has(name))
     return ["partial", "Casting, payment, duration and concentration tracked. Check target effects"];

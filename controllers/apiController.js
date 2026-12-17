@@ -1,4 +1,5 @@
 import loader from "../data/loader.js";
+import { spellClasses } from "../models/rules/SpellCatalog.js";
 import SpellListResolver from "../models/SpellListResolver.js";
 import { gearDisplay, gearPlan } from "../models/rules/StartingGear.js";
 import { Parser } from "../utils/parser.js";
@@ -109,7 +110,7 @@ function formatSpellCatalog() {
     const schoolCode = raw.school || "";
     const schoolName = Parser.spSchoolAbvToFull(schoolCode) || schoolCode;
     const lvl = raw.level ?? (filtered ? (filtered.level === "cantrip" ? 0 : parseInt(filtered.level)) : 0);
-    const classes = filtered ? filtered.classes : [];
+    const classes = spellClasses(loader, raw);
 
     // Extract description from raw entries or filtered description
     let description = "";
@@ -285,6 +286,7 @@ export function getSpellContext(req, res) {
     subclassSource || null,
     abilityMod,
     req.query.role,
+    [req.query.variants].flat().filter(v => typeof v === "string"),
   );
 
   if (!context) {

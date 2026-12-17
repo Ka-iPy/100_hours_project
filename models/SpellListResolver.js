@@ -1,3 +1,5 @@
+import { classSelections } from "./rules/LearnedSpells.js";
+import { classList } from "./rules/SpellCatalog.js";
 import { spellQuery, spellReference, spellRows } from "./rules/AdditionalSpells.js";
 
 const FULL_CASTER_SLOTS = [
@@ -125,6 +127,10 @@ const SCHOOL_CODE_MAP = {
   necromancy: "N",
   transmutation: "T",
 };
+
+export function pactSlotLevel(level) {
+  return (PACT_CASTER_SLOTS[level - 1]?.findIndex(n => n > 0) ?? -1) + 1;
+}
 
 class SpellListResolver {
   constructor(loader) {
@@ -258,16 +264,10 @@ class SpellListResolver {
   }
 
   _evaluatePreparedFormula(formula, level, abilityMod) {
-    const result = formula
-      .replace(/<\$level\$>/g, String(level))
-      .replace(/<\$(?:int|wis|cha|str|dex|con)_mod\$>/g, String(abilityMod));
-
-    try {
-      const num = Function(`"use strict"; return (${result})`)();
-      return Math.max(1, Math.floor(num));
-    } catch {
-      return Math.max(1, level + abilityMod);
-    }
+    // The catalog contains full level and half level formulas. In each
+    // case the class ability modifier is added after rounding down.
+    const base = formula.includes("/ 2") ? Math.floor(level / 2) : level;
+    return Math.max(1, base + abilityMod);
   }
 
   getCasterProgression(classData, subclassData) {
@@ -282,48 +282,16 @@ class SpellListResolver {
     );
   }
 
-  getAvailableCantrips(className, classSource) {
-    const filtered = this.getFilteredSpells();
-    const results = [];
-
-    for (const fspell of filtered) {
-      if (fspell.level !== "cantrip") continue;
-      if (!fspell.classes.includes(className.toLowerCase())) continue;
-
-      const raw = this._findRawSpell(fspell.name, classSource);
-      if (raw) {
-        results.push(this._formatSpell(raw, fspell));
-      }
-    }
-
-    return results.sort((a, b) => a.name.localeCompare(b.name));
+  getAvailableCantrips(className, classSource, variants) {
+    return classList(this.loader, className, classSource, variants)
+      .filter(s => s.level === 0).map(s => this._formatSpell(s))
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  getAvailableSpells(
-    className,
-    classSource,
-    maxSpellLevel,
-    subclassName = null,
-    subclassSource = null,
-  ) {
-    const filtered = this.getFilteredSpells();
-    const results = [];
-
-    for (const fspell of filtered) {
-      if (fspell.level === "cantrip") continue;
-      const spellLevel = parseInt(fspell.level);
-      if (isNaN(spellLevel) || spellLevel > maxSpellLevel) continue;
-      if (!fspell.classes.includes(className.toLowerCase())) continue;
-
-      const raw = this._findRawSpell(fspell.name, classSource);
-      if (raw) {
-        results.push(this._formatSpell(raw, fspell));
-      }
-    }
-
-    return results.sort(
-      (a, b) => a.level - b.level || a.name.localeCompare(b.name),
-    );
+  getAvailableSpells(className, classSource, maxSpellLevel, variants) {
+    return classList(this.loader, className, classSource, variants)
+      .filter(s => s.level > 0 && s.level <= maxSpellLevel).map(s => this._formatSpell(s))
+      .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
   }
 
   getSubclassGrantedSpells(data, level, slotLevel = 9) {
@@ -346,115 +314,23 @@ class SpellListResolver {
     return { prepared, expanded };
   }
 
-  getFeatGrantedSpells(featData) {
-    if (!featData?.additionalSpells)
-      return { known: [], prepared: [], innate: [] };
-
+  getFeatGrantedSpells(featData, level = 20) {
     const result = { known: [], prepared: [], innate: [] };
-
-    for (const spellBlock of featData.additionalSpells) {
-      for (const category of ["known", "prepared", "innate"]) {
-        const data = spellBlock[category];
-        if (!data) continue;
-
-        const processSpellList = (list) => {
-          for (const entry of list) {
-            if (typeof entry === "string") {
-              const raw = this._findRawSpell(entry);
-              const fspell = this._findFilteredSpell(entry);
-              if (raw) result[category].push(this._formatSpell(raw, fspell));
-            } else if (entry.choose) {
-              const parsed = this._parseFilterString(entry.choose);
-              result[category].push({
-                type: "choice",
-                filter: entry.choose,
-                options: this._getSpellsMatchingFilter(parsed),
-                count: entry.count || 1,
-              });
-            }
-          }
-        };
-
-        if (data._) {
-          if (Array.isArray(data._)) {
-            processSpellList(data._);
-          } else if (typeof data._ === "object") {
-            for (const freq of Object.values(data._)) {
-              for (const spellList of Object.values(freq)) {
-                if (Array.isArray(spellList)) processSpellList(spellList);
-              }
-            }
-          }
+    for (const list of featData?.additionalSpells || []) {
+      for (const row of spellRows(list, level, 9)) {
+        const target = result[row.kind];
+        if (!target) continue;
+        if (row.ref) {
+          const spell = spellReference(this.loader, row.ref).spell;
+          if (spell) target.push(this._formatSpell(spell));
+        } else {
+          const pool = spellQuery(this.loader, row.query, !!featData.category);
+          target.push({ type: "choice", filter: row.query, count: row.count,
+            options: pool.map(s => this._formatSpell(s)) });
         }
       }
     }
-
     return result;
-  }
-
-  _parseFilterString(filterStr) {
-    const parts = filterStr.split("|");
-    const filter = {};
-
-    for (const part of parts) {
-      const [key, value] = part.split("=");
-      if (key === "level") {
-        filter.level = parseInt(value);
-      } else if (key === "class") {
-        filter.className = value;
-      } else if (key === "school") {
-        filter.schools = value.split(";");
-      }
-    }
-
-    return filter;
-  }
-
-  _getSpellsMatchingFilter(filter) {
-    const filtered = this.getFilteredSpells();
-    const results = [];
-
-    for (const fspell of filtered) {
-      if (filter.level !== undefined) {
-        const spellLevel =
-          fspell.level === "cantrip" ? 0 : parseInt(fspell.level);
-        if (spellLevel !== filter.level) continue;
-      }
-
-      if (filter.className) {
-        if (!fspell.classes.includes(filter.className.toLowerCase())) continue;
-      }
-
-      const raw = this._findRawSpell(fspell.name);
-      if (!raw) continue;
-
-      if (filter.schools && !filter.schools.includes(raw.school || ""))
-        continue;
-
-      results.push(this._formatSpell(raw, fspell));
-    }
-
-    return results.sort(
-      (a, b) => a.level - b.level || a.name.localeCompare(b.name),
-    );
-  }
-
-  _findRawSpell(name, source = null) {
-    const cleanName = name.split("|")[0].replace(/#c$/, "").trim();
-    return this.loader.getSpell(cleanName, name.split("|")[1] || source) || null;
-  }
-
-  _findFilteredSpell(name) {
-    const cleanName = name
-      .split("|")[0]
-      .replace(/#c$/, "")
-      .trim()
-      .toLowerCase();
-    return (
-      this.getFilteredSpells().find(
-        (f) => f.name.toLowerCase() === cleanName,
-      ) || null
-    );
   }
 
   _formatSpell(rawSpell, fspell = null) {
@@ -497,6 +373,7 @@ class SpellListResolver {
     subclassSource = null,
     abilityMod = 0,
     role = "Mage",
+    variants = [],
   ) {
     const classData = this.loader.getClass(className, classSource);
     if (!classData) return null;
@@ -524,12 +401,7 @@ class SpellListResolver {
       characterLevel,
       abilityMod,
     );
-    const numSelectable = this.getNumSelectable(
-      classData,
-      subclassData,
-      characterLevel,
-      abilityMod,
-    );
+    const numSelectable = classSelections(this, classData, subclassData, characterLevel, abilityMod);
     const spellbookSize = this.getSpellbookSize(classData, characterLevel);
     const preparedFormula = classData.preparedSpells || null;
 
@@ -539,9 +411,15 @@ class SpellListResolver {
       const entries = lists.flatMap(getList);
       return [...new Map(entries.map((entry) => [entry.name, entry])).values()];
     };
-    const cantrips = numCantrips ? mergeLists((name) => this.getAvailableCantrips(name, classSource)) : [];
-    const spells = mergeLists((name) => this.getAvailableSpells(name, classSource, maxSpellLevel));
+    const cantrips = numCantrips ? mergeLists((name) => this.getAvailableCantrips(name, classSource, variants)) : [];
+    const spells = mergeLists((name) => this.getAvailableSpells(name, classSource, maxSpellLevel, variants));
 
+    if (subclassData?.source === "EGW" && ["Chronurgy Magic","Graviturgy Magic"].includes(subclassData.name)) {
+      for (const raw of this.loader.spellCatalog.other) {
+        if (raw.source !== "EGW" || raw.level > maxSpellLevel) continue;
+        (raw.level ? spells : cantrips).push(this._formatSpell(raw));
+      }
+    }
     const classSpells = this.getSubclassGrantedSpells(classData, characterLevel, maxSpellLevel);
     const subclassSpells = subclassData
       ? this.getSubclassGrantedSpells(subclassData, characterLevel, maxSpellLevel)

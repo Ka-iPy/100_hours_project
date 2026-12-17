@@ -20,6 +20,18 @@ const durations = new Map([
   ["Peerless Athlete",600], ["Vow of Enmity",10], ["Dragon Wings",600],
 ]);
 
+const adept = "Sorcery Points (Metamagic Adept)";
+
+export function metamagicCost(char, amount, restricted) {
+  const available = char.resources[adept]?.currentUses ?? 0;
+  const used = restricted == null ? Math.min(available, amount) : bounded(restricted, 0, Math.min(available, amount));
+  if (amount - used > (char.resources["Sorcery Points"]?.currentUses ?? 0)) invalid("Insufficient sorcery points");
+  const payment = [];
+  if (used) payment.push({ pool: adept, amount: used });
+  if (amount > used) payment.push({ pool: "Sorcery Points", amount: amount - used });
+  return payment;
+}
+
 export function featureActions(char) {
   const actions = [];
   for (const [index, feature] of char.features.entries()) {
@@ -29,10 +41,17 @@ export function featureActions(char) {
     const cls = feature.source.sourceId.split("|")[1];
     const alternate = cost.pool + " (" + cls + ")";
     const pool = char.resources[alternate] ? alternate : cost.pool;
-    const resource = char.resources[pool];
-    const reason = !resource ? "Missing resource" :
-      resource.currentUses != null && resource.currentUses < cost.min ? "Insufficient uses" : "";
-    actions.push({ index, name: feature.name, origin: feature.source.sourceName, min: cost.min, max: cost.max, pool, reason });
+    const metamagic = pool === "Sorcery Points" && (feature.selectedOption?.group === "Metamagic" ||
+      feature.selectedOption?.name === feature.name && feature.name.endsWith(" Spell"));
+    const dice = pool === "Superiority Dice" && Object.keys(char.resources).filter(k =>
+      k === pool || k === "Superiority Dice (Martial Adept)" || k === "Superiority Dice (Superior Technique)");
+    const pools = dice?.length ? dice : [pool];
+    const restricted = metamagic ? char.resources[adept]?.currentUses || 0 : 0;
+    const remaining = pools.reduce((n, k) => n + (char.resources[k]?.currentUses ?? (char.resources[k] ? Infinity : 0)), restricted);
+    const reason = remaining >= cost.min ? "" : pools.some(k => char.resources[k]) || metamagic && char.resources[adept]
+      ? "Insufficient uses" : "Missing resource";
+    actions.push({ index, name: feature.name, origin: feature.source.sourceName, min: cost.min, max: cost.max,
+      pool: pools.find(k => char.resources[k]?.currentUses) || pools[0], pools, metamagic, restricted, reason });
   }
   return actions;
 }
@@ -47,8 +66,11 @@ export function useFeature(char, action) {
   if (s.incapable) invalid("Incapacitated");
   const duration = durations.get(name);
   if (duration && s.active(name)) invalid("Already active");
-  spend(char, pool, cost);
-  char.encounter.lastFeature = { name, pool, cost };
+  const selected = action.pool ?? pool;
+  if (!entry.pools.includes(selected)) invalid("Invalid resource for this feature");
+  const payments = entry.metamagic ? metamagicCost(char, cost, action.restricted) : [{ pool: selected, amount: cost }];
+  for (const payment of payments) spend(char, payment.pool, payment.amount);
+  char.encounter.lastFeature = { name, pool: payments.map(p => p.pool).join(" + "), cost, payments };
   if (duration) char.encounter.effects.push({ name, key: name, remaining: duration, pool });
   if (name === "Symbiotic Entity") char.tempHitPoints = Math.max(char.tempHitPoints, 4 * char.getClassLevel("Druid"));
 }

@@ -8,9 +8,12 @@ import { initialState, invalid } from "./rules/ConditionEngine.js";
 import { celestialResilience } from "./rules/classes/subclasses.js";
 import { recharge } from "./rules/ResourceEngine.js";
 import { fadeRunes } from "./rules/Runes.js";
+import { allowPreparation } from "./rules/Preparation.js";
+import { allowMasteryChanges } from "./rules/Mastery.js";
 import { restoreHitDice } from "./rules/HitDice.js";
 import { elapse, longRestHours } from "./rules/Rest.js";
 import { applyModifiers } from "./rules/ModifierEngine.js";
+import { equipmentLocations } from "./rules/EquipmentLocations.js";
 import { instanceItem, recoverItemSpells } from "./rules/ItemMagic.js";
 import { changeCharges, syncItemStats } from "./rules/ItemEngine.js";
 import {
@@ -248,6 +251,8 @@ export class TracedFeature {
       selectedOption: this.selectedOption,
       effects: this.effects,
       prerequisites: this.prerequisites,
+      displayName: this.displayName,
+      hidden: this.hidden,
       featCategory: this.featCategory,
       category: this.category,
     };
@@ -263,6 +268,8 @@ export class TracedFeature {
       availableOptions: json.availableOptions ?? null,
       category: json.category ?? FEATURE_CATEGORIES.REAL_FEATURE,
     });
+    tf.displayName = json.displayName;
+    tf.hidden = json.hidden;
     tf.featCategory = json.featCategory;
     tf.selectedOption = json.selectedOption ?? null;
     tf.effects = json.effects || [];
@@ -557,7 +564,7 @@ export class Equipment {
     attuned = false,
     equipped = false,
     wielded = false,
-    charges, spellUses, storage, volume, wornInForm, runes,
+    charges, spellUses, storage, volume, wornInForm, runes, artifice, lit,
   }) {
     this.item = instanceItem(item);
     this.quantity = quantity;
@@ -567,6 +574,8 @@ export class Equipment {
     this.wielded = wielded;
     this.wornInForm = wornInForm;
     this.runes = runes;
+    this.artifice = artifice;
+    this.lit = lit;
     this.charges = charges;
     this.spellUses = spellUses;
     this.storage = storage;
@@ -581,7 +590,7 @@ export class Equipment {
       attuned: this.attuned,
       equipped: this.equipped,
       wielded: this.wielded, wornInForm: this.wornInForm,
-      runes: this.runes, charges: this.charges, spellUses: this.spellUses, volume: this.volume,
+      artifice: this.artifice, lit: this.lit, runes: this.runes, charges: this.charges, spellUses: this.spellUses, volume: this.volume,
       storage: this.storage?.map(s => ({ coins: s.coins, items: s.items.map(e => e.toJSON()) })),
     };
   }
@@ -594,7 +603,7 @@ export class Equipment {
       attuned: json.attuned,
       equipped: json.equipped,
       wielded: json.wielded, wornInForm: json.wornInForm,
-      runes: json.runes, charges: json.charges, spellUses: json.spellUses, volume: json.volume,
+      artifice: json.artifice, lit: json.lit, runes: json.runes, charges: json.charges, spellUses: json.spellUses, volume: json.volume,
       storage: json.storage?.map(s => ({ coins: s.coins, items: s.items.map(Equipment.fromJSON) })),
     });
   }
@@ -650,6 +659,7 @@ export class Character {
     this.exhaustion = 0;
     this.revised = false;
     this.featureSelections = {};
+    this.expandedSpells = [];
     this.traitGrants = [];
     this.toolExpertise = [];
     this.pendingFeatureSelections = [];
@@ -733,9 +743,14 @@ export class Character {
   }
 
   getFeature(name) {
-    return this.getAllFeatures().find(
-      (f) => f.name.toLowerCase() === name.toLowerCase(),
-    );
+    const lookup = name.toLowerCase();
+    const match = f => f.name.toLowerCase() === lookup;
+    const direct = this.features.find(match);
+    if (direct) return direct;
+    for (const cls of this.classes) {
+      const feature = cls.features.find(match);
+      if (feature) return feature;
+    }
   }
 
   getAllFeatures() {
@@ -868,8 +883,9 @@ export class Character {
 
   longRest(rounds = longRestHours(this) * 600, order) {
     if (syncLife(this).dead) invalid("Dead characters cannot rest");
-    for (const e of this.equipment) if (Number.isInteger(e.item.charges) && e.item.charges > 0) changeCharges(e, "longRest");
+    for (const { entry: e } of equipmentLocations(this)) if (Number.isInteger(e.item.charges) && e.item.charges > 0) changeCharges(e, "longRest");
     fadeRunes(this);
+    allowMasteryChanges(this);
     if (this.encounter.training) (this.encounter.restChoices ??= {}).training = true;
     if (this.revised && this.resources["Wild Shape"]) this.encounter.replaceForm = true;
     if (this.getFeature("Resourceful")) this.inspiration = true;
@@ -890,11 +906,15 @@ export class Character {
   }
 
   finishRest(event, rounds) {
+    allowPreparation(this, event);
     elapse(this, rounds);
+    if (event === "longRest" && this.getClassLevel("Artificer") >= 2)
+      (this.encounter.restChoices ??= {}).artifice = { used: [] };
+    else if (this.encounter.restChoices) delete this.encounter.restChoices.artifice;
     delete this.encounter.life.saveTurn;
     recharge(this, event);
     celestialResilience(this);
-    for (const entry of this.equipment) recoverItemSpells(entry, event);
+    for (const { entry } of equipmentLocations(this)) recoverItemSpells(entry, event);
     reconcileForms(this);
     syncLife(this);
     this.encounter.round = this.encounter.turn = 1;
@@ -975,6 +995,7 @@ export class Character {
       exhaustion: this.exhaustion,
       revised: this.revised,
       featureSelections: this.featureSelections,
+      expandedSpells: this.expandedSpells,
       traitGrants: this.traitGrants,
       toolExpertise: this.toolExpertise,
       pendingFeatureSelections: this.pendingFeatureSelections,
@@ -1053,6 +1074,7 @@ export class Character {
     char.exhaustion = json.exhaustion || 0;
     char.revised = json.revised ?? (["XPHB", "EFA"].includes(char.classes[0]?.classSource));
     char.featureSelections = json.featureSelections || {};
+    char.expandedSpells = json.expandedSpells || [];
     for (const key of ["traitGrants", "toolExpertise"]) {
       char[key] = (json[key] || []).map(row => ({ ...row, source: SourceReference.fromJSON(row.source) }));
     }

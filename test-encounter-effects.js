@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+
+import { add, advance, bad, begin, board, build, die, equip, participant, reload, run } from "./tests/encounter.js";
+import { actorData } from "./models/rules/Participants.js";
+
+function cast(h, name, args = {}, roll = die(2)) {
+  run(h, { type: "cast", book: h.classes[0].className, name, payment: 0, materialAvailable: true, ...args }, roll);
+  return h.encounter.lastCast;
+}
+const stats = (h, id) => actorData(h, participant(h, id));
+const known = (name, source = "XPHB") => ({ selectedSpells: [{ name, source }] });
+
+for (const source of ["PHB","XPHB"]) {
+  const revised = source === "XPHB";
+  const h = build("Druid", 7, source, known("Moonbeam", source));
+  const a = add(h, "Ogre", 35);
+  const b = add(h, "Ogre", 65);
+  begin(h);
+  const initial = stats(h, a).hp;
+  cast(h, "Moonbeam", { point: { x: 35, y: 0 } });
+  assert.equal(initial - stats(h, a).hp, revised ? 4 : 0);
+  const effect = h.encounter.effects.find(e => e.zone);
+  bad(h, () => board(h, "zone", { instance: effect.instance, point: { x: 65, y: 0 } }));
+  advance(h, die(2));
+  assert.equal(initial - stats(h, a).hp, 4);
+  advance(h, die(2));
+  assert.equal(initial - stats(h, a).hp, revised ? 8 : 4);
+  advance(h);
+  bad(h, () => board(h, "zone", { instance: effect.instance, point: { x: 115, y: 0 } }));
+  board(h, "zone", { instance: effect.instance, point: { x: 65, y: 0 } }, die(2));
+  assert.equal(initial - stats(h, b).hp, revised ? 4 : 0);
+  advance(h);
+  advance(h, die(2));
+  const before = stats(h, b).hp;
+  board(h, "move", { position: { x: 55, y: 0 } });
+  board(h, "move", { position: { x: 65, y: 0 } }, die(2));
+  board(h, "endTurn", {}, die(2));
+  assert.equal(before - stats(h,b).hp, revised ? 4 : 0, "Only one save per turn");
+  run(h, { type: "end", name: effect.key });
+  assert.ok(!h.encounter.effects.some(e => e.zone));
+
+  const priest = build("Cleric", 8, source, known("Spirit Guardians",source));
+  const enemy = add(priest, "Ogre", 25);
+  const ally = add(priest, "Ogre", 25, 5, { role: "ally" });
+  begin(priest);
+  cast(priest, "Spirit Guardians", { exclude: [ally], choice: "radiant" });
+  board(priest, "move", { position: { x: 10, y: 0 } }, die(2));
+  assert.equal(stats(priest, enemy).speed.walk, 20);
+  assert.equal(stats(priest, ally).speed.walk, 40);
+  assert.equal(initial - stats(priest, enemy).hp, revised ? 6 : 0);
+  assert.equal(stats(priest, ally).hp, initial);
+  advance(priest, die(2));
+  assert.equal(initial - stats(priest, enemy).hp, 6);
+  advance(priest, die(2));
+  assert.equal(initial - stats(priest, enemy).hp, revised ? 12 : 6);
+
+  const abjurer = build("Wizard", 9, source, known("Mage Armor", source), revised ? "Abjurer" : "School of Abjuration");
+  const friend = add(abjurer, "Ogre", 5, 0, { role: "ally" });
+  const tooFar = add(abjurer, "Ogre", 40, 0, { role: "ally" });
+  begin(abjurer);
+  cast(abjurer, "Mage Armor", { targets: ["self"] });
+  const ward = abjurer.encounter.ward;
+  assert.ok(ward > 5);
+  const project = target => board(abjurer, "damage", { actor: target, damage: "force", amount: 5, project: true });
+  bad(abjurer, () => project(tooFar), /range/);
+  board(abjurer, "facts", { actor: friend, hidden: true });
+  bad(abjurer, () => project(friend), /see/);
+  board(abjurer, "facts", { actor: friend, hidden: false });
+  assert.equal(project(friend).ward, 5);
+  assert.equal(abjurer.encounter.ward, ward - 5);
+  advance(abjurer);
+  bad(abjurer, () => project(friend), /reaction/);
+}
+
+const bard = build("Bard", 14, "XPHB", known("Fireball"), "College of Dance");
+const close = add(bard, "Ogre", 5, 0, { role: "ally" });
+const far = add(bard, "Ogre", 10, 0, { role: "ally" });
+begin(bard);
+const blast = ids => cast(bard, "Fireball", { point: { x: 5, y: 0 }, shareEvasion: ids });
+bad(bard, () => blast([far]));
+const hits = blast([close]).outcomes;
+assert.deepEqual(hits.map(r => r.damage.amount), [8,8,16]);
+assert.ok(hits[1].damage.leading);
+const ranger = build("Ranger", 16, "XPHB", {}, "Hunter");
+equip(ranger, "Longbow");
+const foe = add(ranger, "Wolf", 40);
+const other = add(ranger, "Ogre", 45);
+begin(ranger);
+const mark = cast(ranger, "Hunter's Mark", { targets: [foe] });
+assert.match(mark.payment, /free/);
+const first = board(ranger,"attack",{ index:0,target:foe });
+assert.equal(first.test.mode, "Normal");
+assert.equal(first.rolls[1].name, "Hunter's Mark");
+assert.equal(first.rolls[1].type, "force");
+assert.equal(stats(ranger,foe).hp, 0);
+const again = board(ranger, "attack", { index:0,target:other });
+assert.equal(again.rolls.length, 1);
+const transfer = h => board(h, "transfer", { name:"Hunter's Mark",target:other });
+bad(ranger,()=>transfer(ranger));
+advance(ranger);
+const damage = board(ranger,"damage",{actor:"self",damage:"fire",amount:3},die(1));
+assert.equal(damage.concentration,undefined);
+advance(ranger);
+advance(ranger);
+const saved = reload(ranger);
+transfer(saved);
+const shot=board(saved,"attack",{index:0,target:other});
+assert.equal(shot.rolls[1].name, "Hunter's Mark");
+
+const hero = build("Fighter", 8);
+const spider = add(hero,"Giant Spider");
+begin(hero,[spider,"self"]);
+const web = board(hero,"creatureAction",{action:1,target:"self"},die(1));
+assert.equal(web.attacks[0].save.success, false);
+assert.ok(stats(hero,"self").has("restrained"));
+advance(hero);
+assert.equal(hero.calculateSpeed(),0);
+advance(hero,die(1));
+bad(hero,()=>board(hero,"creatureAction",{action:1,target:"self"}),/recharging/);
+advance(hero);
+advance(hero,die(6));
+assert.equal(participant(hero,spider).recharge.length,0);
+console.log("Area timing, Leading Evasion, Projected Ward, Hunter’s Mark and creature recharge passed.");

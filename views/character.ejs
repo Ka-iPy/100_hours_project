@@ -460,7 +460,9 @@
                   <summary>Unfinished choices · <%= character.pendingFeatureSelections.reduce((n, c) => n + (c.count || 1), 0) %> picks left</summary>
                   <ul>
                     <% character.pendingFeatureSelections.forEach(function(choice) { %>
-                      <li><%= choice.featureName %> · <%= choice.count || 1 %> from <%= choice.source?.sourceName || "character creation" %></li>
+                      <li><%= choice.featureName %> · <%= choice.count || 1 %> left from <%= choice.source?.sourceName || "character creation" %>
+                        <% if (choice.selected?.length) { %> · Picked <%= choice.selected.join(", ") %><% } %>
+                      </li>
                     <% }) %>
                   </ul>
                 </details>
@@ -762,6 +764,7 @@
   </script>
   <script src="/js/main.js"></script>
   <script src="/js/character.js"></script>
+  <script src="/js/encounter.js"></script>
   <script src="/js/rules.js"></script>
   <script src="/js/rule_catalog.js"></script>
 

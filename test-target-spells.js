@@ -1,0 +1,181 @@
+import assert from "node:assert/strict";
+
+import { add, advance, bad, begin, board, build, die, loader, participant, reload, run } from "./tests/encounter.js";
+import { actorData } from "./models/rules/Participants.js";
+import { castingOptions } from "./models/rules/SpellEngine.js";
+import { spellFormula } from "./models/rules/SpellDamage.js";
+import { spellProfile } from "./models/rules/SpellEngine.js";
+import { targetRules } from "./models/rules/SpellTargets.js";
+import { damageTypes } from "./models/rules/ConditionEngine.js";
+
+const magic = (cls, source, names, level = 12, subclass) => {
+  const spells = names.map(n => loader.getSpell(n, source));
+  const group = cantrip => spells.filter(s => !!s.level !== cantrip).map(({name, source}) => ({name,source}));
+  return build(cls, level, source, { selectedSpells: group(false), selectedCantrips: group(true) }, subclass);
+};
+const wizard = (source, ...names) => magic("Wizard", source, names);
+const cast = (char, name, input, roll = die(2)) => {
+  const option = castingOptions(char, loader, false).find(s => s.name === name);
+  assert.ok(option, name);
+  run(char, { type: "cast", book: option.book, name, payment: 0, materialAvailable: true, ...input }, roll);
+  return char.encounter.lastCast;
+};
+const data = (h, id) => actorData(h, participant(h, id));
+const point = { x: 40, y: 0 };
+let formulas = 0;
+for (const spell of loader.spells) for (const slot of new Set([spell.level, spell.level ? 9 : 0])) {
+  const spec = targetRules(spell, slot, 17);
+  if (!["attack","save","blast","zone"].includes(spec?.kind)) continue;
+  const profile = { ...spellProfile(spell, slot, 17), level: slot, choice: spec.choices?.[0] };
+  for (const { expression, type } of spellFormula(spec, profile, true)) {
+    assert.match(expression, /^\d{1,2}d\d{1,3}(?:[+-]\d{1,3})?$/, spell.name);
+    assert.ok(damageTypes.includes(type), spell.name + " " + type);
+    formulas++;
+  }
+}
+for (const source of ["PHB","XPHB"]) {
+  const revised = source === "XPHB";
+  const aidCaster = magic("Cleric", source, ["Aid"]);
+  const baseHP = aidCaster.maxHitPoints;
+  const companion = add(aidCaster, "Ogre", 5, 0, { role: "ally" });
+  const startingHP = data(aidCaster, companion).hp;
+  begin(aidCaster);
+  cast(aidCaster, "Aid", { targets: ["self",companion] });
+  assert.equal(aidCaster.currentHitPoints, baseHP + 5);
+  assert.equal(data(aidCaster, companion).hp, startingHP + 5);
+  advance(aidCaster);
+  advance(aidCaster);
+  aidCaster.currentHitPoints -= 3;
+  cast(aidCaster, "Aid", { targets: ["self",companion], payment: 1 });
+  assert.equal(aidCaster.currentHitPoints, baseHP + 7);
+  assert.equal(data(aidCaster, companion).hp, startingHP + 10);
+  run(aidCaster, { type: "end", name: aidCaster.encounter.effects.find(e => e.hpBonus === 10).key });
+  assert.equal(aidCaster.currentHitPoints, baseHP + 2);
+  assert.equal(data(aidCaster, companion).hp, startingHP + 5);
+  run(aidCaster, { type: "end", name: "Aid" });
+  assert.equal(aidCaster.currentHitPoints, baseHP - 3);
+  assert.equal(data(aidCaster, companion).hp, startingHP);
+
+  const mage = wizard(source, "Fireball","Ice Storm","Magic Missile","Scorching Ray","Shield");
+  const first = add(mage, "Ogre", 35);
+  const second = add(mage, "Ogre", 45);
+  const blocked = add(mage, "Ogre", 40, 5, { cover: 99 });
+  const far = add(mage, "Ogre", 75);
+  begin(mage);
+  bad(mage, () => cast(mage, "Fireball", { point: { x: 160, y: 0 } }), /range/);
+  bad(mage, () => cast(mage, "Magic Missile", { targets: [first,blocked,second] }), /cover/);
+  const fireball = cast(mage, "Fireball", { point });
+  assert.equal(fireball.damageRolls.length, 1);
+  assert.equal(fireball.damageRolls[0].expression, "8d6");
+  assert.deepEqual(fireball.outcomes.map(o => o.target), [first,second]);
+  assert.equal(data(mage, first).hp, data(mage, first).maxHP - 16);
+  assert.equal(data(mage, blocked).hp, data(mage, blocked).maxHP);
+  assert.equal(data(mage, far).hp, data(mage, far).maxHP);
+  assert.equal(participant(mage,"self").budget.action, 0);
+  bad(mage, () => cast(mage, "Ice Storm", { point }));
+  if (revised) bad(mage, () => cast(mage, "Shield", {}), /spell slot/);
+  else cast(mage, "Shield", {});
+  advance(mage);
+  if (revised) cast(mage, "Shield", {});
+  bad(mage, () => cast(mage, "Shield", {}));
+  for (let n = 0; n < 4; n++) advance(mage);
+  const ice = cast(mage, "Ice Storm", { point, payment: 1 });
+  assert.deepEqual(ice.damageRolls.map(r => r.expression), [revised ? "3d10" : "3d8","4d6"]);
+  assert.equal(ice.outcomes[0].damage.amount, 14);
+  for (let n = 0; n < 5; n++) advance(mage);
+  const missiles = cast(mage, "Magic Missile", { targets: [first,second,first] });
+  assert.deepEqual(missiles.outcomes.map(o => o.damage.amount), [3,3,3]);
+  for (let n = 0; n < 5; n++) advance(mage);
+  const rays = cast(mage, "Scorching Ray", { targets: [first,second,first] }, die(20));
+  assert.equal(rays.outcomes.length, 3);
+  for (const hit of rays.outcomes) {
+    assert.ok(hit.test.critical);
+    assert.equal(hit.rolls[0].criticalDice.length, 2);
+    assert.equal(hit.damage.amount, 24);
+  }
+
+  const holder = wizard(source, "Hold Person", "Haste", "Polymorph");
+  const ally = add(holder, "Ogre", 15, 0, { role: "ally" });
+  const humanoid = add(holder, revised ? "Bandit" : "Guard", 20);
+  begin(holder);
+  bad(holder, () => cast(holder, "Hold Person", { targets: [ally] }), /humanoid/);
+  bad(holder, () => cast(holder, "Haste", { targets: [humanoid] }), /willing/);
+  const ac = data(holder, ally).ac;
+  cast(holder, "Haste", { targets: [ally] });
+  assert.equal(data(holder, ally).ac, ac + 2);
+  advance(holder);
+  assert.equal(participant(holder,ally).budget.haste, 1);
+  board(holder, "dash", { haste: true });
+  bad(holder, () => board(holder, "dash", { haste: true }));
+  advance(holder);
+  advance(holder);
+  const hold = cast(holder, "Hold Person", { targets: [humanoid] });
+  assert.ok(!hold.outcomes[0].save.success);
+  assert.equal(data(holder, ally).ac, ac);
+  assert.ok(data(holder, humanoid).unable);
+  advance(holder);
+  bad(holder, () => board(holder, "dash"));
+  advance(holder);
+  bad(holder, () => board(holder, "dodge"));
+  board(holder, "endTurn", {}, die(20));
+  assert.ok(!data(holder, humanoid).has("paralyzed"));
+  assert.ok(!holder.encounter.effects.some(e => e.name.startsWith("Hold Person")));
+  board(holder, "next");
+  bad(holder, () => cast(holder, "Polymorph", { targets: [ally], form: "Tyrannosaurus Rex" }));
+  cast(holder, "Polymorph", { targets: [ally], form: "Wolf" });
+  const shape = reload(holder);
+  assert.equal(data(shape, ally).form.name, "Wolf");
+  const hp = data(shape, ally).hp;
+  const amount = data(shape, ally).form.hp + 3;
+  board(shape, "damage", { actor: ally, damage: "force", amount });
+  assert.equal(data(shape, ally).hp, hp - 3);
+  assert.ok(!data(shape, ally).form);
+  assert.ok(!shape.encounter.effects.some(e => e.name.startsWith("Polymorph")));
+
+  const priest = magic("Cleric", source, ["Bless","Healing Word","Sacred Flame","Cure Wounds"]);
+  const friend = add(priest, "Wolf", 5, 0, { role: "ally" });
+  const foe = add(priest, "Ogre", 30);
+  begin(priest);
+  board(priest, "damage", { actor: friend, amount: 5, damage: "force" });
+  const word = cast(priest, "Healing Word", { targets: [friend] });
+  assert.equal(word.healing, revised ? 8 : 6);
+  assert.equal(data(priest,friend).hp,data(priest,friend).maxHP);
+  bad(priest, () => cast(priest, "Bless", { targets: [friend] }));
+  cast(priest, "Sacred Flame", { targets: [foe] });
+  advance(priest);
+  advance(priest);
+  advance(priest);
+  cast(priest, "Bless", { targets: ["self",friend] });
+  assert.equal(board(priest, "test", { actor: friend, kind: "save", ability: "wisdom", dc: 14 }).adjustments[0].source, "Bless");
+  const injury = board(priest, "damage", { actor: "self", amount: 40, damage: "force" }, die(1));
+  assert.equal(injury.concentration.target, 20);
+  assert.ok(!data(priest,friend).active("Bless"));
+  assert.ok(!priest.encounter.concentrationDC);
+}
+
+const necromancer = wizard("XPHB", "Toll the Dead");
+const ogre = add(necromancer, "Ogre", 30);
+begin(necromancer);
+assert.equal(cast(necromancer, "Toll the Dead", { targets: [ogre] }).damageRolls[0].expression, "3d8");
+advance(necromancer);
+advance(necromancer);
+assert.equal(cast(necromancer, "Toll the Dead", { targets: [ogre] }).damageRolls[0].expression, "3d12");
+const warlock = magic("Warlock", "XPHB", ["Eldritch Blast"]);
+const id = add(warlock, "Ogre", 25);
+begin(warlock);
+const beams = cast(warlock, "Eldritch Blast", { targets: [id] }, die(14));
+assert.equal(beams.outcomes.length, 3);
+assert.equal(beams.outcomes[0].damage.amount, 10);
+assert.ok(beams.outcomes.every(o => o.test.success));
+
+const druid = magic("Druid", "PHB", ["Conjure Animals"]);
+const enemy = add(druid, "Ogre", 40);
+begin(druid);
+const summons = [{ name: "Wolf", position: { x: 20, y: 0 } }, { name: "Wolf", position: { x: 25, y: 0 } }];
+bad(druid, () => cast(druid, "Conjure Animals", { summons: [summons[0],summons[0]] }));
+cast(druid, "Conjure Animals", { summons });
+assert.equal(druid.encounter.board.actors.length, 4);
+run(druid, { type: "end", name: "external|Conjure Animals" });
+assert.equal(druid.encounter.board.actors.length, 2);
+assert.deepEqual(druid.encounter.board.order, ["self",enemy]);
+console.log(formulas + " spell damage formulas and targeted casts across both editions passed.");

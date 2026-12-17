@@ -30,8 +30,10 @@ document.addEventListener("DOMContentLoaded", () => {
       for (const e of req.eligible) selector.add(new Option(e.name + " #" + (e.index + 1) +
         (e.value ? " · " + e.value / 100 + " gp" : "") + (req.material?.consumed ? " · consume 1" : ""), e.index));
       if (needs) selector.add(new Option("Provided separately at the table", "external"));
+      root.querySelector("#cast-element-label").hidden = !req.elements?.length;
       root.querySelector("#cast-ward-label").hidden = !req.ward;
       payment.onchange = () => {
+        window.encounterUI?.spell(spells.selectedOptions[0], payment.selectedIndex);
         const waived = req.waived[payment.selectedIndex];
         root.querySelector("#cast-material-label").hidden = !needs || !!waived;
         root.querySelector("#cast-optional-label").hidden = !req.material?.optional || !needs || !!waived;
@@ -47,6 +49,45 @@ document.addEventListener("DOMContentLoaded", () => {
     };
     spells.onchange();
   }
+  for (const group of root.querySelectorAll('[data-preparations][data-kind="mastery"]')) {
+    const selected = group.querySelector("[data-current-spell]");
+    const replacement = group.querySelector("[data-replacement-spell]");
+    const update = () => {
+      const level = selected.selectedOptions[0]?.dataset.level;
+      for (const option of replacement.options) option.disabled = option.dataset.level !== level;
+      replacement.selectedIndex = [...replacement.options].findIndex(option => !option.disabled);
+      group.querySelector("button").disabled = replacement.selectedIndex === -1;
+    };
+    selected.onchange = update;
+    update();
+  }
+  for (const group of root.querySelectorAll("[data-study]")) {
+    const spell = group.querySelector("[data-study-spell]");
+    const scroll = group.querySelector("[data-study-scroll]");
+    const access = group.querySelector("[data-study-access]");
+    const button = group.querySelector("button");
+    const render = () => {
+      const { price, minutes, benefits, level } = spell.selectedOptions[0].dataset;
+      if (scroll) {
+        for (const opt of scroll.options) opt.disabled = !!opt.value && opt.dataset.level !== level;
+        if (scroll.selectedOptions[0]?.disabled) scroll.value = "";
+      }
+      const cost = Number(price) * 100;
+      const enough = Number(group.dataset.coins) >= cost;
+      const text = [price + " gp", minutes + " min", benefits];
+      if (scroll?.value) text.push("Arcana DC " + (10 + Number(level)) + ". Success or failure consumes this scroll.");
+      if (!enough) text.push("Insufficient coins");
+      group.querySelector("[data-study-terms]").textContent = text.filter(Boolean).join(" · ");
+      group.querySelector("[data-study-confirm]").textContent = scroll?.value ? "This scroll contains the selected spell" :
+        group.dataset.study === "Quicksmithing" ? "I have the schematic or instruction" : "I have access to the written spell";
+      access.checked = false;
+      button.disabled = true;
+      access.onchange = () => { button.disabled = !enough || !access.checked; };
+    };
+    spell.onchange = render;
+    if (scroll) scroll.onchange = render;
+    render();
+  }
   let busy = false;
   root.addEventListener("click", async event => {
     const button = event.target.closest("[data-act]");
@@ -58,6 +99,43 @@ document.addEventListener("DOMContentLoaded", () => {
     if (document.getElementById("edit-toggle").classList.contains("hidden")) return report("Save or cancel edits first.");
     const { act: type, name, index, level } = button.dataset;
     const action = { type, name };
+    if (type === "board") Object.assign(action, window.encounterUI.board(button));
+    if (type === "artifice" || type === "activateItem") {
+      const group = button.closest(".artifice-plan, .rule-line");
+      const base = group.querySelector("[data-art-base]");
+      const slot = group.querySelector("[data-art-slot]")?.selectedOptions[0];
+      action.op = button.dataset.op;
+      if (action.op === "return") action.point = JSON.parse(group.querySelector("[data-previous-point]").value);
+      if (base) action.base = base.dataset.legacy === "true" ? Number(base.value) : base.value;
+      if (slot && ["charge","refuel"].includes(action.op)) {
+        action.book = slot.dataset.book;
+        action.level = Number(slot.value);
+      }
+      if (action.op === "make") {
+        action.resistance = group.querySelector("[data-art-resist]")?.value;
+        action.attune = !!group.querySelector("[data-art-attune]")?.checked;
+      }
+      if (action.op === "transmute") action.index = Number(group.querySelector("[data-art-item]").value);
+    }
+    if (type === "transcribe") {
+      const group = button.closest("[data-study]");
+      const spell = group.querySelector("[data-study-spell]").selectedOptions[0];
+      const scroll = group.querySelector("[data-study-scroll]")?.value;
+      Object.assign(action, { book: group.dataset.study, name: spell.value, source: spell.dataset.source,
+        access: group.querySelector("[data-study-access]").checked, index: scroll ? Number(scroll) : undefined });
+    }
+    if (type === "studyMastery")
+      action.spells = [...root.querySelectorAll("[data-study-mastery]")].map(s => s.value).filter(Boolean);
+    if (type === "prepare") {
+      const group = button.closest("[data-preparations]");
+      Object.assign(action, { book: group.dataset.book, kind: group.dataset.kind,
+        remove: group.querySelector("[data-current-spell]").value, add: group.querySelector("[data-replacement-spell]").value });
+    }
+    if (type === "changeMastery") {
+      const picker = button.closest(".mastery-picker");
+      action.id = picker.dataset.masteryId;
+      action.choices = [...picker.querySelectorAll("input:checked")].map(e => e.value);
+    }
     if (button.hasAttribute("data-persistent")) action.persistent = true;
     if (index != null) action.index = Number(index);
     if (level) action.level = Number(level);
@@ -94,7 +172,11 @@ document.addEventListener("DOMContentLoaded", () => {
       action.condition = button.dataset.conditionName || undefined;
       action.amount = button.closest(".rule-line").querySelector("input")?.valueAsNumber;
     }
-    if (type === "concentration") action.success = button.dataset.success === "yes";
+    if (type === "concentration") {
+      action.sharpen = !!root.querySelector("#use-sharpener")?.checked;
+      if (button.hasAttribute("data-roll")) action.roll = true;
+      else action.success = button.dataset.success === "yes";
+    }
     if (type === "hitDie" || type === "speedyRecovery") {
       const input = button.closest(".rule-line").querySelector("[data-die-roll]");
       if (input.value) action.amount = input.valueAsNumber;
@@ -125,18 +207,27 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (type === "rollTest") {
       action.target = root.querySelector("#test-target").valueAsNumber;
+      action.magicalStrength = !!root.querySelector("#magical-strength")?.checked;
       action.deferBonus = !!root.querySelector("#defer-bonus")?.checked;
     }
-    if (type === "useFeature") action.amount = button.closest(".rule-line").querySelector("input")?.valueAsNumber;
+    if (type === "useFeature") {
+      const row = button.closest(".rule-line");
+      action.amount = row.querySelector("input")?.valueAsNumber;
+      action.pool = row.querySelector("[data-feature-pool]")?.value;
+      const points = row.querySelector("[data-adept-points]")?.value;
+      if (points) action.restricted = Number(points);
+    }
     if (type === "cast") {
       const material = read("cast-material");
       if (material === "external") action.materialAvailable = true;
       else if (material) action.materialItemIndex = Number(material);
       action.consumeOptional = root.querySelector("#cast-optional").checked;
+      action.useElementMinimum = root.querySelector("#cast-element").checked;
       action.createWard = root.querySelector("#cast-ward").checked;
       action.restoreSlot = Number(read("cast-recover"));
-      Object.assign(action, { name: spells.value, book: spells.selectedOptions[0].dataset.book,
+      Object.assign(action, { name: spells.value, source: spells.selectedOptions[0].dataset.source, book: spells.selectedOptions[0].dataset.book,
         payment: Number(read("cast-payment")), choice: read("cast-choice"), form: read("cast-form"), self: root.querySelector("#cast-self").checked });
+      Object.assign(action, window.encounterUI?.targets());
     }
     if (type === "story") {
       action.campaign = read("story-campaign");
@@ -194,6 +285,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const response = await submit().catch(submit);
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
+      window.encounterUI?.remember(action);
       history.replaceState(null, "", "#tab-rules");
       location.reload();
     } catch (error) {

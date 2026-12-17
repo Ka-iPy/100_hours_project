@@ -1,3 +1,4 @@
+import { hitPointLimit } from "./HitPoints.js";
 import { isPotion } from "./Potions.js";
 import { rulesFor } from "./RulesetResolver.js";
 
@@ -65,6 +66,11 @@ export function changeContext(char, fields) {
   }
 }
 
+export function weaponLight(entries) {
+  return entries.some(e => e.lit && e.equipped && e.wielded && e.attuned && e.quantity && !e.item.nonmagical &&
+    (e.item.infusion === "Radiant Weapon" || e.item.variant === "Dazzling Weapon" && e.item.source === "EFA"));
+}
+
 export function situation(char) {
   const shape = char.encounter.effects.find(e => e.form);
   const form = shape?.form;
@@ -81,7 +87,8 @@ export function situation(char) {
   }
   if (char.encounter.effects.some(e => e.key === "Heroism")) immunities.add("frightened");
   if (char.encounter.effects.some(e => e.key === "Borrowed Eyes")) immunities.add("blinded");
-  const has = condition => char.conditions.includes(condition) && !immunities.has(condition);
+  const has = condition => !immunities.has(condition) && (char.conditions.includes(condition) ||
+    char.encounter.effects.some(e => e.conditions?.includes(condition)));
   const incapable = char.currentHitPoints <= 0 && !char.encounter.life?.beyond || ["incapacitated", "stunned", "paralyzed", "petrified", "unconscious"].some(has);
   const exhaustion = rulesFor(char).exhaustion(char.exhaustion);
   const stopped = exhaustion.immobilized || ["grappled", "restrained", "paralyzed", "stunned", "petrified", "unconscious"].some(has);
@@ -105,6 +112,7 @@ export function situation(char) {
   const check = char.encounter.toolAbility || (primal ? "strength" : char.encounter.roll === "initiative" ? "dexterity" : SKILL_ABILITIES[skill] || char.encounter.check);
   const proficient = !!char.encounter.toolProficient || (skill !== "none" ? !!char.proficiencies.skills[skill]?.proficient : char.encounter.proficient);
   const athletics = skill !== "none" ? skill === "athletics" : char.encounter.athletics;
-  return { ...char.encounter, magical: char.encounter.magical || char.encounter.spellSource, skill, check, proficient, athletics, form, polymorphed, immunities, has, active, incapable, stopped, items, armor, shield, kind, exhaustion,
-    feature: name => features.get(name), bloodied: char.currentHitPoints * 2 <= char.maxHitPoints };
+  const light = weaponLight(items) ? "bright" : char.encounter.light;
+  return { ...char.encounter, light, magical: char.encounter.magical || char.encounter.spellSource, skill, check, proficient, athletics, form, polymorphed, immunities, has, active, incapable, stopped, items, armor, shield, kind, exhaustion,
+    feature: name => features.get(name), bloodied: char.currentHitPoints * 2 <= hitPointLimit(char) };
 }

@@ -25,7 +25,9 @@ document.addEventListener("DOMContentLoaded", () => {
       get("entry").dataset.id = data.id;
       get("title").textContent = data.title;
       get("text").textContent = data.text;
-      get("check").textContent = [data.row.status, data.row.reason, data.test.reason].filter(Boolean).join(" · ");
+      const proof = data.row.evidence;
+      const scope = proof && [proof.trigger, proof.target, proof.formula, proof.restriction].filter(Boolean).join(" · ");
+      get("check").textContent = [data.row.status, data.row.reason, scope, data.test.reason].filter(Boolean).join(" · ");
       get("item").hidden = !data.inventory;
       if (data.inventory) {
         const { weight, value, rarity, attunement, bases } = data.inventory;

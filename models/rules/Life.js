@@ -129,7 +129,7 @@ function deathSave(char, roll, usePeriapt) {
   const roller = Object.create(char);
   roller.encounter = { ...state, roll: "save", check: "death", skill: "none", against: "none",
     spellSource: false, magical: false, toolProficient: false, toolAbility: null };
-  const report = d20Test(roller, 10, roll == null ? undefined : () => bounded(roll, 1, 20));
+  const report = d20Test(roller, 10, typeof roll === "function" ? roll : roll == null ? undefined : () => bounded(roll, 1, 20));
   const defy = char.revised && char.getFeature("Survivor");
   const natural = report.natural;
   const change = usePeriapt && natural < 10 && periapt(char)?.source === "XDMG";

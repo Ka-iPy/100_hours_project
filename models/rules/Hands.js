@@ -2,7 +2,8 @@ import { invalid } from "./ConditionEngine.js";
 
 const kind = item => item.type?.split("|")[0];
 export const canWield = item => ["M", "R"].includes(kind(item));
-export const twoHanded = item => item.property?.some(p => p.split("|")[0] === "2H");
+export const property = (item, code) => !!item.property?.some(p => (p.uid || p).split("|")[0] === code);
+export const twoHanded = item => property(item, "2H");
 
 // Wearing a carried item doesn't imply holding it. A shield occupies one hand,
 // and each wielded copy has its own equipment entry, even in a stack.

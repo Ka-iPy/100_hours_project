@@ -10,6 +10,7 @@ const focusKinds = {
 
 function focusType(char, item, book) {
   const name = normalize(item.name);
+  if (book === "Artificer" && (item.infusion || item.artificerFocus)) return "tool";
   if (item.scfType) return item.scfType === "druid" ? "druidic" : item.scfType;
   if (item.type?.split("|")[0] === "INS" || name === "instrumentmusical") return "instrument";
   if (book === "Wizard" && char.revised && name === "spellbook") return "arcane";

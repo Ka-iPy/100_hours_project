@@ -1,8 +1,13 @@
+import { extraSpellOption } from "./rules/SpellCatalog.js";
+import { featLimit } from "./rules/FeatRules.js";
+import { classHitPoints } from "./rules/HitPoints.js";
+import { restoreBooks } from "./rules/SheetEdits.js";
 import { resolveRuleset, casterLevels } from "./rules/RulesetResolver.js";
 import { campaignEligible, setStory } from "./rules/PrerequisiteEngine.js";
 import { optionPiety, recordOption } from "./rules/CharacterOptions.js";
 import { grantStartingGear } from "./rules/StartingGear.js";
 import { speciesFor } from "./rules/Origins.js";
+import { setWizardSpells, wizardPlan } from "./rules/WizardSpells.js";
 import { advancementOrder } from "./rules/Progression.js";
 import { syncResources } from "./rules/ResourceEngine.js";
 import {
@@ -103,6 +108,9 @@ export class CharacterBuilder {
     for (const secondary of classes.slice(1)) {
       this.applySpellSelections(character, [secondary], secondary.selectedCantrips, secondary.selectedSpells);
     }
+    if (options.previous) restoreBooks(character, options.previous);
+    const wizard = classes.find(c => c.name === "Wizard");
+    if (wizard) setWizardSpells(character, wizardPlan(character, wizard, this.resolver));
     if (classes.length > 1) {
       const casters = classes.map(c => {
         const sub = c.subclass && this.loader.getSubclass(c.name, c.subclass, c.subclassSource || c.source, c.source);
@@ -255,7 +263,6 @@ export class CharacterBuilder {
         subclass = null,
         subclassSource = null,
         variants = [],
-        asiSelections = {},
       }) => {
         const classData = this.loader.getClass(name, source);
         if (!classData) return;
@@ -273,9 +280,10 @@ export class CharacterBuilder {
         const features = this.loader.getClassFeaturesUpToLevel(name, source, level);
         const subFeatures = subclass ? this.loader.getSubclassFeaturesUpToLevel(name, source, subclass, subclassSource || source, level) : [];
         const options = [...features, ...subFeatures].filter(f => f.isClassFeatureVariant && f.name !== "Deft Explorer Improvement");
+        options.push(...extraSpellOption(this.loader, classData, level));
         classLevel.variants = options.map(f => f.name).filter(n => variants.includes(n));
         classLevel.variantOptions = options.map(f => ({ name: f.name, level: f.level, source: f.source,
-          description: this.formatEntries(f.entries).replace(/\{@\w+ ([^{}]+)\}/g, (_, tag) => tag.split("|")[2] || tag.split("|")[0]) }));
+          description: f.description || this.formatEntries(f.entries).replace(/\{@\w+ ([^{}]+)\}/g, (_, tag) => tag.split("|")[2] || tag.split("|")[0]) }));
         this.applyClassFeatures(character, classLevel, classData, features);
 
         if (subclass) {
@@ -287,14 +295,6 @@ export class CharacterBuilder {
             subclassSource || source,
           );
         }
-
-        this.applyAsiSelections(
-          character,
-          classLevel,
-          classData,
-          level,
-          asiSelections,
-        );
 
         character.addClass(classLevel);
       },
@@ -376,41 +376,11 @@ export class CharacterBuilder {
     });
   }
 
-  applyAsiSelections(character, classLevel, classData, totalLevel, selections) {
-    if (!selections || !Array.isArray(selections)) return;
-
-    const asiLevels =
-      classData.asiLevels || this.getDefaultAsiLevels(classData);
-
-    selections.forEach((selection) => {
-      const { level, increases, feats: selectedFeats } = selection;
-      if (!asiLevels.includes(level) || level > totalLevel) return;
-
-      const asisRef = SourceReference.asi(classData.name, level);
-
-      if (increases && Array.isArray(increases)) {
-        increases.forEach(({ ability, amount = 2 }) => {
-          character.abilityScores.addModifier(
-            ability,
-            new TracedModifier({ value: amount }).addSource(asisRef),
-          );
-        });
-      }
-
-      if (selectedFeats && Array.isArray(selectedFeats)) {
-        selectedFeats.forEach((featName) => {
-          this.applyFeatToCharacter(character, featName, asisRef);
-        });
-      }
-    });
-  }
-
-  getDefaultAsiLevels(classData) {
-    return [4, 8, 12, 16, 19];
-  }
-
   applyFeats(character, feats) {
     feats.forEach(({ name, source = "PHB" }) => {
+      const data = this.loader.getFeat(name, source);
+      if (!data || data.source !== source || featLimit(character, data))
+        throw Object.assign(new Error("Check the feat and source for " + name), { status: 400 });
       const featRef = SourceReference.feat(name, source);
       this.applyFeatToCharacter(character, name, featRef);
     });
@@ -419,10 +389,14 @@ export class CharacterBuilder {
   applyFeatToCharacter(character, featName, sourceRef) {
     const featData = this.loader.getFeat(featName, sourceRef.category === "feat" ? sourceRef.sourceId.split("|").at(-1) : null);
     if (!featData) return;
-    const duplicate = character.feats.some(f => f.name === featData.name && f.source.sourceId === sourceRef.sourceId);
-    if (duplicate && featData.name === "Skilled" && featData.repeatable) {
-      sourceRef.sourceId = ["Skilled", sourceRef.description, sourceRef.level, featData.source].join("|");
-    } else if (duplicate) return;
+    if (featLimit(character, featData)) return;
+    const repeats = character.feats.filter(f => f.name === featData.name).length;
+    if (repeats) {
+      const origin = sourceRef.description || "custom";
+      sourceRef.sourceId = [featData.name, origin, sourceRef.level, featData.source].join("|");
+      if (character.feats.some(f => f.source.sourceId === sourceRef.sourceId))
+        sourceRef.sourceId = [featData.name, origin, sourceRef.level, repeats + 1, featData.source].join("|");
+    }
 
     const feature = new TracedFeature({
       name: featData.name,
@@ -592,10 +566,11 @@ export class CharacterBuilder {
       }
     }
 
+    const core = character.revised ? "XPHB" : "PHB";
     // Add cantrips
     if (selectedCantrips && selectedCantrips.length > 0) {
       for (const cantrip of selectedCantrips) {
-        const spellData = this.loader.getSpell(cantrip.name, cantrip.source);
+        const spellData = this.loader.getSpell(cantrip.name, cantrip.source || core);
         if (spellData && !spellbook.cantripsKnown.some(s => s.name === spellData.name)) {
           spellbook.cantripsKnown.push({
             name: spellData.name,
@@ -616,7 +591,7 @@ export class CharacterBuilder {
         1,
       );
       for (const spell of selectedSpells) {
-        const spellData = this.loader.getSpell(spell.name, spell.source);
+        const spellData = this.loader.getSpell(spell.name, spell.source || core);
         if (spellData) {
           const spellInfo = {
             name: spellData.name,
@@ -625,8 +600,8 @@ export class CharacterBuilder {
             school: spellData.school,
           };
           spellbook.addKnown(spellInfo, spellSource);
-          // For prepared casters, initially prepare all known spells
-          if (this.resolver.getAcquisitionType(classData, subclassData) !== "known" &&
+          const acquisition = this.resolver.getAcquisitionType(classData, subclassData);
+          if (acquisition !== "known" && acquisition !== "spellbook" &&
               spellbook.prepared.filter(s => !s.grant).length < this.resolver.getNumSpells(classData, subclassData,
                 mainClass.level || 1, character.abilityScores.getModifier(spellbook.spellcastingAbility))) {
             spellbook.prepare(spellInfo);
@@ -731,14 +706,7 @@ export class CharacterBuilder {
   calculateHitPointsFromClass(character, classData, level, primary) {
     const hitDie = classData.hd?.faces || 8;
     const conMod = character.abilityScores.getModifier("constitution");
-    const averageRoll = Math.floor(hitDie / 2) + 1;
-
-    // Level 1: max hit die + CON mod. Subsequent levels: average + CON mod.
-    let total = (primary ? hitDie : averageRoll) + conMod;
-    for (let i = 1; i < level; i++) {
-      total += Math.max(1, averageRoll + conMod);
-    }
-    return Math.max(total, level);
+    return classHitPoints(hitDie, level, conMod, primary);
   }
 
   formatEntries(entries) {

@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 
 import loader from "../data/loader.js";
 import { ruleIndex } from "../models/rules/CatalogEngine.js";
+import { clauseDecision } from "../models/rules/RuleEvidence.js";
 import { collections } from "../models/rules/Coverage.js";
 
 // Keep the exact catalog path and branch even when two passages are identical.
@@ -37,7 +38,7 @@ function files() {
   const loaded = ["races", "feats", "optionalfeatures", "backgrounds", "items", "items-base", "languages",
     "skills", "charcreationoptions", "magicvariants"].map(n => n + ".json");
   const excluded = [];
-  const lookups = ["spells/Filtered_spells.json", "generated/gendata-spell-source-lookup.json"].filter(file => existsSync(new URL("../data/" + file, import.meta.url)));
+  const lookups = ["spells/sources.json", "spells/Filtered_spells.json", "generated/gendata-spell-source-lookup.json"].filter(file => existsSync(new URL("../data/" + file, import.meta.url)));
   function scan(folder = "") {
     for (const item of readdirSync(new URL("../data/" + folder, import.meta.url), { withFileTypes: true })) {
       const path = folder + item.name;
@@ -94,6 +95,12 @@ export async function buildClauseAudit({ includeInlineRefs = true } = {}) {
     if (row.collection === "subraces") register("races", parent.raceName + " (" + row.name + ")");
   }
   const clauses = [], gaps = [];
+  const decisions = {};
+  const evidence = {};
+  for (const [id, { row }] of index) if (row.evidence) {
+    evidence[id] = { ...row.evidence, collection: row.collection, name: row.name, parent: row.parent, source: row.source,
+      owner: row.owner, level: row.level };
+  }
   const byKind = {}, byCollection = {}, ignored = {};
   const duplicates = new Map();
   const increment = (object, key) => { object[key] = (object[key] || 0) + 1; };
@@ -115,6 +122,11 @@ export async function buildClauseAudit({ includeInlineRefs = true } = {}) {
         } else duplicates.set(textHash, { id, copies: 1 });
         const clause = { id, collection, source: root.source, namedRowId, path, part, kind, text, textHash,
           duplicateOf: first?.id, ...detail };
+        const owner = index.get(namedRowId)?.row;
+        const relative = owner && path.slice(collection.length + owner.path.length + 2);
+        clause.decision = owner ? clauseDecision(owner, relative, kind) : "unlinked";
+        if (["verified","partial","changed"].includes(clause.decision)) clause.evidenceId = namedRowId;
+        increment(decisions, clause.decision);
         clauses.push(clause);
         if (!namedRowId) gaps.push({ path, reason: "No named owner" });
         missing.delete(namedRowId);
@@ -178,7 +190,7 @@ export async function buildClauseAudit({ includeInlineRefs = true } = {}) {
   const namedRowsWithNoClauses = [...missing];
   const summary = { namedRows: index.size, clauses: clauses.length, duplicateGroups, duplicateInstances, unresolved,
     ambiguous, unlinkedClauses: gaps.length, namedRowsWithNoClauses: missing.size, fingerprint: inventory.digest("hex") };
-  return { summary, counts: { byKind, byCollection, ignored }, files: files(), gaps, namedRowsWithNoClauses, clauses };
+  return { summary, evidence, counts: { byKind, byCollection, ignored, decisions }, files: files(), gaps, namedRowsWithNoClauses, clauses };
 }
 
 async function writeAudit(audit) {
@@ -196,6 +208,7 @@ async function writeAudit(audit) {
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const audit = await buildClauseAudit();
   console.table(audit.counts.byKind);
+  console.table(audit.counts.decisions);
   console.log(audit.summary);
   if (process.argv.includes("--json")) await writeAudit(audit);
 }

@@ -1,4 +1,6 @@
 import { invalid } from "./ConditionEngine.js";
+import { classSelections, learningPlan } from "./LearnedSpells.js";
+import { wizardFields, wizardPlan } from "./WizardSpells.js";
 
 export const revisedClass = source => source === "XPHB" || source === "EFA";
 
@@ -50,12 +52,14 @@ export function classChoices(primary, additional, loader) {
       if (!Array.isArray(rows) || rows.length > 200 ||
           rows.some(row => !row || typeof row.name !== "string" || row.source != null && typeof row.source !== "string"))
         invalid("Invalid " + c.name + " spell selections");
-      return rows.map(({ name, source }) => ({ name, source }));
+      const core = revisedClass(c.source) ? "XPHB" : "PHB";
+      return rows.map(({ name, source }) => ({ name, source: source || loader.getSpell(name, core)?.source }));
     };
     return {
       name: c.name, level: c.level, source: c.source, subclass: c.subclass || null,
       subclassSource: c.subclass ? subSource : null, role: c.role, variants: c.variants,
       selectedCantrips: picks("selectedCantrips"), selectedSpells: picks("selectedSpells"),
+      ...(c.name === "Wizard" && Object.fromEntries(wizardFields.filter(k => c[k] != null).map(k => [k, picks(k)]))),
     };
   });
   advancementOrder(classes);
@@ -82,7 +86,7 @@ export function checkTransition(character, data, level, preview, strict) {
   character.ruleWarnings.push({ reason, manual: false, level });
 }
 
-export function spellSelections(character, classes, resolver, verify) {
+export function spellSelections(character, classes, resolver, verify, previous) {
   return classes.map(c => {
     const data = resolver.loader.getClass(c.name, c.source);
     const sub = c.subclass && resolver.loader.getSubclass(c.name, c.subclass, c.subclassSource, c.source);
@@ -90,13 +94,12 @@ export function spellSelections(character, classes, resolver, verify) {
       resolver.getSpellcastingAbility(data, sub);
     const mod = character.abilityScores.getModifier(ability);
     const context = resolver.getSpellSelectionContext(c.name, c.source, c.level, c.subclass,
-      c.subclassSource, mod, c.role);
+      c.subclassSource, mod, c.role, character.classes.find(cls => cls.className === c.name)?.variants);
     const cantrips = context?.numCantrips || 0;
     const book = character.spellbooks[c.name];
     const granted = [...book?.known || [], ...book?.cantripsKnown || []].filter(s => s.grant || s.arcanum);
     const fixed = new Set(granted.map(s => s.name));
-    const bonus = granted.filter(s => s.grant?.countsAsKnown).length;
-    const spells = context?.maxSpellLevel ? Math.max(0, context.numSelectable - bonus) : 0;
+    const spells = context?.maxSpellLevel ? Math.max(0, classSelections(resolver, data, sub, c.level, mod)) : 0;
     const added = [];
     if (context) {
       for (const extra of character.expandedSpells || []) {
@@ -114,9 +117,12 @@ export function spellSelections(character, classes, resolver, verify) {
     const valid = (picks, options, max) => picks.length <= max &&
       new Set(picks.map(p => p.name)).size === picks.length &&
       picks.every(p => !fixed.has(p.name) && options?.some(s => s.name === p.name && (!p.source || p.source === s.source)));
-    const ok = valid(c.selectedCantrips, context?.cantrips, cantrips) && valid(c.selectedSpells, context?.spells, spells);
+    const wizard = wizardPlan(character, c, resolver, verify);
+    const { limits, errors } = learningPlan(character, c, data, sub, context, resolver, previous);
+    if (verify && errors.length) invalid(errors[0]);
+    const ok = !errors.length && !wizard?.errors.length && valid(c.selectedCantrips, context?.cantrips, cantrips) && valid(c.selectedSpells, context?.spells, spells);
     if (!ok && verify) invalid("Review " + c.name + " spell selections for this class and level.");
-    return { name: c.name, cantrips, spells, ability, mod, ok, added,
+    return { name: c.name, cantrips, spells, ability, mod, ok, added, wizard, limits, errors,
       granted: granted.map(s => ({ name: s.name, source: s.source, level: s.level, origin: s.origin?.sourceName })) };
   });
 }

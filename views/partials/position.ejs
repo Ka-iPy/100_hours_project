@@ -1,0 +1,3 @@
+<% for (const key of ["x","y","z"]) { %>
+  <label class="board-coordinate"><%= key.toUpperCase() %> <input type="number" step="5" min="-10000" max="10000" required data-point="<%= group %>" data-axis="<%= key %>" value="<%= point[key] ?? 0 %>"></label>
+<% } %>

@@ -1,4 +1,6 @@
+import { advanceArtifice } from "./Artifice.js";
 import { bounded, invalid, situation } from "./ConditionEngine.js";
+import { equipmentLocations } from "./EquipmentLocations.js";
 import { spendHitDice } from "./HitDice.js";
 import { recoverItemSpells } from "./ItemMagic.js";
 import { changeCharges } from "./ItemEngine.js";
@@ -11,13 +13,14 @@ const boundaries = [["midnight", 0], ["dawn", 6 * hour], ["dusk", 18 * hour]];
 
 export function timeEvent(char, event) {
   recharge(char, event);
-  for (const entry of char.equipment) {
+  for (const { entry } of equipmentLocations(char)) {
     recoverItemSpells(entry, event);
     if (Number.isInteger(entry.item.charges) && entry.item.charges > 0) changeCharges(entry, event);
   }
 }
 
 export function advanceClock(char, rounds) {
+  if (rounds) advanceArtifice(char, rounds);
   const clock = char.encounter.clock;
   if (!clock) return;
   const end = clock.now + rounds;

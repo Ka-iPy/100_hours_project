@@ -1,7 +1,9 @@
 import { SourceReference, TracedResource } from "../TracedModifier.js";
 import { bounded, invalid } from "./ConditionEngine.js";
+import { craftedItems } from "./EquipmentLocations.js";
 import { revisedClass } from "./Progression.js";
 import { optionPool } from "./CharacterOptions.js";
+import { signatureName } from "./WizardSpells.js";
 import { grantPools } from "./GrantedSpells.js";
 import { subclassPool } from "./classes/subclasses.js";
 import { pools } from "./classes/resources.js";
@@ -63,6 +65,10 @@ export function syncResources(char, loader) {
     if (f.name === "Arcane Shot" && f.source.category === "subclass") register(f.name, 2, "shortRest", f);
     if (f.source.sourceId.endsWith("|TCE") && ["Tireless","Nature's Veil","Favored Foe"].includes(f.name))
       register(f.name, pb, "longRest", f);
+    if (feat && f.name === "Metamagic Adept")
+      register("Sorcery Points (Metamagic Adept)", 2, "longRest", f, 0, "Metamagic only");
+    if (feat && f.name === "Martial Adept" || f.name === "Superior Technique" && f.selectedOption?.source === "TCE")
+      register("Superiority Dice (" + f.name + ")", 1, "shortRest", f, 0, "d6");
     if (feat && f.name === "Lucky") register("Luck Points", char.revised ? pb : 3, "longRest", f);
     if (feat && f.name.startsWith("Magic Initiate")) register(f.name, 1, "longRest", f);
     if (f.name === "Adrenaline Rush") register(f.name, pb, char.revised ? "shortRest" : "longRest", f);
@@ -79,6 +85,9 @@ export function syncResources(char, loader) {
     }
   }
   grantPools(char, register);
+  for (const spell of char.spellbooks.Wizard?.known || []) {
+    if (spell.signature) register(signatureName(spell.name), 1, "shortRest", char.getFeature("Signature Spells"));
+  }
   for (const rule of char.encounter.rulings || []) {
     if (!rule.maximum) continue;
     const key = "catalog|" + rule.id;
@@ -93,6 +102,12 @@ export function syncResources(char, loader) {
   for (const [key, value] of Object.entries(previous)) {
     if (!value.managed && !resources[key]) resources[key] = value;
   }
+  const infusions = resources["Infused Items"];
+  if (infusions && char.encounter.artificeSerial) {
+    infusions.currentUses = Math.max(0, infusions.calculateMax() - craftedItems(char).length);
+    infusions.rechargeType = "equipment";
+    infusions.detail = "Remaining capacity";
+  }
   char.resources = resources;
 }
 
@@ -100,6 +115,7 @@ export function spend(char, name, amount = 1) {
   bounded(amount, -1000, 1000);
   if (!Object.hasOwn(char.resources, name)) invalid("Unknown resource");
   const pool = char.resources[name];
+  if (pool.rechargeType === "equipment") invalid("This capacity depends on your active items.");
   if (pool.currentUses === null) return;
   const next = pool.currentUses - amount;
   if (next < 0 || next > pool.calculateMax()) invalid("Resource limit exceeded");

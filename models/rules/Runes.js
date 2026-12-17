@@ -1,3 +1,4 @@
+import { completedBuild } from "./AdvancementLimits.js";
 import { abilityName, spellReference } from "./AdditionalSpells.js";
 import { invalid } from "./ConditionEngine.js";
 import { grantSpell } from "./GrantedSpells.js";
@@ -20,7 +21,8 @@ export function runeCatalog(loader) {
 export function chooseRunes(resolver, source, previous) {
   const { character: char, loader } = resolver;
   const previousSource = previous?.feats.find(f => f.source?.sourceId === runeShaper)?.source;
-  const existing = label => previousSource && previous.featureSelections[selectionId(previousSource, label)];
+  const base = completedBuild(previous);
+  const existing = label => previousSource && (base?.picks || previous.featureSelections)[selectionId(previousSource, label)];
   const ability = existing(abilityLabel)?.[0];
   const known = existing(runeLabel);
   let casting;
@@ -33,9 +35,9 @@ export function chooseRunes(resolver, source, previous) {
   const picks = [];
   resolver.choose(source, runeLabel, Math.floor(char.calculateProficiencyBonus() / 2), runeCatalog(loader),
     option => picks.push(option));
-  if (known && picks.length && previous.creation?.status === "ready") {
+  if (known && picks.length && base) {
     const lost = known.filter(rune => !picks.some(p => p.name === rune));
-    if (lost.length > char.getTotalLevel() - previous.getTotalLevel()) {
+    if (lost.length > char.getTotalLevel() - base.levelOrder.length) {
       const reason = "Rune Shaper can replace one known rune per new character level.";
       if (!resolver.preview) invalid(reason);
       char.ruleWarnings.push({ reason });

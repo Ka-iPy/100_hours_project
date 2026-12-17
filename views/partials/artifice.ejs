@@ -1,0 +1,89 @@
+<% if (rules.artifice) {
+  const a = rules.artifice;
+  const active = a.active.filter(e => e.index != null);
+  const remaining = name => character.resources[name]?.currentUses || 0;
+  const plans = a.plans.filter(p => !a.active.some(row => row.plan === p.name)); %>
+  <details class="artifice" <%= a.remaining || state.lastArtifice ? "open" : "" %>>
+    <summary><%= a.revised ? "Replicate Magic Item" : "Artificer infusions" %> · <%= a.active.length %> / <%= a.maximum %> active</summary>
+    <div class="rule-line">
+      <progress max="<%= a.maximum %>" value="<%= a.active.length %>" aria-label="Active Artificer items"></progress>
+      <strong><%= a.remaining %> creations left this rest</strong>
+    </div>
+    <% if (state.lastArtifice) { %>
+      <p class="board-result"><%= state.lastArtifice.message %>
+        <% if (state.lastArtifice.expired?.length) { %> · Magic ended for <%= state.lastArtifice.expired.join(", ") %><% } %>
+      </p>
+    <% } %>
+    <% if (a.pending) { %>
+      <p>Finish choosing your <%= a.revised ? "plans" : "infusions" %> in the creator.</p>
+    <% } else if (!a.remaining) { %>
+      <small>Create items after your next long rest.</small>
+    <% } else if (!a.tools) { %>
+      <p>Equip Tinker's Tools and leave one hand available.</p>
+    <% } else if (a.active.length >= a.maximum) { %>
+      <p>At capacity. The next creation ends the magic on the oldest item, <strong><%= a.active[0].name %></strong>.</p>
+    <% } %>
+
+    <% for (const [i, row] of a.active.entries()) { %>
+      <div class="rule-card">
+        <strong><%= row.name %></strong> · <%= row.plan %><%= !i ? " · oldest" : "" %>
+        <% if (row.remaining != null) { %> · Expires in <%= Math.ceil(row.remaining / 10) %> minutes<% } %>
+        <% if (row.index == null) { %><small>Retrieve this item before using it.</small>
+        <% } else { %>
+          <div class="rule-line">
+            <% const slots = a.slots.filter(s => s.available); %>
+            <% if (a.tinker && row.charges < row.max) { %>
+              <label>Spell slot
+                <select data-art-slot>
+                  <% for (const slot of slots) { %>
+                    <option data-book="<%= slot.name %>" value="<%= slot.level %>"><%= slot.name %> · Level <%= slot.level %> · <%= slot.available + " left" %></option>
+                  <% } %>
+                </select>
+              </label>
+              <button type="button" data-act="artifice" data-op="charge" data-index="<%= row.index %>" <%= !slots.length ? "disabled" : "" %>>
+                <%= "Recharge · " + row.charges + " / " + row.max %>
+              </button>
+            <% } %>
+            <% if (a.tinker && ["common", "uncommon", "rare"].includes(row.rarity)) { %>
+              <button type="button" data-act="artifice" data-op="drain" data-index="<%= row.index %>" <%= !remaining("Drain Magic Item") ? "disabled" : "" %>>
+                Drain for a level <%= row.rarity === "common" ? 1 : 2 %> slot
+              </button>
+            <% } %>
+          </div>
+        <% } %>
+      </div>
+    <% } %>
+    <% if (a.tinker) { %><small>Charging or draining uses a bonus action. Draining removes the item and grants a slot until your next long rest. Transmuting uses a Magic action.</small><% } %>
+    <% for (const plan of a.plans) {
+      const make = !a.pending && !fighting && a.tools && a.remaining && !plan.used;
+      const transmute = a.tinker && !a.pending && active.length && remaining("Transmute Magic Item") && plans.includes(plan); %>
+      <div class="artifice-plan">
+        <strong><%= plan.name %></strong> · <%= plan.source %> <%= plan.used ? " · created this rest" : "" %>
+        <% if (make || transmute) { %>
+          <% if (plan.bases.length) { %>
+            <label><%= a.revised ? "Base" : "Object" %>
+              <select data-art-base data-legacy="<%= !a.revised %>" aria-label="<%= plan.name %> base">
+                <% for (const option of plan.bases) { %><option value="<%= option.value %>"><%= option.name %></option><% } %>
+              </select>
+            </label>
+          <% } else if (!a.revised) { %><small>Requires a compatible, empty nonmagical object. Split stacks first.</small><% } %>
+          <% if (plan.resistance) { %>
+            <label>Resistance <select data-art-resist>
+              <% for (const value of a.armorResistances) { %><option><%= value %></option><% } %>
+            </select></label>
+          <% } %>
+          <% if (make && (a.revised || plan.bases.length)) { %>
+            <% if (plan.attune) { %><label><input type="checkbox" data-art-attune> Attune now</label><% } %>
+            <button type="button" data-act="artifice" data-op="make" data-name="<%= plan.name %>"><%= a.revised ? "Create" : "Infuse" %></button>
+          <% } %>
+          <% if (transmute) { %>
+            <label>Transform <select data-art-item>
+              <% for (const item of active) { %><option value="<%= item.index %>"><%= item.name %></option><% } %>
+            </select></label>
+            <button type="button" data-act="artifice" data-op="transmute" data-name="<%= plan.name %>">Transmute</button>
+          <% } %>
+        <% } %>
+      </div>
+    <% } %>
+  </details>
+<% } %>

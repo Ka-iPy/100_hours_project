@@ -170,7 +170,7 @@ export function featureGroups(entity, loader, level = entity.level || 1, owner) 
     const step = rule?.progression;
     if (step) {
       count = Array.isArray(step) ? step[level - 1] :
-        Object.entries(step).filter(([at]) => Number(at) <= level).at(-1)?.[1];
+        Object.entries(step).filter(([at]) => Number(at) <= level).at(-1)?.[1] ?? step["*"];
     }
     if (!Number.isInteger(count) || count < 1) return;
     const options = new Map();
@@ -180,6 +180,12 @@ export function featureGroups(entity, loader, level = entity.level || 1, owner) 
         item = loader?.getOptionalFeatures().find(o => o.name === title && o.source === book);
       }
       if (!item?.name || options.has(item.name)) continue;
+      // The embedded copies omit mechanical fields from the source records.
+      if (["Elemental Disciplines", "Runes"].includes(name) && loader) {
+        const base = item.name.split(" (")[0];
+        const record = loader.getOptionalFeatures(name === "Runes" ? "RN" : "ED").find(o => o.name === base && o.source === item.source);
+        if (record) item = { ...record, name: item.name };
+      }
       const required = item.prerequisite?.map(p => p.level?.level || p.level || 0);
       if (required?.length && required.every(min => min > level)) continue;
       options.set(item.name, {
@@ -188,7 +194,7 @@ export function featureGroups(entity, loader, level = entity.level || 1, owner) 
       });
     }
     if (options.size) groups.push({
-      id: "feature_choice_" + name, name, type: "FEATURE", count,
+      id: "feature_choice_" + name, name, type: "FEATURE", count, progression: step,
       options: [...options.values()], description: formatEntries(entity.entries),
     });
   }
@@ -234,7 +240,7 @@ export function featureGroups(entity, loader, level = entity.level || 1, owner) 
     const table = owner.classTableGroups?.find(t => t.colLabels?.includes("Weapon Mastery"));
     const count = Number(table?.rows[level - 1]?.[table.colLabels.indexOf("Weapon Mastery")] || 2);
     const options = loader.items.filter(item => {
-      if (item.source !== "XPHB" || !item.mastery?.every(m => typeof m === "string") || !item.weaponCategory) return false;
+      if (!item.weapon || item.source !== "XPHB" || !item.mastery?.every(m => typeof m === "string") || !item.weaponCategory) return false;
       if (owner.name === "Barbarian") return item.type === "M|XPHB";
       if (owner.name === "Rogue" && item.weaponCategory === "martial") {
         return item.property?.some(p => ["L|XPHB", "F|XPHB"].includes(p));
@@ -246,5 +252,18 @@ export function featureGroups(entity, loader, level = entity.level || 1, owner) 
     })), count);
   }
   walk(entity, entity.name);
+  if (loader) {
+    // Feats and Superior Technique use a wildcard instead of an unlock
+    // level. The legacy Champion points back to the Fighter's list in prose.
+    const rules = (entity.optionalfeatureProgression || []).filter(p => p.progression?.["*"]);
+    if (entity.name === "Additional Fighting Style" && entity.source === "PHB") {
+      rules.push(...progression.filter(p => p.name === "Fighting Style"));
+    }
+    for (const rule of rules) {
+      const entries = rule.featureType.flatMap(type => loader.getOptionalFeatures(type))
+        .filter(o => o.source !== "XPHB");
+      add(entity.name === "Additional Fighting Style" ? entity.name : rule.name, entries, 1, rule);
+    }
+  }
   return groups;
 }

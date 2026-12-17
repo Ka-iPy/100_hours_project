@@ -123,5 +123,6 @@ if (process.argv.includes("--sweep")) {
       throw new Error("Unreadable feature in " + hero.getPrimaryClass().className);
     }
   }
-  console.log("Preview builds", cases.length, "Choices needing more proficiencies in sample builds", [...insufficient]);
+  if (insufficient.size) throw new Error("Too few eligible choices in sample builds · " + [...insufficient].join(", "));
+  console.log(cases.length, "preview builds have enough choices after dependent grants.");
 }

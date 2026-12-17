@@ -1,0 +1,57 @@
+<% if (rules.study) { const study = rules.study; %>
+  <details class="study-spells">
+    <summary>Study spells · <%= (study.cp / 100).toLocaleString("en-US") %> gp available</summary>
+    <% for (const book of study.books) { %>
+      <div class="study-book" data-study="<%= book.name %>" data-coins="<%= study.cp %>">
+        <strong><%= book.name %><%= book.list ? " · " + book.list : "" %></strong>
+        <div class="rule-line">
+          <label>New spell
+            <select data-study-spell>
+              <% for (const spell of book.choices) { %>
+                <option value="<%= spell.name %>" data-source="<%= spell.source %>" data-level="<%= spell.level %>"
+                  data-price="<%= spell.gp %>" data-minutes="<%= spell.minutes %>" data-benefits="<%= spell.benefits.join(", ") %>">L<%= spell.level %> · <%= spell.name %> · <%= spell.source %></option>
+              <% } %>
+            </select>
+          </label>
+          <% if (study.scrolls.length && book.name === "Wizard") { %>
+            <label>Source
+              <select data-study-scroll>
+                <option value="">Written spell</option>
+                <% for (const scroll of study.scrolls) { %>
+                  <option data-level="<%= scroll.level %>" value="<%= scroll.index %>"><%= scroll.name %></option>
+                <% } %>
+              </select>
+            </label>
+          <% } %>
+        </div>
+        <p data-study-terms aria-live="polite"></p>
+        <div class="rule-line">
+          <label><input type="checkbox" data-study-access> <span data-study-confirm></span></label>
+          <button type="button" data-act="transcribe" disabled>Pay and study</button>
+        </div>
+      </div>
+    <% } %>
+    <% if (study.mastery.length) { %>
+      <h4>Spell Mastery · 8 hours of study</h4>
+      <div class="rule-line">
+        <% for (const list of study.mastery) { %>
+          <label>Level <%= list.level %>
+            <select data-study-mastery>
+              <option value="">Keep <%= list.name %></option>
+              <% for (const spell of list.options) { %><option><%= spell.name %></option><% } %>
+            </select>
+          </label>
+        <% } %>
+        <button type="button" data-act="studyMastery">Study new mastery</button>
+      </div>
+    <% } %>
+  </details>
+<% } %>
+<% if (state.lastStudy) { const result = state.lastStudy; %>
+  <p>Last study · <%= result.name %> · <%= result.minutes %> min
+    <% if (result.exchanges) { %> · <%= result.exchanges.map(e => e.from + " → " + e.to).join(", ") %><% } else { %>
+      · <%= result.gp %> gp · <%= result.success ? "Learned" : "Failed" %>
+      <% if (result.scroll) { %> · <%= result.scroll %> consumed · Arcana <%= result.check.total %> against DC <%= 10 + result.level %><% } %>
+    <% } %>
+  </p>
+<% } %>

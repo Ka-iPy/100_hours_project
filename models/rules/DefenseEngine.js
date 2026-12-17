@@ -1,5 +1,5 @@
-import { rollDice } from "./CatalogEngine.js";
-import { bounded, invalid, situation } from "./ConditionEngine.js";
+import { randomDie, rollDice } from "./CatalogEngine.js";
+import { bounded, damageTypes, invalid, situation } from "./ConditionEngine.js";
 import { harmAtZero } from "./Life.js";
 import { absorbFormDamage } from "./Forms.js";
 import { evaluate } from "./ModifierEngine.js";
@@ -59,52 +59,92 @@ export function defenses(char) {
     project: !!s.feature("Projected Ward") && !s.incapable && s.reactionTurn !== s.turn };
 }
 
+// All parts of a hit share one reaction, one ward, one death-save event
+// and one concentration check. Resistances are resolved per damage type.
 export function takeDamage(char, action) {
+  return damagePacket(char, [{ amount: bounded(action.amount, 1, 100000), type: char.encounter.damage }], action);
+}
+
+export function damagePacket(char, parts, action = {}, die = randomDie) {
   const state = char.encounter;
   const s = situation(char);
-  const { immune, resist, vulnerable, effectiveHP } = evaluate(char);
+  const { effectiveHP } = evaluate(char);
   const { reaction, rescue } = action;
   const available = defenses(char);
   if (reaction && !available.reactions.includes(reaction)) invalid("Reaction unavailable");
   if (rescue && !available.rescues.includes(rescue)) invalid("Survival feature unavailable");
-  let amount = bounded(action.amount, 1, 100000);
-  const steps = [amount + " " + s.damage];
+  const groups = new Map();
+  for (const part of parts) {
+    if (!damageTypes.includes(part.type)) invalid("Choose a damage type.");
+    groups.set(part.type, (groups.get(part.type) || 0) + bounded(part.amount, 0, 100000));
+  }
+  const values = [...groups].map(([type, amount]) => ({ type, amount }));
+  const total = () => values.reduce((n, v) => n + v.amount, 0);
+  const subtract = n => {
+    for (const v of values) {
+      const reduction = Math.min(v.amount, n);
+      v.amount -= reduction;
+      n -= reduction;
+    }
+  };
+  const halve = () => {
+    let carry = 0;
+    for (const v of values) {
+      const amount = v.amount + carry;
+      v.amount = Math.floor(amount / 2);
+      carry = amount % 2;
+    }
+  };
+  const steps = values.map(v => v.amount + " " + v.type);
   let roll;
   if (action.dexSave) {
     if (!["passed","failed"].includes(action.dexSave)) invalid("Invalid Dexterity save");
     const passed = action.dexSave === "passed";
     if (reaction && (reaction !== "Shield Master" || !passed)) invalid("Choose a compatible reaction for a Dexterity save");
     const evade = s.feature("Evasion") && (!char.revised || !s.incapable) || s.feature("Leading Evasion") && !s.incapable;
-    if (passed && (evade || reaction)) amount = 0;
-    else if (passed || evade) amount = Math.floor(amount / 2);
-    steps.push((reaction || (evade ? "Evasion" : "Dexterity save")) + " · " + action.dexSave + " → " + amount);
+    if (passed && (evade || reaction)) subtract(total());
+    else if (passed || evade) halve();
+    steps.push((reaction || (evade ? "Evasion" : "Dexterity save")) + " · " + action.dexSave + " → " + total());
   } else if (reaction === "Shield Master") invalid("Requires a successful Dexterity save for half damage");
   else if (reaction) {
-    let reduction;
-    if (reaction === "Uncanny Dodge") reduction = Math.ceil(amount / 2);
-    else if (reaction === "Slow Fall") reduction = 5 * char.getClassLevel("Monk");
+    if (reaction === "Uncanny Dodge") halve();
+    else if (reaction === "Slow Fall") subtract(5 * char.getClassLevel("Monk"));
     else {
       const deflect = reaction === "Deflect Attacks";
-      roll = { title: reaction, ...rollDice(deflect ? "1d10" : "1d12") };
-      reduction = roll.total + char.abilityScores.getModifier(deflect ? "dexterity" : "constitution") +
-        (deflect ? char.getClassLevel("Monk") : 0);
+      roll = { title: reaction, ...rollDice(deflect ? "1d10" : "1d12", die) };
+      subtract(Math.max(0, roll.total + char.abilityScores.getModifier(deflect ? "dexterity" : "constitution") +
+        (deflect ? char.getClassLevel("Monk") : 0)));
     }
-    amount = Math.max(0, amount - Math.max(0, reduction));
-    steps.push(reaction + " → " + amount);
+    steps.push(reaction + " → " + total());
   }
-  const reduction = state.effects.find(e => e.key === "Resistance" && e.source === "XPHB" && e.choice === s.damage);
   let resistanceRoll;
-  if (amount && !immune && reduction && state.resistanceTurn !== state.turn) {
-    resistanceRoll = rollDice("1d4");
-    amount = Math.max(0, amount - resistanceRoll.total);
-    steps.push("Resistance −" + resistanceRoll.total);
+  for (const v of values) {
+    const probe = Object.create(char);
+    probe.encounter = { ...state, damage: v.type };
+    const { immune, resist, vulnerable } = evaluate(probe);
+    const reduction = state.effects.find(e => e.key === "Resistance" && e.source === "XPHB" && e.choice === v.type);
+    if (v.amount && !immune && reduction && !resistanceRoll && state.resistanceTurn !== state.turn) {
+      resistanceRoll = rollDice("1d4", die);
+      v.amount = Math.max(0, v.amount - resistanceRoll.total);
+      steps.push("Resistance −" + resistanceRoll.total);
+    }
+    v.immune = immune;
+    v.resist = resist && !parts.some(p => p.type === v.type && p.ignoreResistance);
+    v.vulnerable = vulnerable;
   }
-  const adjust = n => immune ? 0 : (resist ? Math.floor(n / 2) : n) * (vulnerable ? 2 : 1);
-  if (char.revised) amount = adjust(amount);
-  const ward = s.feature("Arcane Ward") ? Math.min(state.ward || 0, amount) : 0;
-  amount -= ward;
+  const adjust = () => {
+    for (const v of values) {
+      const before = v.amount;
+      v.amount = v.immune ? 0 : (v.resist ? Math.floor(before / 2) : before) * (v.vulnerable ? 2 : 1);
+      if (before !== v.amount) steps.push(v.type + " → " + v.amount);
+    }
+  };
+  if (char.revised) adjust();
+  const ward = s.feature("Arcane Ward") ? Math.min(state.ward || 0, total()) : 0;
+  subtract(ward);
   if (ward) steps.push("Arcane Ward absorbed " + ward);
-  if (!char.revised) amount = adjust(amount);
+  if (!char.revised) adjust();
+  const amount = total();
   const concentration = state.effects.find(e => e.concentration);
   if (amount && concentration && state.concentrationDC) invalid("Resolve the pending concentration save first");
   const temp = Math.min(char.tempHitPoints, amount);
@@ -146,4 +186,5 @@ export function takeDamage(char, action) {
   if (temp) steps.push("Temporary HP absorbed " + temp);
   steps.push(amount + " damage taken", char.currentHitPoints + " HP left");
   state.lastDefense = steps.join(" · ");
+  return { amount, ward, temp, parts: values, steps, hp: char.currentHitPoints };
 }

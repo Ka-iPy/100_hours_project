@@ -112,3 +112,40 @@
 }
 .gear-summary { font-size: .9rem; line-height: 1.5; color: #c6c7d9; margin: .7rem 0; overflow-wrap: anywhere; }
 #equipmentSummary .choice-budget { position: static; }
+#wizard-preparations { padding: 1rem; margin: .75rem 0; background: var(--obsidian-panel); border-radius: .65rem; }
+#wizard-preparations h3, #wizard-preparations output { font-weight: 650; }
+#wizard-preparations progress { width: 100%; accent-color: var(--obsidian-accent); }
+#wizard-preparations p { margin-block: .5rem; font-size: .85rem; }
+.wizard-picks { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: .5rem; margin-block: .7rem; }
+.wizard-picks > div { display: grid; gap: .3rem; padding: .5rem; background: var(--obsidian-sidebar); border-radius: .35rem; }
+.wizard-picks label { cursor: pointer; }
+.wizard-picks input[type=checkbox] { width: auto; }
+
+#spell-limits:not([hidden]) { display: flex; gap: .4rem; flex-wrap: wrap; margin-block: .75rem; }
+.spell-limit { border: 1px solid #506381; border-radius: .5rem; color: #ade2ff; background: #152437; font-size: .78rem; padding: .35rem .55rem; }
+.spell-limit[data-state="full"] { border-color: #437665; color: #86efac; }
+.spell-limit[data-state="invalid"] { border-color: #b94c51; color: #ffafaf; }
+.spell-card:disabled { cursor: not-allowed; filter: saturate(.5); }
+.spell-limit-note { display: block; margin-top: .3rem; color: #f6c682; font-size: .72rem; line-height: 1.3; }
+.spell-summary-chip.unavailable { border-color: #b94c51; color: #ffafaf; }
+.choice-group .choice-limit {
+  display: inline-block;
+  background: #342b50;
+  color: #ece7ff;
+  font-size: .79rem;
+  border-radius: 6px;
+  padding: 4px 8px;
+  margin: 5px 6px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+.choice-group .choice-limit[data-invalid="true"] { background: #692534; color: #fff; }
+.choice-group .choice-search {
+  display: block;
+  width: 100%;
+  background: #11101c;
+  border: 1px solid #65578c;
+  border-radius: 6px;
+  padding: 7px 10px;
+  color: #fff;
+  margin-top: 9px;
+}

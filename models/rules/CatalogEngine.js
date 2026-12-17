@@ -6,6 +6,7 @@ import { Equipment } from "../Character.js";
 import { SourceReference } from "../TracedModifier.js";
 import { rollTables } from "./Tables.js";
 import { purchase } from "./Trade.js";
+import { ruleEvidence } from "./RuleEvidence.js";
 import { catalog } from "./Coverage.js";
 import { prerequisites } from "./PrerequisiteEngine.js";
 import { bounded, invalid } from "./ConditionEngine.js";
@@ -25,6 +26,12 @@ export function ruleIndex(loader) {
     const hash = createHash("sha256").update(JSON.stringify(identity)).digest("hex").slice(0, 24);
     let id = hash;
     for (let i = 2; entries.has(id); i++) id = hash + "-" + i;
+    const evidence = ruleEvidence(id, entity);
+    if (evidence) {
+      row.evidence = evidence;
+      row.status = evidence.status === "verified" ? "automated" : "partial";
+      row.reason = evidence.summary ?? "Catalog entry changed. Review the previous evidence.";
+    }
     const title = [row.name, row.parent === row.name ? null : row.parent, parent.subclassShortName,
       row.owner, row.level && "L" + row.level, row.source, row.collection].filter(Boolean).join(" · ");
     entries.set(id, { id, title, row, parent, entity, search: title.toLowerCase() });
@@ -44,12 +51,14 @@ export function rollExpressions(text) {
   return [...rolls];
 }
 
-export function rollDice(expression) {
+export const randomDie = sides => randomInt(1, sides + 1);
+
+export function rollDice(expression, roll = randomDie) {
   const match = /^(\d{0,2})d(\d{1,3})([+-]\d{1,3})?$/.exec(expression);
   if (!match) invalid("Invalid dice expression");
   const count = bounded(Number(match[1] || 1), 1, 99);
   const sides = bounded(Number(match[2]), 1, 999);
-  const dice = Array.from({ length: count }, () => randomInt(1, sides + 1));
+  const dice = Array.from({ length: count }, () => roll(sides));
   return { expression, dice, total: dice.reduce((sum, n) => sum + n, Number(match[3] || 0)) };
 }
 

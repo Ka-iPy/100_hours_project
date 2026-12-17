@@ -1,7 +1,12 @@
+import { choosePlans } from "./rules/ArtificerPlans.js";
+import { checkReplacements, checkUnlocks } from "./rules/AdvancementLimits.js";
+import { chooseElement, featChoices, featLimit, importAdvancements } from "./rules/FeatRules.js";
 import { chooseTraining, lineageOptions } from "./rules/Origins.js";
 import { originBenefits } from "./rules/OriginPassives.js";
 import { chooseRunes } from "./rules/Runes.js";
+import { chooseMasteries } from "./rules/Mastery.js";
 import { chooseForms } from "./rules/Forms.js";
+import { applyGroup, finishInvocations } from "./rules/OptionalFeatures.js";
 import { featureCost } from "./rules/FeatureActions.js";
 import { prerequisites } from "./rules/PrerequisiteEngine.js";
 import { ABILITY_ABBREVS, Equipment, TracedFeature, Spellbook } from "./Character.js";
@@ -58,7 +63,8 @@ export class FeatureResolver {
     this.character = character;
     this.builder = builder;
     this.loader = builder.loader;
-    this.selections = selections;
+    this.selections = { ...selections };
+    this.importedSlots = new Set();
     this.preview = preview;
     this.ids = new Set();
     this.groups = new Set();
@@ -79,16 +85,20 @@ export class FeatureResolver {
     const availableOptions = options.map(o => {
       if (typeof o === "string") return { name: o };
       const entry = { name: o.name, source: o.source, description: o.description };
+      if (o.repeatable) entry.repeatable = true;
       const conditions = o.entity?.prerequisite;
       if (conditions?.length && !conditions.every(p => p.optionalfeature)) {
         const test = prerequisites(this.character, conditions, this.context);
         if (!test.ok) entry.hint = test.reason;
       }
       if (conditions?.length && conditions.every(p => p.optionalfeature)) {
-        entry.requires = conditions.map(p => p.optionalfeature.map(key => {
-          const name = key.split("|")[0];
-          return names.get(name.toLowerCase()) || name;
-        }));
+        const unmet = conditions.filter(p => !prerequisites(this.character, [{ optionalfeature: p.optionalfeature }], this.context).ok);
+        if (unmet.length === conditions.length) {
+          entry.requires = unmet.map(p => p.optionalfeature.map(key => {
+            const name = key.split("|")[0];
+            return names.get(name.toLowerCase()) || name;
+          }));
+        }
       }
       return entry;
     });
@@ -101,30 +111,44 @@ export class FeatureResolver {
       parent.availableOptions = availableOptions.map(({ name, source }) => ({ name, source }));
     }
     const selected = this.selections[id];
-    const missingDependency = Array.isArray(selected) && availableOptions.some(o =>
-      selected.includes(o.name) && o.requires && !o.requires.some(group => group.every(name => selected.includes(name))));
-    if (missingDependency && this.preview) {
-      choice.warning = "This combination needs a prerequisite. Review the selected invocations.";
+    const byName = new Map(availableOptions.map(o => [o.name, o]));
+    let valid = [];
+    if (Array.isArray(selected)) {
+      valid = selected.slice(0, count).filter((name, i) => byName.has(name) &&
+        (byName.get(name).repeatable || selected.indexOf(name) === i));
+      // Removing a prerequisite can invalidate more than one link.
+      let prior;
+      do {
+        prior = valid.length;
+        valid = valid.filter(name => {
+          const required = byName.get(name).requires;
+          return !required || required.some(group => group.every(key => valid.includes(key)));
+        });
+      } while (valid.length < prior);
     }
-    if (missingDependency || !Array.isArray(selected) || selected.length !== count || new Set(selected).size !== count ||
-        selected.some(name => !availableOptions.some(o => o.name === name))) {
-      if (!this.preview && Object.hasOwn(this.selections, id)) invalid(featureName);
+    if (Object.hasOwn(this.selections, id) && (!Array.isArray(selected) || selected.length !== valid.length)) {
+      if (!this.preview) invalid(featureName);
+      choice.warning = "Review the available options and prerequisites. Invalid choices were removed.";
+    }
+    if (valid.length < count) {
+      if (!this.preview && selected && (!this.allowPartial || !valid.length)) invalid(featureName);
       this.character.addPendingSelection({
-        ...choice, availableOptions: availableOptions.map(({ description, ...option }) => option),
+        ...choice, count: count - valid.length, selected: valid,
+        availableOptions: availableOptions.map(({ description, ...option }) => option),
       });
       return;
     }
-    const chosen = selected.map(name => options[availableOptions.findIndex(o => o.name === name)]);
+    const chosen = valid.map(name => options[availableOptions.findIndex(o => o.name === name)]);
     for (const option of chosen) {
       const requirement = (option.entity || option.feat)?.prerequisite;
       if (!requirement) continue;
       if (requirement.some(p => p.pact || p.spell)) {
-        this.deferred.push({ requirement, choice, option, selected: selected.filter(name => name !== option.name) });
+        this.deferred.push({ requirement, choice, option, selected: valid.filter(name => name !== option.name) });
         continue;
       }
       const test = prerequisites(this.character, requirement, { ...this.context,
         level: option.feat ? source.characterLevel || source.level || 1 : undefined,
-        selected: selected.filter(name => name !== option.name) });
+        selected: valid.filter(name => name !== option.name) });
       if (test.ok) continue;
       const reason = option.name + " · " + test.reason;
       if (!this.preview && !test.manual) throw Object.assign(new Error(reason), { status: 400 });
@@ -132,8 +156,8 @@ export class FeatureResolver {
       this.character.ruleWarnings.push({ reason, manual: test.manual });
     }
     for (const option of chosen) apply(option);
-    if (parent) parent.selectedOption = selected;
-    this.character.featureSelections[id] = selected;
+    if (parent) parent.selectedOption = valid;
+    this.character.featureSelections[id] = valid;
   }
 
   proficiencies(data, source) {
@@ -194,15 +218,7 @@ export class FeatureResolver {
   }
 
   featOptions(categories, level) {
-    const char = this.character;
-    return this.loader.getFeats().filter(f => {
-      if (f.source !== "XPHB" || !categories.includes(f.category)) return false;
-      if (["Ability Score Improvement", "Magic Initiate"].includes(f.name)) return false;
-      const duplicate = char.feats.some(existing => existing.name === f.name) && f.name !== "Skilled";
-      const test = prerequisites(char, f.prerequisite, { ...this.context, level });
-      if (duplicate || !test.ok) char.lockedChoices.push({ name: f.name, level, reason: duplicate ? "Already selected" : test.reason });
-      return !duplicate && test.ok;
-    }).map(feat => ({ name: feat.name, feat, description: this.builder.formatEntries(feat.entries) }));
+    return featChoices(this, categories, level);
   }
 
   addFeat(feat, source) {
@@ -216,17 +232,11 @@ export class FeatureResolver {
   advancement(feature) {
     const { source, name } = feature;
     const modes = [[2], [1, 1]].map(weights => ({ choose: { weighted: { from: abilities, weights } } }));
-    if (!this.character.revised && !this.legacySlots) return this.ability(modes, source, feature);
+    const imported = this.importedSlots.has(selectionId(source, name + " or feat"));
+    if (!this.character.revised && !this.legacySlots && !imported) return this.ability(modes, source, feature);
     const at = source.characterLevel ?? source.level;
-    const categories = name === "Epic Boon" ? ["EB", "G", "O"] : ["G", "O"];
-    const options = this.legacySlots ? this.loader.getFeats().filter(f => {
-      if (f.source !== "PHB") return false;
-      const test = prerequisites(this.character, f.prerequisite, { ...this.context, level: at });
-      const duplicate = this.character.feats.some(other => f.name === other.name) && !f.repeatable;
-      if (!test.ok || duplicate) this.character.lockedChoices.push({ name: f.name, level: at, reason: duplicate ? "Already selected" : test.reason });
-      return test.ok && !duplicate;
-    }).map(feat => ({ name: feat.name, feat, description: this.builder.formatEntries(feat.entries) }))
-      : this.featOptions(categories, at);
+    const categories = name === "Epic Boon" ? ["EB", "G", "D", "O"] : ["G", "D", "O"];
+    const options = this.featOptions(this.character.revised ? categories : null, at);
     const increases = allocations(modes).filter(o => Object.entries(o.bonuses)
       .every(([key, value]) => this.character.abilityScores.getTotal(key) + value <= 20));
     this.choose(source, name + " or feat", 1, [...increases, ...options], option => {
@@ -337,7 +347,7 @@ export class FeatureResolver {
       l => prof.addLanguage(l, source));
   }
 
-  selectedBenefit(group, option, source) {
+  selectedBenefit(group, option, source, casting) {
     const { name } = option;
     const char = this.character;
     const prof = char.proficiencies;
@@ -366,14 +376,14 @@ export class FeatureResolver {
         innate: name === "Forest Gnome" ? { 1: { daily: { 1: ["speak with animals|xphb"] } } } : {},
       }] }, source);
     }
-    if (option.entity.additionalSpells) {
-      const lists = option.entity.additionalSpells.map(list => ({
-        ...list, ability: list.ability || (group === "Eldritch Invocations" ? "cha" : undefined),
+    if (option.entity.additionalSpells || option.entity.skillProficiencies || option.entity.toolProficiencies) {
+      const lists = option.entity.additionalSpells?.map(list => ({
+        ...list, ability: casting ?? list.ability ?? (group === "Eldritch Invocations" ? "cha" : undefined),
       }));
       this.grants({ ...option.entity, selectedBenefit: true, additionalSpells: lists }, source);
     }
-    if (name === "Lessons of the First Ones") {
-      this.choose(source, "Origin feat", 1, this.featOptions(["O"], 1), option => this.addFeat(option.feat, source));
+    if (name === "Gift of the Depths") {
+      char.traitGrants.push({ key: "swim", value: "Walking speed", source }, { key: "waterBreathing", value: true, source });
     }
     if (name === "Devil's Sight") char.traitGrants.push({ key: "Devil's Sight", value: 120, source });
     if (name === "Blind Fighting") char.traitGrants.push({ key: "blindsight", value: 10, source });
@@ -382,6 +392,7 @@ export class FeatureResolver {
   grants(data, source) {
     if (!data) return;
     const char = this.character;
+    chooseElement(this, data, source);
     this.ability(data.ability || [], source);
     data = chooseTraining(this, data, source);
     const prof = char.proficiencies;
@@ -414,8 +425,9 @@ export class FeatureResolver {
           else if (type !== "Languages") replacements++;
         }
       }
-      if (replacements) {
-        this.choose(source, "Replacement " + type.toLowerCase(), replacements, pool.filter(n => !has(n)), add);
+      if (replacements && !(type === "Skills" && data.name === "Boon of Skill" && data.source === "XPHB")) {
+        const choices = pool.filter(n => !has(n));
+        if (choices.length) this.choose(source, "Replacement " + type.toLowerCase(), Math.min(replacements, choices.length), choices, add);
       }
     }
     for (const [key, value] of (data.senses || []).flatMap(Object.entries)) char.traitGrants.push({ key, value, source });
@@ -435,7 +447,7 @@ export class FeatureResolver {
     }
     if (data.feats?.length > 1) {
       const feats = data.feats.flatMap(row => Object.keys(row).map(key => this.loader.getFeat(...key.split("|")))).filter(Boolean);
-      this.choose(source, "Feat", 1, feats.map(feat => ({ name: feat.name, feat,
+      this.choose(source, "Feat", 1, feats.filter(f => !featLimit(char, f)).map(feat => ({ name: feat.name, feat,
         description: this.builder.formatEntries(feat.entries) })), option =>
         this.builder.applyFeatToCharacter(char, option.name, SourceReference.feat(option.name, option.feat.source, source.sourceId)));
     }
@@ -455,7 +467,7 @@ export class FeatureResolver {
         continue;
       }
       if (row.any || limit) this.choose(source, "Feat", row.any || limit.count || 1, this.loader.getFeats()
-        .filter(f => (!this.legacySlots || f.source !== "XPHB") && (!limit || limit.category.includes(f.category))).map(feat =>
+        .filter(f => (!this.legacySlots || !f.category) && (!limit || limit.category.includes(f.category)) && !featLimit(char, f)).map(feat =>
         ({ name: feat.name + " (" + feat.source + ")", feat })), o => grant(o.feat));
     }
     if (data.name === "Rune Shaper" && data.source === "BGG") return chooseRunes(this, source, this.previous);
@@ -483,7 +495,9 @@ export class FeatureResolver {
   resolve(options, race, subrace) {
     const char = this.character;
     this.previous = options.previous;
+    this.allowPartial = options.saveDraft === true;
     this.legacySlots = options.ruleset === "2014";
+    importAdvancements(this, options.classes || []);
     this.context = { loader: this.loader, spells: (options.classes || []).flatMap((c, i) => [
       ...((!i && options.selectedCantrips) || c.selectedCantrips || []),
       ...((!i && options.selectedSpells) || c.selectedSpells || []),
@@ -580,6 +594,10 @@ export class FeatureResolver {
       const cls = char.classes.find(c => c.className === data.className);
       const owner = data.subclassShortName ? this.loader.getSubclass(data.className, cls.subclassName, cls.subclassSource || cls.classSource, cls.classSource)
         : cls && this.loader.getClass(cls.className, cls.classSource);
+      if (name === "Replicate Magic Item" && cls?.className === "Artificer" && data.source === "EFA") {
+        checkUnlocks(this, choosePlans(this, cls, feature), cls, source);
+        continue;
+      }
       if (name === "The Genie" && data.source === "TCE") {
         const kinds = { Dao: "bludgeoning", Djinni: "thunder", Efreeti: "fire", Marid: "cold" };
         this.choose(source, "Genie Kind", 1, Object.keys(kinds), kind => {
@@ -636,10 +654,7 @@ export class FeatureResolver {
           else char.proficiencies.addSkillProficiency(skill, "expertise", source);
         }, feature);
       }
-      if (["Ability Score Improvement", "Epic Boon"].includes(name) && cls &&
-          !options.classes.find(c => c.name === cls.className)?.asiSelections?.some?.(a => a.level === data.level)) {
-        this.advancement(feature);
-      }
+      if (["Ability Score Improvement", "Epic Boon"].includes(name) && cls) this.advancement(feature);
       if (name === "Student of War" && cls) {
         if (data.source === "XPHB") {
           const start = this.loader.getClass(cls.className, cls.classSource).startingProficiencies;
@@ -647,29 +662,23 @@ export class FeatureResolver {
         }
         this.proficiencies({ toolProficiencies: [{ anyArtisansTool: 1 }] }, source);
       }
+      if (name === "Weapon Mastery" && data.source === "XPHB") continue;
       for (const group of featureGroups(data, this.loader, cls?.level || char.getTotalLevel(), owner)) {
         // Subclass introductions often embed the same block as the child feature.
-        const key = JSON.stringify([data.className, data.level, group.options.map(o => o.name)]);
+        const key = JSON.stringify([data.className, data.level, data.subclassShortName, group.options.map(o => o.name)]);
         if (this.groups.has(key)) continue;
         if (cls && data.subclassShortName && name === cls.subclassName &&
             cls.features.some(f => f !== feature && f.name === group.name && f.source.level === data.level)) continue;
         this.groups.add(key);
-        this.choose(source, group.name, group.count, group.options, option => {
-          const child = new TracedFeature({ name: option.name, description: option.description, source });
-          const cost = featureCost(option.entity?.consumes);
-          if (cost) child.addEffect({ type: "consume", ...cost });
-          child.selectedOption = { name: option.name, source: option.source };
-          char.addFeature(child);
-          this.selectedBenefit(group.name, option, source);
-          for (const value of option.entity.resist || []) {
-            if (typeof value === "string") char.traitGrants.push({ key: "resist", value, source });
-          }
-        }, feature);
+        applyGroup(this, group, feature, cls);
       }
     }
     if (char.classes.length > 1) joinThrough(char.getTotalLevel());
     classSpellGrants(this);
     // Pact Boon appears after Invocations in the legacy class table.
+    chooseMasteries(this);
+    finishInvocations(this);
+    if (!options.reconsider) checkReplacements(this, options.classes || []);
     for (const { requirement, choice, option, selected } of this.deferred) {
       const test = prerequisites(char, requirement, { ...this.context, selected });
       if (test.ok) continue;

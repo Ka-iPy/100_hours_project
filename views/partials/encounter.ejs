@@ -1,0 +1,156 @@
+<% const board = rules.board;
+   const current = board?.actors.find(a => a.id === board.active);
+   const nameOf = id => board?.actors.find(a => a.id === id)?.name || id;
+   const coords = pos => [pos.x, pos.y, pos.z].join(", ");
+   const setup = board?.phase === "setup";
+   const active = board?.phase === "acting";
+   const order = board?.order.length ? board.order.map(id => board.actors.find(a => a.id === id)).filter(Boolean) : board?.actors;
+   const summary = board?.actors.map(({id,name,distance,cover,visible,type,willing,role,hp}) =>
+     ({id,name,distance,cover,visible,type,willing,role,hp})); %>
+<section class="encounter" id="encounter" aria-labelledby="encounter-heading" data-actors="<%= JSON.stringify(summary || []) %>">
+  <div class="rule-line board-title">
+    <h3 id="encounter-heading">Encounter<%= board ? " · " + board.actors.length + " / 32 participants" : "" %></h3>
+    <% if (!board) { %>
+      <button type="button" data-act="board" data-op="open">Set up encounter</button>
+    <% } else { %>
+      <details>
+        <summary>Finish encounter</summary>
+        <p>This clears participants, positions and effects linked to them. Your HP, spent resources and action history stay on the sheet.</p>
+        <button type="button" data-act="board" data-op="close">Clear encounter</button>
+      </details>
+    <% } %>
+  </div>
+  <% if (board) { %>
+    <% if (setup) { %>
+      <p>Enter positions in feet on a five-foot grid. Leave initiative blank to roll. Ties use Dexterity, then the order participants joined.</p>
+      <div class="rule-card" data-scope>
+        <div class="rule-grid">
+          <label>Search creatures <input id="creature-filter" type="search" placeholder="Name or type"></label>
+          <label>Creature <select id="creature-select" data-param="name">
+            <% for (const m of board.monsters) { %>
+              <option data-source="<%= m.source %>" value="<%= m.name %>"><%= m.name %> · <%= m.source %> · CR <%= m.cr %> · <%= m.type %></option>
+            <% } %>
+          </select></label>
+          <label>Role <select data-param="role" id="creature-role">
+            <% for (const role of ["enemy","ally","companion","summon"]) { %><option value="<%= role %>"><%= label(role) %></option><% } %>
+          </select></label>
+          <label>Display name <input data-param="alias" maxlength="80" placeholder="Optional"></label>
+        </div>
+        <div class="rule-line">
+          <%- include("position", { group: "position", point: {x: board.actors.length * 5, y:0, z:0} }) %>
+          <button type="button" data-act="board" data-op="add" <%= board.actors.length >= 32 ? "disabled" : "" %>>Add participant</button>
+        </div>
+      </div>
+    <% } else { %>
+      <div class="turn-order" aria-label="Initiative order">
+        <% for (const a of order) { %>
+          <a href="#card-<%= a.id %>" <%- a.id === board.active ? 'aria-current="step"' : "" %>><%= a.initiative %> · <%= a.name %></a>
+        <% } %>
+      </div>
+      <div class="rule-line">
+        <% if (active) { %>
+          <strong><%= current.name %>’s turn</strong>
+          <button type="button" data-act="board" data-op="endTurn" <%= board.interrupt ? "disabled" : "" %>>End turn</button>
+          <% if (rules.spells.length) { %><a href="#cast-heading">Go to spells</a><% } %>
+        <% } else { %>
+          <strong><%= current?.name || "Participant" %> finished this turn</strong>
+          <button type="button" data-act="board" data-op="next">Start next turn</button>
+        <% } %>
+      </div>
+    <% } %>
+    <% if (state.lastAction) { const last = state.lastAction; %>
+      <div class="board-result" role="status">
+        <strong><%= label(last.op) %></strong>
+        <%- include("encounter_result", { result: last.result, nameOf }) %>
+      </div>
+    <% } %>
+    <% if (active && board.interrupt) {
+      const reacting = board.actors.find(a => a.id === board.interrupt.reactors[0]); %>
+      <div class="rule-card">
+        <strong><%= reacting.name %> can react before <%= current.name %> moves to <%= coords(board.interrupt.move.to) %>.</strong>
+        <%- include("encounter_actions", { actor: reacting, op: "opportunity", board, character, rules }) %>
+        <button type="button" data-act="board" data-op="pass">Pass reaction</button>
+      </div>
+    <% } else if (active) { %>
+      <%- include("encounter_actions", { actor: current, op: "attack", board, character, rules }) %>
+    <% } %>
+    <div class="actor-cards">
+      <% for (const a of order) { %>
+        <article class="rule-card" id="card-<%= a.id %>" data-actor="<%= a.id %>" data-current="<%= a.id === board.active %>">
+          <strong><%= a.name %> · <%= a.role %></strong>
+          <small><%= a.base && a.base !== a.name ? a.base + " · " : "" %><%= a.form || a.type %> <%= a.source %></small>
+          <div><%= a.hp %> / <%= a.maxHP %> HP<%= a.temp ? " + " + a.temp + " temporary" : "" %> · AC <%= a.ac %></div>
+          <progress max="<%= a.maxHP %>" value="<%= a.hp %>" aria-label="<%= a.name %> hit points"></progress>
+          <div><%= coords(a.position) %> ft<%= a.id !== "self" ? " · " + a.distance + " ft away" : "" %></div>
+          <div><%= a.light %> · <%= a.terrain %> <%= a.cover === 99 ? "· total cover" : a.cover ? "· +" + a.cover + " cover" : "" %></div>
+          <% if (a.id !== "self") { %><div><%= a.visible ? "Visible to you" : "Out of sight" %> · <%= a.seesHero ? "Sees you" : "Cannot see you" %></div><% } %>
+          <% if (a.conditions.length || a.unable) { %><p><%= a.conditions.join(", ") %><%= a.unable ? " · Cannot act" : "" %></p><% } %>
+          <% for (const e of a.effects) { %>
+            <div><%= e.name %><%= e.remaining != null ? " · " + e.remaining + " rounds" : "" %><%= e.repeat ? " · save at " + e.repeat : "" %><%= e.beastHP ? " · " + e.beastHP + " beast HP" : "" %></div>
+          <% } %>
+          <% if (setup) { %>
+            <label>Initiative <input data-initiative="<%= a.id %>" type="number" min="-100" max="1000" placeholder="Roll"></label>
+          <% } else { %>
+            <small><%= a.budget.reaction ? "Reaction ready" : "Reaction spent" %> <%= a.dodge ? "· Dodging" : "" %> <%= a.disengaged ? "· Disengaged" : "" %></small>
+          <% } %>
+          <% if (a.ready && a.budget.reaction) { %>
+            <details><summary>Readied attack · <%= a.ready %></summary>
+              <%- include("encounter_actions", { actor: a, op: "readyAttack", board, character, rules }) %>
+            </details>
+          <% } %>
+          <details>
+            <summary>Position and conditions</summary>
+            <% if (setup) { %><div class="rule-line" data-scope>
+              <%- include("position", { group: "position", point: a.position }) %>
+              <button type="button" data-act="board" data-op="place">Set position</button>
+              <% if (a.id !== "self") { %><button type="button" data-act="board" data-op="remove">Remove</button><% } %>
+            </div><% } %>
+            <div data-scope>
+              <div class="rule-grid">
+                <% for (const [key,values] of Object.entries({light:["bright","dim","darkness"],terrain:["clear","difficult","climb","water"],cover:[0,2,5,99]})) { %>
+                  <label><%= label(key) %><select data-param="<%= key %>">
+                    <% for (const value of values) { %>
+                      <option value="<%= value %>" <%= a[key] === value ? "selected" : "" %>><%= key === "cover" ? ({0:"None",2:"Half",5:"Three-quarters",99:"Total"})[value] : value %></option>
+                    <% } %>
+                  </select></label>
+                <% } %>
+              </div>
+              <div class="rule-line">
+                <% for (const k of ["hidden","obscured","willing",...(setup ? ["surprised"] : [])]) { %>
+                  <label><input type="checkbox" data-param="<%= k %>" <%= a[k] ? "checked" : "" %>> <%= label(k) %></label>
+                <% } %>
+              </div>
+              <% if (a.id !== "self") { %>
+                <details><summary>Manual conditions</summary><div class="rule-line">
+                  <% for (const c of rules.conditions) { %><label><input type="checkbox" data-list="conditions" value="<%= c %>" <%= a.manualConditions.includes(c) ? "checked" : "" %>> <%= c %></label><% } %>
+                </div></details>
+              <% } %>
+              <button type="button" data-act="board" data-op="facts">Update participant</button>
+            </div>
+          </details>
+          <details><summary>Damage and recovery</summary>
+            <div data-scope class="rule-line">
+              <label>Amount <input data-param="amount" type="number" min="1" value="1"></label>
+              <select data-param="damage" aria-label="Damage type"><% for (const d of rules.damageTypes) { %><option><%= d %></option><% } %></select>
+              <label><input type="checkbox" data-param="magical"> Magical</label>
+              <label><input type="checkbox" data-param="critical"> Critical</label>
+              <% if (a.id !== "self" && rules.defenses.project) { %><label><input type="checkbox" data-param="project"> Projected Ward</label><% } %>
+              <button type="button" data-act="board" data-op="damage">Take damage</button>
+              <button type="button" data-act="board" data-op="heal">Heal</button>
+              <button type="button" data-act="board" data-op="temporary">Gain temporary HP</button>
+            </div>
+          </details>
+          <details><summary>Check or saving throw</summary>
+            <div class="rule-line" data-scope>
+              <label>Test <select data-param="kind"><option value="save">Save</option><option value="check">Check</option></select></label>
+              <label>Ability <select data-param="ability"><% for (const k of abilities) { %><option><%= k %></option><% } %></select></label>
+              <label>DC <input type="number" data-param="dc" value="10" min="0" max="1000"></label>
+              <button type="button" data-act="board" data-op="test">Roll test</button>
+            </div>
+          </details>
+        </article>
+      <% } %>
+    </div>
+    <% if (setup) { %><button type="button" data-act="board" data-op="begin">Roll initiative and begin</button><% } %>
+  <% } %>
+</section>

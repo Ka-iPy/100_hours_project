@@ -1,0 +1,19 @@
+<% for (const group of rules.masteries || []) { %>
+  <details class="mastery-picker" data-count="<%= group.count %>" data-mastery-id="<%= group.id %>">
+    <summary><%= group.name %> · <%= group.known.length %> / <%= group.count %> learned<%= group.allowed ? " · Replacement available" : "" %></summary>
+    <% if (group.allowed) { %>
+      <p>After a long rest, change up to <%= group.changes %>. Select <%= group.count %> total.</p>
+      <div class="rule-grid">
+        <% for (const option of group.options) { %>
+          <label><span><input type="checkbox" value="<%= option.name %>" <%= group.known.includes(option.name) ? "checked" : "" %>> <%= option.name %> · <%= option.description %></span></label>
+        <% } %>
+      </div>
+      <div class="rule-line">
+        <output></output>
+        <button type="button" data-act="changeMastery">Save mastery choices</button>
+      </div>
+    <% } else { %>
+      <p><%= group.known.length ? group.known.join(", ") : "Choose masteries in the creator." %></p>
+    <% } %>
+  </details>
+<% } %>

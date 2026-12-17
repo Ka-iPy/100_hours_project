@@ -76,8 +76,12 @@ export const pools = {
   Wizard({ add, level }) {
     add("Arcane Recovery", 1, "longRest", "Arcane Recovery", 0, "Recover up to " + Math.ceil(level / 2) + " slot levels on a short rest");
   },
-  Artificer({ add, mod, table }) {
-    add("Flash of Genius", Math.max(1, mod("intelligence")));
+  Artificer({ add, mod, table, revised, level }) {
+    add("Flash of Genius", Math.max(1, mod("intelligence")), "longRest", "Flash of Genius", revised && level >= 14 ? 1 : 0);
+    if (revised) {
+      add("Drain Magic Item", 1, "longRest", "Magic Item Tinker");
+      add("Transmute Magic Item", 1, "longRest", "Magic Item Tinker");
+    }
     add("Infused Items", table("Infused Items"), "manual", "Infuse Item");
     add("Spell-Storing Item", 2 * Math.max(1, mod("intelligence")));
   },

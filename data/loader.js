@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 
+import { indexSpells } from "../models/rules/SpellCatalog.js";
 import { variantIndex } from "../utils/item_variants.js";
 import { resolveCopies } from "../utils/catalog_copies.js";
 import Parser from "../utils/parser.js";
@@ -165,7 +166,10 @@ class DataLoader {
         }
       }
 
-      // Load filtered spells index (class->spell membership)
+      const lists = JSON.parse(fs.readFileSync(path.join(spellsDir, "sources.json"), "utf8"));
+      this.spellCatalog = indexSpells(this.spells, lists);
+
+      // Supplementary descriptions for the spell browser
       const filteredSpellsPath = path.join(
         this.dataDir,
         "spells",

@@ -1,0 +1,16 @@
+<% const show = (r, depth = 0) => {
+  if (!r || depth > 4) return [];
+  const title = r.target && typeof r.target === "string" ? nameOf(r.target) : r.name || "";
+  const test = r.test || r.deathSave || (r.mode ? r : null);
+  const describe = t => [t.mode, t.total != null && "rolled " + t.total, t.target != null && "against " + t.target,
+    t.critical ? "critical" : t.success == null ? "" : t.success ? "success" : "failure"].filter(Boolean).join(" · ");
+  const parts = [test && describe(test), r.save && "Save " + describe(r.save),
+    r.damage?.amount != null && r.damage.amount + " damage", r.secondary?.amount && r.secondary.amount + " additional damage",
+    r.healed != null && "+" + r.healed + " HP", r.temporary && "+" + r.temporary + " temporary HP",
+    r.expired && r.expired + " ended", r.applied && r.applied, r.prevented,
+    r.condition?.applied && r.condition.name, r.mastery?.name, r.recharge && r.recharge + (r.ready ? " ready" : " recharging")].filter(Boolean);
+  const self = parts.length ? [[title, ...parts].filter(Boolean).join(" · ")] : [];
+  return [...self, ...[...(r.attacks || []), ...(r.events || []), ...(r.strikes || []), r.result, r.movement]
+    .flatMap(entry => show(entry, depth + 1))];
+}; %>
+<% for (const line of show(result)) { %><div><%= line %></div><% } %>

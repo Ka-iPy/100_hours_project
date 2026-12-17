@@ -34,7 +34,7 @@ export function creatureAction(entry, cost = "action") {
   const recharge = /\{@recharge(?: (\d))?\}/.exec(entry.name ?? "");
   return {
     name: clean((entry.name || "Action").replace(/\{@recharge[^}]*\}/, "")), cost, text: clean(raw),
-    hit: hit ? Number(hit[1]) : null, reach: Number(reach?.[1] ?? 5),
+    melee: !!hit && (!range || /reach /i.test(raw)), hit: hit ? Number(hit[1]) : null, reach: Number(reach?.[1] ?? 5),
     range: range && Number(range[1]), longRange: range && Number(range[2] ?? range[1]),
     recharge: recharge && Number(recharge[1] ?? 6), maxSize: restriction?.[1][0],
     damage, save, conditions,
@@ -50,7 +50,9 @@ export function creatureRecord(m) {
   const stats = Object.fromEntries(abilities.map(a => [a, m[a.slice(0, 3)]]));
   const defenses = Object.fromEntries(["immune", "conditionImmune", "resist", "vulnerable"].map(key =>
     [key, (m[key] || []).filter(v => typeof v === "string")]));
-  return { name: m.name, source: m.source, type: m.type.type || m.type, cr: String(cr), rating: n / d,
+  const conditional = Object.fromEntries(["immune", "resist", "vulnerable"].map(key =>
+    [key, (m[key] || []).filter(v => v && typeof v === "object")]));
+  return { name: m.name, source: m.source, conditional, type: m.type.type || m.type, cr: String(cr), rating: n / d,
     size: m.size[0], ac: m.ac[0].ac ?? m.ac[0], hp: m.hp.average, hitDice: m.hp.formula,
     speed: Object.fromEntries(Object.entries(m.speed || {}).filter(([, value]) =>
       Number.isFinite(value?.number ?? value)).map(([key, value]) => [key, value.number ?? value])),

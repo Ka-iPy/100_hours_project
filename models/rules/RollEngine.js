@@ -40,6 +40,8 @@ export function d20Test(char, target, roll = sides => randomInt(1, sides + 1), d
     const bonus = char.skillBenefits(s.skill).order ? Math.max(1, char.abilityScores.getModifier("wisdom")) : 0;
     base = modifier + multiplier * pb + bonus;
   }
+  if (attack && Number.isFinite(s.attackBonus)) base = s.attackBonus;
+  base += s.testBonus || 0;
   const dice = [roll(20)];
   if (mode !== "Normal") dice.push(roll(20));
   let natural = mode === "Advantage" ? Math.max(...dice) : Math.min(...dice);

@@ -1,5 +1,6 @@
 import { randomInt } from "node:crypto";
 
+import { constitutionDelta } from "./HitPoints.js";
 import { spendCharges } from "./ItemMagic.js";
 import { isPotion } from "./Potions.js";
 import { SourceReference, TracedModifier, STACKING_MODES } from "../TracedModifier.js";
@@ -27,6 +28,14 @@ export function attunement(char, item) {
     return { and };
   });
   return prerequisites(char, groups);
+}
+
+export function checkAttunement(char, entry) {
+  const cap = 3 + [10,14,18].filter(at => char.getClassLevel("Artificer") >= at).length;
+  if (!entry.item.reqAttune || char.equipment.filter(e => e.attuned).length >= cap) invalid("Attunement unavailable");
+  const test = attunement(char, entry.item);
+  if (!test.ok && !test.manual) invalid(test.reason);
+  if (char.equipment.some(other => other.attuned && other.item.name === entry.item.name)) invalid("Already attuned to this item");
 }
 
 export function syncItemStats(char) {
@@ -63,9 +72,7 @@ export function syncItemStats(char) {
   const dex = scores.getModifier("dexterity") - before[0];
   char.armorClass.baseValue += dex;
   char.initiative.baseValue += dex;
-  const hp = (scores.getModifier("constitution") - before[1]) * char.getTotalLevel();
-  char.maxHitPoints = Math.max(1, char.maxHitPoints + hp);
-  char.currentHitPoints = Math.min(char.currentHitPoints, char.maxHitPoints);
+  char.maxHitPoints = Math.max(1, char.maxHitPoints + constitutionDelta(char, before[1]));
   char.passivePerception += char.skillModifier("perception", "wisdom") - before[2];
 }
 

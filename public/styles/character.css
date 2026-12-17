@@ -403,3 +403,16 @@ input[type="number"] {
   height: 48px;
   object-fit: contain;
 }
+
+/* Keep long tabs and option labels inside the available grid track. */
+#sheet-container > main, #sheet-container > aside { min-width: 0; }
+.customizer-drawer { max-width: calc(100vw - 2rem); }
+#character-form > .no-print, #character-form > .no-print > div { flex-wrap: wrap; gap: .5rem; }
+@media (max-width: 640px) {
+  body:has(#sheet-container) { padding: 12px; }
+  #sheet-container .rpg-tabs { flex-wrap: wrap; }
+  #sheet-container .rpg-tab-btn { padding: .55rem .6rem; white-space: normal; }
+  #character-form > .no-print .rpg-btn { padding: .55rem .7rem; font-size: .85rem; }
+  #sheet-container .rule-panel { padding: .85rem; }
+  .customizer-drawer { right: 1rem; }
+}

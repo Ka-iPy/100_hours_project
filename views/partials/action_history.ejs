@@ -3,7 +3,7 @@
     <summary>Recent actions · <%= state.history.length %> of 50</summary>
     <% for (const entry of state.history.slice().reverse()) { %>
       <details class="rule-card">
-        <summary>Round <%= entry.round %> · Turn <%= entry.turn %> · <%= label(entry.type) %> <%= entry.input?.name || "" %></summary>
+        <summary>Round <%= entry.round %> · Turn <%= entry.turn %> · <%= label(entry.type) %> <%= entry.input?.op ? label(entry.input.op) : entry.input?.name || "" %></summary>
         <small><time datetime="<%= entry.at %>"><%= entry.at.slice(0, 19).replace("T", " ") %> UTC</time>
           <%= entry.source ? " · " + entry.source : "" %></small>
         <% for (const change of entry.changes) { %>

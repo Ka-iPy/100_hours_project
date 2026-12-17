@@ -1,3 +1,7 @@
+import { completedBuild } from "./AdvancementLimits.js";
+import { carrySlots, restoreSheetEdits } from "./SheetEdits.js";
+import { hitPointLimit } from "./HitPoints.js";
+import { wizardInputs } from "./WizardSpells.js";
 import { pendingGear } from "./StartingGear.js";
 import { subclassUnlock } from "./Progression.js";
 import { invalid } from "./ConditionEngine.js";
@@ -8,13 +12,20 @@ const known = rows => (rows || []).filter(s => !s.origin).map(pick);
 
 // Keep only choices that cannot be recovered from the calculated sheet. Never
 // serialize the request, credentials, arbitrary HTML, or the entire catalog.
-export function creationRecord(char, inputs, classes, books, loader) {
+export function creationRecord(char, inputs, classes, books, loader, previous) {
   const pending = [];
   if (!char.subrace && !char.getFeature("Doppelganger") && loader.subraces.some(sr => sr.raceName === char.race?.sourceName && sr.raceSource === sourceBook(char.race))) {
     pending.push({ label: char.race.sourceName + " subrace", count: 1, step: 2 });
   }
   for (const [i, c] of classes.entries()) {
     const data = loader.getClass(c.name, c.source);
+    const wizard = books[i].wizard;
+    if (wizard) {
+      for (const [label, max, choices] of [["Prepared Wizard spells", wizard.max, wizard.prepared],
+        ["Spell Mastery", wizard.mastery, wizard.mastered], ["Signature Spells", wizard.signature, wizard.signatures]]) {
+        if (choices.length < max) pending.push({ label, count: max - choices.length, step: 7 });
+      }
+    }
     const at = subclassUnlock(data);
     if (at && c.level >= at && !c.subclass && loader.subclasses.some(s => s.className === c.name && s.classSource === c.source))
       pending.push({ label: c.name + " subclass", count: 1, step: 3 });
@@ -31,18 +42,28 @@ export function creationRecord(char, inputs, classes, books, loader) {
     if (prior) prior.count++;
     else pending.push({ label, count: 1, step: 6 });
   }
-  for (const c of char.pendingFeatureSelections) pending.push({ label: c.featureName, count: c.count, step: 5 });
+  for (const c of char.pendingFeatureSelections) pending.push({ id: c.id, label: c.featureName, count: c.count, step: 5 });
   const remaining = pending.reduce((n, c) => n + c.count, 0);
+  const status = remaining ? "draft" : char.ruleWarnings.length || books.some(b => !b.ok) ? "review" : "ready";
   return {
     version: 1, pending, remaining,
-    status: remaining ? "draft" : char.ruleWarnings.length || books.some(b => !b.ok) ? "review" : "ready",
+    status, lastComplete: status === "ready" ? undefined : completedBuild(previous),
     ruleset: inputs.ruleset || "5e",
     abilityMode: ["pointbuy", "array"].includes(inputs.abilityMode) ? inputs.abilityMode : "manual",
     role: ["Healer", "Prodigy"].includes(inputs.role) ? inputs.role : "Mage",
     feats: inputs.feats.map(pick),
-    books: classes.map(c => ({ selectedCantrips: c.selectedCantrips.map(pick), selectedSpells: c.selectedSpells.map(pick) })),
+    books: classes.map(c => ({ selectedCantrips: c.selectedCantrips.map(pick), selectedSpells: c.selectedSpells.map(pick),
+      ...(c.name === "Wizard" && wizardInputs(char.spellbooks.Wizard)) })),
     equipmentChoices: gear?.choices || [], pendingGear: gear?.pending || [], startingGold: gear?.gold,
   };
+}
+
+// A partial group is saved as input only. No benefit applies until the
+// player fills all of its slots and the complete combination is legal.
+export function creatorSelections(char) {
+  return { ...char.creation?.heldSelections,
+    ...Object.fromEntries(char.pendingFeatureSelections.filter(c => c.selected?.length).map(c => [c.id, c.selected])),
+    ...char.featureSelections };
 }
 
 export function creatorInput(char, loader) {
@@ -70,6 +91,7 @@ export function creatorInput(char, loader) {
       name: c.className, source: c.classSource, level: c.level, variants: c.variants || [],
       subclass: c.subclassName || undefined, subclassSource: c.subclassSource || undefined,
       selectedSpells: spells(picks.selectedSpells), selectedCantrips: spells(picks.selectedCantrips),
+      ...(c.className === "Wizard" && book && wizardInputs(book)),
     };
   });
   const [first, ...additionalClasses] = rows;
@@ -91,7 +113,8 @@ export function creatorInput(char, loader) {
       subraceSource: sourceBook(char.subrace), background: bg.sourceName, backgroundSource: sourceBook(bg),
       additionalClasses, levelOrder: char.levelOrder, role: record?.role || "Mage",
       piety: char.encounter.piety, campaign: char.encounter.campaigns?.[0] || "", renown: char.encounter.renown ?? null,
-      stats, abilityMode: valid ? abilityMode : "manual", featureSelections: { ...record?.heldSelections, ...char.featureSelections },
+      stats, abilityMode: valid ? abilityMode : "manual", featureSelections: creatorSelections(char),
+      saveDraft: record?.status === "draft",
       feats: record?.feats || [], equipmentChoices: record?.equipmentChoices || [],
       charCreationOptions: char.charCreationOptions.map(c => ({ name: c.sourceName, source: sourceBook(c) })),
     },
@@ -104,8 +127,8 @@ export function carryProgress(next, previous) {
   const before = previous.getTotalLevel();
   const after = next.getTotalLevel();
   if (after < before) invalid("Advancement cannot remove levels");
-  if (previous.creation?.status === "ready" &&
-      previous.levelOrder.some((name, index) => next.levelOrder[index] !== name))
+  const base = completedBuild(previous);
+  if (base?.levelOrder.some((name, index) => next.levelOrder[index] !== name))
     invalid("Add new levels after the existing class progression");
   const identity = ["id", "revision", "player", "playerID", "experience", "traits", "portrait", "moniker",
     "theme", "customSections", "stickers", "inspiration", "currency", "equipment", "customProficiencies",
@@ -116,21 +139,15 @@ export function carryProgress(next, previous) {
   next.encounter = { ...previous.encounter, restChoices: { ...previous.encounter.restChoices, ...next.encounter.restChoices },
     ancestralLegacy: next.encounter.ancestralLegacy, training: next.encounter.training,
     passiveBonus: next.encounter.passiveBonus, forms: next.encounter.forms ?? previous.encounter.forms, piety: next.encounter.piety, blockedOrigins: next.encounter.blockedOrigins || [], campaigns: next.encounter.campaigns, renown: next.encounter.renown };
-  next.currentHitPoints = previous.currentHitPoints > 0
-    ? Math.max(0, Math.min(next.maxHitPoints, next.maxHitPoints - (previous.maxHitPoints - previous.currentHitPoints))) : 0;
   for (const f of previous.features) if (!f.source || f.category === "CUSTOM") next.features.push(f);
   if (previous.spellbooks.Custom) next.spellbooks.Custom = previous.spellbooks.Custom;
-  const spent = new Map();
-  for (const [name, book] of Object.entries(previous.spellbooks)) {
-    if (name === "Custom" || book.sharedSlots) continue;
-    const target = next.spellbooks[next.spellbooks[name]?.sharedSlots || name];
-    if (!target) continue;
-    for (const [level, slot] of Object.entries(book.slots.slots)) {
-      const destination = target.slots.slots[level];
-      spent.set(destination, (spent.get(destination) || 0) + slot.used);
-    }
-  }
-  for (const [slot, used] of spent) slot.used = Math.min(slot.max, used);
+  restoreSheetEdits(next);
+  carrySlots(next, previous);
+  // Both limits must include the actual gear and active spells before
+  // transferring wounds. Re-equipping an amulet after this step loses HP.
+  next.refreshEquipmentModifiers();
+  const wounds = Math.max(0, hitPointLimit(previous) - previous.currentHitPoints);
+  next.currentHitPoints = previous.currentHitPoints > 0 ? Math.max(0, hitPointLimit(next) - wounds) : 0;
   next.advancements = [...(previous.advancements || []), {
     from: before, to: after, revision: previous.revision, order: [...next.levelOrder],
     changed: Object.keys({ ...previous.featureSelections, ...next.featureSelections }).filter(k =>

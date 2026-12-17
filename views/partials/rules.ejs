@@ -6,14 +6,17 @@
 <section id="tab-rules" class="rpg-tab-content">
   <div class="rpg-panel rule-panel">
     <h2><%= character.revised ? 2024 : 2014 %> · Round <%= state.round %> · Turn <%= state.turn %></h2>
-    <div class="rule-line">
+    <% const fighting = ["acting","between"].includes(rules.board?.phase); %>
+    <div class="rule-line" <%= fighting ? "hidden" : "" %>>
       <% for(const type of ["initiative","turn","round","shortRest","longRest","dawn",...["midnight","dusk"].filter(time => character.equipment.some(e => e.item.recharge === time || Object.keys(e.spellUses || {}).some(k => k.startsWith(time + "|"))))]) { %>
         <button type="button" data-act="<%= type %>" <%= (rules.rest.active && ["shortRest","longRest"].includes(type) || type === "longRest" && rules.rest.wait) ? "disabled" : "" %>><%= ["turn","round"].includes(type) ? "Next " + type : label(type) %></button>
       <% } %>
     </div>
     <p role="alert" id="rule-message"></p>
+    <%- include("encounter", { character, rules, abilities, state, label }) %>
     <%- include("life") %>
-    <%- include("rest", { state, label, rules, character }) %>
+    <%- include("masteries", { rules }) %>
+    <% if (!fighting) { %><%- include("rest", { state, label, rules, character }) %><% } %>
     <%- include("action_history", { state, label }) %>
     <% if (rules.runes) { const magic = rules.runes; %>
       <h3>Rune Shaper · <%= magic.runes.filter(r => r.active).length %> / <%= magic.runes.length %> inscribed and carried</h3>
@@ -57,7 +60,7 @@
         <strong><%= pool.name.startsWith("catalog|") ? pool.detail : pool.name %> · <%= max == null ? "Unlimited" : pool.currentUses + " / " + max %></strong>
         <% if (max) { %><progress aria-label="<%= pool.name %>" max="<%= max %>" value="<%= pool.currentUses %>"></progress><% } %>
         <small><%= label(pool.rechargeType) %><%= pool.partial ? " · +" + pool.partial + " on short rest" : "" %> <%= pool.name.startsWith("catalog|") ? "" : pool.detail %></small>
-        <% if (max) { %>
+        <% if (max && pool.rechargeType !== "equipment") { %>
         <div class="rule-line">
           <button type="button" data-act="spend" data-name="<%= pool.name %>" <%= !pool.currentUses ? "disabled" : "" %>>Use</button>
           <button type="button" data-act="restore" data-name="<%= pool.name %>" <%= pool.currentUses === max ? "disabled" : "" %>>Restore</button>
@@ -91,23 +94,61 @@
             <% if (a.min !== a.max) { %>
               <input type="number" aria-label="<%= a.name %> cost" min="<%= a.min %>" max="<%= a.max %>" value="<%= a.min %>">
             <% } else { %><%= a.min %><% } %>
-            <%= a.pool %> <%= a.reason %>
+            <% if (a.pools.length > 1) { %>
+              <select aria-label="<%= a.name %> resource" data-feature-pool>
+                <% for (const pool of a.pools) { const resource = character.resources[pool]; %>
+                  <option value="<%= pool %>" <%= a.pool === pool ? "selected" : "" %> <%= resource.currentUses ? "" : "disabled" %>>
+                    <%= pool %> · <%= resource.detail %> · <%= resource.currentUses %> left
+                  </option>
+                <% } %>
+              </select>
+            <% } else { %><%= a.pool %><% } %>
+            <% if (a.restricted) { %>
+              <select aria-label="Metamagic Adept points for <%= a.name %>" data-adept-points>
+                <option value="">Use Adept points first · <%= a.restricted %> left</option>
+                <% for (let i = 0; i <= Math.min(a.max, a.restricted); i++) { %><option value="<%= i %>"><%= i %> from Adept</option><% } %>
+              </select>
+            <% } %> <%= a.reason %>
           </div>
         <% } %>
       </details>
-      <% if (state.lastFeature) { %><p>Last use · <%= state.lastFeature.name %> · spent <%= state.lastFeature.cost %> from <%= state.lastFeature.pool %></p><% } %>
+      <% if (state.lastFeature) { %><p>Last use · <%= state.lastFeature.name %><% if (state.lastFeature.pool) { %> · spent <%= state.lastFeature.cost %> from <%= state.lastFeature.pool %><% } else if (state.lastFeature.to) { %> · <%= state.lastFeature.from %> → <%= state.lastFeature.to %><% } %></p><% } %>
     <% } %>
+    <% if (state.lastItem) { %><p class="board-result"><%= state.lastItem.name %> · <%= state.lastItem.message %></p><% } %>
+    <% for (const option of rules.itemOptions) { %>
+      <div class="rule-line">
+        <strong><%= option.name %></strong> · <%= option.cost === "action" ? "Action" : "Bonus action" %>
+        <% if (option.slots?.length) { %>
+          <select data-art-slot aria-label="Spell slot to restore">
+            <% for (const slot of option.slots) { %>
+              <option data-book="<%= slot.name %>" value="<%= slot.level %>"><%= slot.name %> · Level <%= slot.level %> · <%= slot.used %> spent</option>
+            <% } %>
+          </select>
+        <% } else if (option.points?.length) { %>
+          <select data-previous-point aria-label="Return to space">
+            <% for (const p of option.points) { %>
+              <option value="<%= JSON.stringify(p) %>"><%= [p.x, p.y, p.z].join(", ") %> ft</option>
+            <% } %>
+          </select>
+        <% } %>
+        <button type="button" data-act="activateItem" data-op="<%= option.op %>" data-index="<%= option.index %>"
+          <%= option.slots?.length === 0 || option.points?.length === 0 ? "disabled" : "" %>><%= option.label %></button>
+      </div>
+    <% } %>
+    <%- include("artifice", { rules, state, fighting, character }) %>
+    <%- include("preparations", { rules }) %>
+    <%- include("study", { rules, state }) %>
     <% if (rules.spells.length) { %>
-      <h3>Cast a spell</h3>
+      <h3 id="cast-heading">Cast a spell</h3>
       <div class="rule-grid">
         <label>Spell
           <select id="cast-spell">
             <% for(const spell of rules.spells) { %>
-              <option value="<%= spell.name %>" data-book="<%= spell.book %>" data-requirements="<%= JSON.stringify(spell.requirements) %>" data-choices="<%= JSON.stringify(spell.profile.choices) %>" data-forms="<%= JSON.stringify(spell.forms || []) %>" data-payments="<%= JSON.stringify(spell.payments.map(p => p.label)) %>"><%= spell.name %> · <%= spell.book %> · <%= spell.source %><%= spell.profile.concentration ? " · Concentration" : "" %></option>
+              <option value="<%= spell.name %>" data-book="<%= spell.book %>" data-source="<%= spell.source %>" data-targets="<%= JSON.stringify(spell.targets || []) %>" data-requirements="<%= JSON.stringify(spell.requirements) %>" data-choices="<%= JSON.stringify(spell.profile.choices) %>" data-forms="<%= JSON.stringify(spell.forms || []) %>" data-payments="<%= JSON.stringify(spell.payments.map(p => p.label)) %>"><%= spell.name %> · <%= spell.book %> · <%= spell.source %><%= spell.profile.concentration ? " · Concentration" : "" %></option>
             <% } %>
           </select>
         </label>
-        <label id="cast-choice-label" hidden>Self benefit <select id="cast-choice"></select></label>
+        <label id="cast-choice-label" hidden>Spell choice <select id="cast-choice"></select></label>
         <label id="cast-form-label" hidden>Self transformation <select id="cast-form"></select></label>
         <label>Payment <select id="cast-payment"></select></label>
       </div>
@@ -115,9 +156,14 @@
       <div class="rule-line">
         <label id="cast-material-label" hidden>Material <select id="cast-material"></select></label>
         <label id="cast-optional-label" hidden><input id="cast-optional" type="checkbox"> Consume optional material</label>
+        <label id="cast-element-label" hidden><input id="cast-element" type="checkbox" checked> Elemental Adept · treat damage rolls of 1 as 2</label>
         <label id="cast-ward-label" hidden><input id="cast-ward" type="checkbox" checked> Create Arcane Ward</label>
         <label id="cast-recover-label" hidden>Expert Divination <select id="cast-recover"></select></label>
       </div>
+      <% if (rules.board) { %>
+        <div id="cast-targets" class="rule-card" data-summons="<%= JSON.stringify(rules.board.summons || []) %>"
+          data-leading="<%= !!character.getFeature('Leading Evasion') %>" data-project="<%= !!rules.defenses.project %>"></div>
+      <% } %>
       <div class="rule-line">
         <label><input id="cast-self" type="checkbox"> Apply supported effects to me</label>
         <button type="button" data-act="cast">Cast spell</button>
@@ -142,9 +188,12 @@
           <% if (c.temporary) { %> · Temporary HP <%= c.temporary %><% } %>
           <% if (c.saves?.length) { %> · Save <%= c.saves.join(" / ") %><% } %>
           <% if (c.conditions?.length) { %> · Possible conditions <%= c.conditions.join(", ") %><% } %>
+          <% if (rules.board) { for (const result of c.outcomes || []) { %>
+            <%- include("encounter_result", { result, nameOf: id => rules.board.actors.find(a => a.id === id)?.name || result.name || id }) %>
+          <% }} %>
           <% for (const roll of c.damageRolls || []) { %>
             <div><%= roll.label %> · <%= roll.expression %> [<%= roll.dice.join(", ") %>]
-              <% for (const bonus of roll.bonuses) { %> · <%= bonus.name %> <%= bonus.value %><% } %>
+              <% for (const bonus of roll.bonuses || []) { %> · <%= bonus.name %> <%= bonus.value %><% } %>
               = <strong><%= roll.total %></strong>
             </div>
           <% } %>
@@ -256,6 +305,9 @@
       <% if (state.effects.some(e => ["Guidance","Resistance"].includes(e.key) && e.source === "PHB")) { %>
         <label><input id="defer-bonus" type="checkbox"> Decide on the bonus d4 after the roll</label>
       <% } %>
+      <% if (rules.itemReactions.includes("Armor of Magical Strength") && rules.ability === "strength" && ["save", "check"].includes(state.roll)) { %>
+        <label><input id="magical-strength" type="checkbox"> Add Intelligence · 1 armor charge</label>
+      <% } %>
       <button type="button" data-act="rollTest">Roll d20</button>
     </div>
     <% if (state.lastTest) { const test = state.lastTest; %>
@@ -264,6 +316,8 @@
         <%= test.target != null ? " vs " + test.target : "" %>
         <%= test.critical ? " · Critical hit" : test.success == null ? "" : test.success ? " · Success" : " · Failure" %></strong>
         <p><%= test.explanation %></p>
+        <% if (test.overriddenBy) { %><p>Success from <%= test.overriddenBy %></p><% } %>
+        <% if (test.itemBonus) { %><p><%= test.itemBonus.name %> · <%= test.itemBonus.value %></p><% } %>
         <% if (test.pending) { %><button type="button" data-act="claimBonus">Add <%= test.pending.name %> now</button><% } %>
       </div>
     <% } %>
@@ -271,6 +325,10 @@
     <%- include("defenses", { rules, state, character }) %>
     <% if (state.concentrationDC) { %>
       <div class="rule-line"><strong>Constitution save · DC <%= state.concentrationDC %></strong>
+        <% if (rules.itemReactions.includes("Mind Sharpener")) { %>
+          <label><input id="use-sharpener" type="checkbox"> Mind Sharpener if failed · reaction and 1 charge</label>
+        <% } %>
+        <button type="button" data-act="concentration" data-roll>Roll save</button>
         <button type="button" data-act="concentration" data-success="yes">Passed</button>
         <button type="button" data-act="concentration" data-success="no">Failed</button>
       </div>

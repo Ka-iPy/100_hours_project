@@ -121,6 +121,11 @@ export function applySpellList(resolver, data, source, list, cls) {
     if (suffix > 1) label += " (" + suffix + ")";
     const previous = char.spellbooks[book];
     const known = new Set([...(previous?.known || []), ...(previous?.cantripsKnown || [])].map(s => s.name));
+    if (data.name === "Pact of the Tome") {
+      for (const spell of resolver.context.spells) if (spell.name) known.add(spell.name);
+      for (const list of Object.values(char.spellbooks))
+        for (const spell of [...list.cantripsKnown, ...list.prepared]) known.add(spell.name);
+    }
     const choices = spellQuery(loader, query, revised).filter(s => !known.has(s.name) &&
       !(cls?.className === "Wizard" && !s.level));
     if (!choices.length) {

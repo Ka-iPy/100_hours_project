@@ -1,6 +1,7 @@
 import { ruleIndex } from "./CatalogEngine.js";
 import { invalid } from "./ConditionEngine.js";
 import { prerequisites, setStory } from "./PrerequisiteEngine.js";
+import { completedBuild } from "./AdvancementLimits.js";
 import { carryProgress, creatorInput } from "./CreationRecord.js";
 import { CharacterBuilder } from "../CharacterBuilder.js";
 
@@ -60,6 +61,7 @@ export function changeStory(char, action, loader) {
     ];
     creation.remaining = creation.pending.reduce((n, p) => n + p.count, 0);
     creation.status = creation.remaining ? "draft" : next.ruleWarnings.length ? "review" : "ready";
+    creation.lastComplete = creation.status === "ready" ? undefined : completedBuild(char);
     next.creation = creation;
     carryProgress(next, char);
     next.advancements = char.advancements;

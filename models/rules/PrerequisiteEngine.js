@@ -30,7 +30,7 @@ export function campaignEligible(char, entity, source) {
   return false;
 }
 
-function itemMatches(item, description) {
+export function itemMatches(item, description) {
   const type = item.type?.split("|")[0];
   const name = item.name.toLowerCase();
   const armor = ["HA","MA","LA"].includes(type);
@@ -44,10 +44,10 @@ function itemMatches(item, description) {
     case "A helmet": return name.includes("helm");
     case "A pair of boots": return name.includes("boots");
     case "A rod, staff, or wand": return ["RD","WD"].includes(type) || !!item.staff || /rod|staff|wand/.test(name);
-    case "A gem or crystal worth at least 100 gp": return (type === "GEM" || /gem|crystal/.test(name)) && item.value >= 10000;
+    case "A gem or crystal worth at least 100 gp": return (["$G","GEM"].includes(type) || /gem|crystal/.test(name)) && item.value >= 10000;
     case "A simple or martial weapon": return ["simple","martial"].includes(item.weaponCategory);
-    case "A simple or martial weapon with the ammunition property": return properties.includes("A");
-    case "A simple or martial weapon with the thrown property": return properties.includes("T");
+    case "A simple or martial weapon with the ammunition property": return ["simple","martial"].includes(item.weaponCategory) && properties.includes("A");
+    case "A simple or martial weapon with the thrown property": return ["simple","martial"].includes(item.weaponCategory) && properties.includes("T");
     default: return name === normalize(description);
   }
 }
@@ -186,8 +186,10 @@ export function prerequisites(char, requirement, context = {}) {
         if (v.choose !== "level=0|class=Warlock" || !loader) return result(false, v.entry, true);
         const valid = known.some(s => {
           const data = loader.getSpell(s.name, s.source);
-          return data?.level === 0 && (!/damage/i.test(v.entry) || data.damageInflict?.length) && (!/attack roll/i.test(v.entry) || data.spellAttack?.length) &&
-            (context.warlockCantrips?.has(data.name) ?? char.spellbooks.Warlock?.cantripsKnown.some(c => c.name === data.name));
+          const warlock = s.className === "Warlock" && context.warlockCantrips?.has(data?.name) ||
+            char.spellbooks.Warlock?.cantripsKnown.includes(s) || char.spellbooks["Pact of the Tome"]?.cantripsKnown.includes(s);
+          return warlock && data?.level === 0 && (!/damage/i.test(v.entry) || data.damageInflict?.length) &&
+            (!/attack roll/i.test(v.entry) || data.spellAttack?.length);
         });
         return result(valid, v.entry);
       }), true);

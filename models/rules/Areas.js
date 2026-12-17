@@ -7,6 +7,7 @@ export function inArea(point, origin, area, aim) {
   const { type, size, width = 5, height = size } = area;
   if (!Number.isFinite(size) || size < 0) return false;
   const [x, y, z] = vector(origin, point);
+  if (type === "square") return Math.max(Math.abs(x), Math.abs(y)) <= size / 2 && z === 0;
   if (type === "cube") return distance(point, origin) <= size / 2;
   if (type === "cylinder") return z >= 0 && z <= height && Math.hypot(x, y) <= size;
   if (["radius", "sphere", "hemisphere", "emanation"].includes(type))

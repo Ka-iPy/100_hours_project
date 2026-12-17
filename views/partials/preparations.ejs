@@ -1,0 +1,18 @@
+<% for (const list of rules.preparations || []) { %>
+  <details data-preparations data-book="<%= list.name %>" data-kind="<%= list.kind %>">
+    <summary><%= list.name %> · Change <%= list.kind === "mastery" ? "Spell Mastery" : list.kind %> · <%= list.limit %> left</summary>
+    <div class="rule-line">
+      <label>Replace
+        <select data-current-spell>
+          <% for (const pick of list.picks) { %><option data-level="<%= pick.level %>" value="<%= pick.name %>"><%= pick.name %> · L<%= pick.level %></option><% } %>
+        </select>
+      </label>
+      <label>With
+        <select data-replacement-spell>
+          <% for (const pick of list.available) { %><option data-level="<%= pick.level %>" value="<%= pick.name %>"><%= pick.name %> · L<%= pick.level %> · <%= pick.source %></option><% } %>
+        </select>
+      </label>
+      <button type="button" data-act="prepare">Replace spell</button>
+    </div>
+  </details>
+<% } %>

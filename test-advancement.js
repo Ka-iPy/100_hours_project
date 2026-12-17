@@ -35,7 +35,18 @@ try {
       selectedSpells: [{ name: "Shield", source: "PHB" }] }],
     levelOrder: ["Fighter", "Wizard", "Fighter", "Wizard"],
   };
+  const beforePicks = await request("previewCharacter", start);
+  const training = beforePicks.choices.find(c => c.featureName === "Skills" && c.count > 1);
+  const single = training.availableOptions[0].name;
+  start.saveDraft = true;
+  start.featureSelections = { [training.id]: [single] };
+  const partial = await request("previewCharacter", start);
+  assert.equal(partial.completion.remaining, beforePicks.completion.remaining - 1);
+  assert.equal(partial.completion.pending.find(c => c.id === training.id).count, training.count - 1);
+  assert.deepEqual(partial.selections, start.featureSelections);
   const initial = await request("createCharacter", start, 201);
+  assert.equal(initial.featureSelections[training.id], undefined);
+  assert.equal(initial.proficiencies.skills[single]?.proficient || false, false);
   id = initial.id;
   assert.equal(initial.creation.status, "draft");
   assert.ok(initial.creation.pending.some(c => c.label === "Wizard subclass"));
@@ -52,6 +63,7 @@ try {
 
   const { inputs, revision } = await request("getCharacterSources");
   assert.equal(revision, 2);
+  assert.deepEqual(inputs.featureSelections[training.id], [single]);
   assert.deepEqual(inputs.levelOrder, start.levelOrder);
   assert.equal(inputs.additionalClasses[0].selectedSpells[0].name, "Shield");
   assert.equal(inputs.stats.intelligence, 16);
@@ -63,7 +75,11 @@ try {
   await request("advanceCharacter", { ...update, level: 1, levelOrder: undefined }, 400);
   const preview = await request("previewCharacter", update);
   assert.equal((await Character.load(id)).revision, 2);
+  assert.deepEqual(preview.selections[training.id], [single]);
+  update.featureSelections[training.id].push(training.availableOptions[1].name);
   const changed = await request("advanceCharacter", update);
+  assert.equal(changed.proficiencies.skills[single].proficient, true);
+  assert.deepEqual(changed.featureSelections[training.id], update.featureSelections[training.id]);
   assert.equal(changed.id, id);
   assert.equal(changed.revision, 3);
   assert.equal(changed.maxHitPoints, preview.hp);

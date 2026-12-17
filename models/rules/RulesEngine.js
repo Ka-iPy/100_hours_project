@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
 
+import { artificeAction, artificeOptions, reconcileArtifice } from "./Artifice.js";
+import { study, studyOptions } from "./Study.js";
+import { checkSheetAction, startInitiative } from "./Budget.js";
+import { boardAction, boardInfo } from "./Encounter.js";
+import { consumeRollBenefits } from "./EncounterRolls.js";
+import { changePreparation, closePreparation, preparationOptions } from "./Preparation.js";
+import { changeMastery, masteryOptions } from "./Mastery.js";
+import { syncBoard } from "./Ongoing.js";
 import { inscribeRunes, runeOptions } from "./Runes.js";
 import { spendHitDice } from "./HitDice.js";
 import { advanceClock, interruptRest, restAction, restInfo, timeEvent } from "./Rest.js";
@@ -11,11 +19,12 @@ import { toolCheck, toolProfile } from "./ToolChecks.js";
 import { potionProfile } from "./Potions.js";
 import { inventorySummary, unpack } from "./Inventory.js";
 import { lifeAction, startLifeTurn, syncLife, tickLife } from "./Life.js";
-import { claimBonus, d20Test } from "./RollEngine.js";
+import { activateItem, itemOptions, itemReactions, resolveConcentration, strengthTest } from "./ItemBenefits.js";
+import { claimBonus } from "./RollEngine.js";
 import { celestialResilience } from "./classes/subclasses.js";
 import { featureActions, restoreFeatureCosts, useFeature } from "./FeatureActions.js";
 import { castSpell, castingOptions } from "./SpellEngine.js";
-import { rollDice, ruleAction } from "./CatalogEngine.js";
+import { randomDie, rollDice, ruleAction } from "./CatalogEngine.js";
 import { changeStory, recheckRulings } from "./Story.js";
 import { SKILL_ABILITIES, bounded, changeContext, conditions, damageTypes, invalid, situation } from "./ConditionEngine.js";
 import { defenses, takeDamage, wardAction } from "./DefenseEngine.js";
@@ -23,7 +32,7 @@ import { recover, recoveryOptions, startTurn } from "./RecoveryEngine.js";
 import { reconcileForms, formOptions, learnForm, transform } from "./Forms.js";
 import { replaceTraining, trainingOptions } from "./OriginPassives.js";
 import { checkHands, toggleWield } from "./Hands.js";
-import { attunement, changeCharges } from "./ItemEngine.js";
+import { attunement, changeCharges, checkAttunement } from "./ItemEngine.js";
 import { breakdown, evaluate, manualKinds, triggers } from "./ModifierEngine.js";
 import { exchangeResource, convertSlot, recharge, spend, syncResources } from "./ResourceEngine.js";
 
@@ -92,8 +101,9 @@ function custom(char, action) {
   store.push({ ruleId, key: randomUUID(), name: action.name.trim(), kind, trigger, value, scale, remaining: bounded(action.remaining ?? 0, 0, 100000) });
 }
 
-export function refresh(char, loader) {
+export function refresh(char, loader, roll) {
   syncLife(char);
+  reconcileArtifice(char, loader, roll);
   recheckRulings(char, loader);
   restoreFeatureCosts(char, loader);
   reconcileForms(char);
@@ -110,6 +120,7 @@ export function refresh(char, loader) {
     if (e.key === "Mage Armor" && s.armor || e.key === "Rage" && char.revised && s.kind === "HA") return false;
     return true;
   });
+  syncBoard(char);
   reconcileForms(char);
   if (s.effects.length !== char.encounter.effects.length) char.refreshEquipmentModifiers();
   if (!char.encounter.effects.some(e => e.concentration)) delete char.encounter.concentrationDC;
@@ -124,6 +135,8 @@ export function refresh(char, loader) {
   if (pending && (pending.turn !== char.encounter.turn || !char.encounter.effects.some(e => e.instance === pending.instance)))
     delete char.encounter.lastTest.pending;
   const result = evaluate(char);
+  char.currentHitPoints = Math.min(char.currentHitPoints, result.effectiveHP);
+  syncLife(char);
   for (const [name, book] of Object.entries(char.spellbooks)) {
     if (!book.spellcastingAbility) continue;
     book.spellAttackBonus = char.calculateProficiencyBonus() + char.abilityScores.getModifier(book.spellcastingAbility);
@@ -133,22 +146,33 @@ export function refresh(char, loader) {
 }
 
 export function inspect(char, loader) {
-  return { ...evaluate(char), life: syncLife(char),
-    runes: runeOptions(char), rest: restInfo(char), training: trainingOptions(char), containers: containerSummary(char).containers, purse: purseValue(char.currency), goods: char.equipment.map(e => exchangeable(e.item)),
+  return { ...evaluate(char), life: syncLife(char), board: boardInfo(char, loader), masteries: masteryOptions(char, loader),
+    itemOptions: itemOptions(char), itemReactions: itemReactions(char), artifice: artificeOptions(char, loader), study: studyOptions(char, loader), preparations: preparationOptions(char, loader), runes: runeOptions(char), rest: restInfo(char), training: trainingOptions(char), containers: containerSummary(char).containers, purse: purseValue(char.currency), goods: char.equipment.map(e => exchangeable(e.item)),
     tools: char.equipment.map(e => toolProfile(e.item)), defenses: defenses(char), recovery: recoveryOptions(char), inventory: inventorySummary(char), potions: char.equipment.map(e => potionProfile(e.item)), skills: Object.keys(SKILL_ABILITIES), ability: situation(char).check, actions: featureActions(char), spells: castingOptions(char, loader), forms: formOptions(char), attunement: char.equipment.map(e => attunement(char, e.item)), stats: breakdown(char), effects: effects(char), conditions, damageTypes, manualKinds, triggers };
 }
 
 export function act(char, action, loader, options) {
-  return transact(char, action, () => applyAction(char, action, loader), options);
+  return transact(char, action, () => applyAction(char, action, loader, options?.roll), options);
 }
 
-function applyAction(char, action, loader) {
+function applyAction(char, action, loader, roll = randomDie) {
   refresh(char, loader);
   const { type, name, level } = action;
   const castBefore = char.encounter.lastCast;
+  const restBefore = char.encounter.lastRest;
   const hpBefore = char.currentHitPoints + char.tempHitPoints;
   const state = char.encounter;
+  checkSheetAction(char, action);
   switch (type) {
+    case "artifice":
+      if (action.op === "refuel") activateItem(char, action, roll);
+      else artificeAction(char, action, loader);
+      break;
+    case "activateItem": activateItem(char, action, roll); break;
+    case "board": boardAction(char, action, loader, roll); break;
+    case "transcribe": case "studyMastery": study(char, action, loader, roll); break;
+    case "prepare": changePreparation(char, loader, action); break;
+    case "changeMastery": changeMastery(char, loader, action); break;
     case "heal": case "stabilize": case "revive": case "death-save":
       lifeAction(char, action, undefined, evaluate(char).effectiveHP); break;
     case "store": case "storeCoins": case "retrieve": case "retrieveCoins": case "splitStack":
@@ -156,9 +180,9 @@ function applyAction(char, action, loader) {
     case "sell": sell(char, action, loader); break;
     case "toolCheck": state.lastTest = toolCheck(char, action); break;
     case "claimBonus": claimBonus(char); break;
-    case "rollTest": state.lastTest = d20Test(char, action.target, undefined, action.deferBonus === true); break;
+    case "rollTest": state.lastTest = strengthTest(char, action, roll); break;
     case "useFeature": useFeature(char, action); break;
-    case "cast": castSpell(char, action, loader); break;
+    case "cast": castSpell(char, action, loader, roll); break;
     case "story": changeStory(char, action, loader); break;
     case "addItem": case "pinRule": case "forgetRule": case "rollRule": ruleAction(char, action, loader); break;
     case "pickUp": {
@@ -188,12 +212,7 @@ function applyAction(char, action, loader) {
     case "damage": takeDamage(char, action); break;
     case "project": case "wardSlot": wardAction(char, action); break;
     case "recover": recover(char, action); break;
-    case "concentration": {
-      if (!state.concentrationDC || typeof action.success !== "boolean") invalid("No pending concentration check");
-      if (!action.success) state.effects = state.effects.filter(e => !e.concentration);
-      delete state.concentrationDC;
-      break;
-    }
+    case "concentration": resolveConcentration(char, action, roll); break;
     case "hitDie": case "speedyRecovery":
       spendHitDice(char, { [name]: 1 }, { speedy: type === "speedyRecovery", manual: action.amount });
       break;
@@ -203,30 +222,10 @@ function applyAction(char, action, loader) {
       break;
     case "beginRest": case "resumeRest": case "interruptRest": case "cancelRest": case "advanceTime":
     case "shortRest": case "longRest": restAction(char, action); break;
-    case "initiative": {
-      const restoreTo = (key, minimum) => {
-        const pool = char.resources[key];
-        if (pool && pool.currentUses !== null) pool.currentUses = Math.max(pool.currentUses, Math.min(pool.calculateMax(), minimum));
-      };
-      if (char.getFeature("Superior Inspiration")) restoreTo("Bardic Inspiration", char.revised ? 2 : 1);
-      if (char.getFeature("Perfect Focus")) restoreTo("Focus Points", 4);
-      if (char.getFeature("Perfect Self") && !char.resources["Ki Points"]?.currentUses) restoreTo("Ki Points", 4);
-      if (char.revised && char.getFeature("Archdruid")) restoreTo("Wild Shape", 1);
-      if (action.persistent === true) {
-        spend(char, "Persistent Rage");
-        restoreTo("Rage", Infinity);
-      }
-      state.turn = state.round = 1;
-      delete state.life.saveTurn;
+    case "initiative":
+      startInitiative(char, action);
       startLifeTurn(char);
-      delete state.resurgenceTurn;
-      delete state.resistanceTurn;
-      delete state.reactionTurn;
-      delete state.restoreTurn;
-      recharge(char, "turn");
-      recharge(char, "round");
       break;
-    }
     case "sorcerousRest": {
       const pool = char.resources["Sorcery Points"];
       if (!pool || pool.currentUses === pool.calculateMax()) invalid("No points spent");
@@ -301,7 +300,7 @@ function applyAction(char, action, loader) {
         const option = castingOptions(char, loader, false).find(o => o.book === effect.caster && o.name === name);
         const payment = option?.payments.findIndex(p => p.level === effect.level && p.book === effect.book);
         if (!(payment >= 0)) invalid("No eligible spell slot");
-        castSpell(char, { ...action, book: effect.caster, self: true, payment }, loader);
+        castSpell(char, { ...action, book: effect.caster, self: true, payment }, loader, roll);
         break;
       }
       if (name === "Wild Shape") transform(char, effect, action.form, action.gear);
@@ -348,24 +347,19 @@ function applyAction(char, action, loader) {
         entry.equipped = !entry.equipped;
         if (!entry.equipped) entry.wielded = false;
       } else {
-        const cap = 3 + [10,14,18].filter(at => char.getClassLevel("Artificer") >= at).length;
-        if (!entry.item.reqAttune || !entry.attuned && char.equipment.filter(e => e.attuned).length >= cap) invalid("Attunement unavailable");
-        const test = attunement(char, entry.item);
-        if (!entry.attuned && !test.ok && !test.manual) invalid(test.reason);
-        if (!entry.attuned && char.equipment.some(other => other.attuned && other.item.name === entry.item.name)) invalid("Already attuned to this item");
+        if (!entry.attuned) checkAttunement(char, entry);
         entry.attuned = !entry.attuned;
       }
       break;
     }
     default: invalid("Unknown rules action");
   }
+  if (type === "initiative" || type === "board" && action.op === "begin" || state.lastCast !== castBefore || type === "advanceTime" && state.lastRest === restBefore)
+    closePreparation(char);
   if (type === "initiative") interruptRest(char, "initiative");
   if (state.lastCast !== castBefore && state.lastCast?.level && !state.lastCast.failed) interruptRest(char, "casting");
   if (type === "damage" && char.currentHitPoints + char.tempHitPoints < hpBefore) interruptRest(char, "damage");
-  if (type === "rollTest" || type === "toolCheck") {
-    const used = state.lastTest.adjustments || [];
-    state.effects = state.effects.filter(e => !(e.source === "PHB" && ["Guidance","Resistance"].includes(e.key) &&
-      used.some(a => a.source === e.key)));
-  }
-  refresh(char, loader);
+  if (type === "rollTest" || type === "toolCheck" || type === "concentration" && action.roll === true) consumeRollBenefits(char, state.lastTest);
+  if (type === "context" && state.board) state.board.actors[0].light = state.light;
+  refresh(char, loader, roll);
 }

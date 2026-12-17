@@ -1,3 +1,4 @@
+import { hitPointLimit } from "./HitPoints.js";
 import { isPotion } from "./Potions.js";
 import { SourceReference, TracedModifier } from "../TracedModifier.js";
 import { addPassives } from "./classes/passives.js";
@@ -246,6 +247,9 @@ export function evaluate(char) {
     const enabled = (!s.form || e.wornInForm && !s.polymorphed) && e.equipped && e.quantity > 0 && (!item.reqAttune || e.attuned);
     const reason = s.form && !e.wornInForm ? "Merged into form" : !e.equipped ? "Not equipped" : "Requires attunement";
     const source = SourceReference.item(item.name, item.source);
+    if (item.infusion === "Helm of Awareness" || item.source === "EFA" && item.name === "Helm of Awareness") {
+      add(source, "advantage", "initiative", enabled && s.roll === "initiative", enabled ? "Only on initiative" : reason);
+    }
     if (save && s.check === "death") {
       if (item.name === "Ioun Stone of Vitality") add(source, "save", 1, enabled, reason);
       if (item.name === "Powered Armor") add(source, "advantage", "Death saves", enabled, reason);
@@ -321,7 +325,7 @@ export function evaluate(char) {
   const maximum = Math.min(20, ...rows.filter(r => r.active && r.kind === "maximum").map(r => r.value));
   return { rows, rollMode, immune, resist, vulnerable, bonus: signed((s.roll === "initiative" ? sum("check") : sum(s.roll)) + sum("d20")), minimum, maximum,
     damage: immune ? "Immune" : resist === vulnerable ? "Normal" : resist ? "Resistant" : "Vulnerable",
-    spellDC: sum("spellDC"), spellAttack: sum("spellAttack"), effectiveHP: s.exhaustion.halfHP ? Math.floor(char.maxHitPoints / 2) : char.maxHitPoints };
+    spellDC: sum("spellDC"), spellAttack: sum("spellAttack"), effectiveHP: hitPointLimit(char) };
 }
 
 export function clearDerived(char) {
@@ -380,14 +384,18 @@ export function breakdown(char) {
   for (const key of ["passivePerception", "passiveInvestigation"]) {
     const total = char[key];
     const modifiers = passives.filter(r => r.kind === key && r.active).map(r => ({ value: r.value, sources: [r.source] }));
+    const adjustment = char.encounter.sheetEdits?.stats?.[key];
+    if (adjustment) modifiers.push({ value: adjustment, sources: [ref("Sheet adjustment")] });
     const base = total - modifiers.reduce((n, r) => n + r.value, 0);
-    rows.push({ name: key, total, entries: [{ value: base, sources: [ref("Base, skill and sheet adjustments")] }, ...modifiers] });
+    rows.push({ name: key, total, entries: [{ value: base, sources: [ref("Base and skill")] }, ...modifiers] });
   }
   const bonuses = char.traitGrants.filter(t => t.key === "hp").map(t => ({ value: t.value, sources: [t.source] }));
+  const adjustment = char.encounter.sheetEdits?.stats?.maxHitPoints;
+  if (adjustment) bonuses.push({ value: adjustment, sources: [ref("Sheet adjustment")] });
   const hp = char.maxHitPoints - bonuses.reduce((sum, t) => sum + t.value, 0);
   const origins = char.classes.map(c => c.source);
   rows.push({ name: "maximum HP", total: char.maxHitPoints,
-    entries: [{ value: hp, sources: [...origins, ref("Constitution and sheet adjustments")] }, ...bonuses] });
+    entries: [{ value: hp, sources: [...origins, ref("Constitution")] }, ...bonuses] });
   for (const [ability, proficient] of Object.entries(char.proficiencies.savingThrows)) {
     const base = char.abilityScores.getModifier(ability);
     const entries = [{ value: base, sources: [ref(ability)] }];

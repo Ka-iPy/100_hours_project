@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Script } from "node:vm";
@@ -131,8 +131,14 @@ try {
   assert.equal(choice("Ability Score Improvement").availableOptions.length, 7);
   const cantrips = preview.choices.find(c => c.featureName.includes("Cantrip"));
   assert.equal(cantrips.count, 2);
-  assert.ok(cantrips.availableOptions.every(o =>
-    loader.filteredSpells.some(s => s.name === o.name && s.classes.includes("cleric"))));
+  const sources = JSON.parse(readFileSync(new URL("./data/spells/sources.json", import.meta.url), "utf8"));
+  for (const option of cantrips.availableOptions) {
+    const membership = sources[option.source]?.[option.name];
+    assert.ok([...(membership?.class || []), ...(membership?.classVariant || [])]
+      .some(c => c.name === "Cleric" && c.source === "XPHB"), option.name);
+  }
+  for (const name of ["Toll the Dead","Word of Radiance"])
+    assert.ok(cantrips.availableOptions.some(o => o.name === name && o.source === "XPHB"), name);
   const featureSelections = Object.fromEntries(preview.choices.map(c =>
     [c.id, c.availableOptions.slice(0, c.count).map(o => o.name)]));
   const skillsId = choice("Skills").id;

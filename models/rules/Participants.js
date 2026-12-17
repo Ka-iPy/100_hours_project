@@ -1,5 +1,6 @@
-import { distance } from "./Areas.js";
-import { bounded, conditions, damageTypes, invalid, situation } from "./ConditionEngine.js";
+import { hitPointLimit } from "./HitPoints.js";
+import { distance, inArea } from "./Areas.js";
+import { bounded, conditions, damageTypes, invalid, situation, weaponLight } from "./ConditionEngine.js";
 import { abilities, creatures, sizes } from "./Creatures.js";
 import { evaluate } from "./ModifierEngine.js";
 
@@ -88,10 +89,11 @@ export function actorData(char, actor) {
   const hp = hero ? char.currentHitPoints : actor.hp;
   const sourceConditions = hero ? char.conditions : actor.conditions;
   const current = [...new Set([...sourceConditions, ...effects.flatMap(e => e.conditions || [])])].filter(c => !immune.includes(c));
+  if ((active("Invisibility") || active("Greater Invisibility")) && !current.includes("invisible")) current.push("invisible");
   const has = c => current.includes(c);
   const unable = hero ? s.incapable : hp <= 0 || ["incapacitated", "stunned", "unconscious", "paralyzed", "petrified"].some(has);
   let ac = hero ? char.calculateArmorClass() : data.ac;
-  const speed = { ...data.speed };
+  const speed = { walk: 0, ...data.speed };
   const scores = Object.fromEntries(abilities.map(key => [key, data[key] ?? char.abilityScores.getTotal(key)]));
   const senses = {};
   for (const sense of data.senses || []) {
@@ -112,6 +114,10 @@ export function actorData(char, actor) {
         speed[kind] = Math.max(speed[kind] || 0, value === "Walking speed" ? speed.walk : Number(value) || 0);
     }
   } else {
+    if (active("Darkvision")) senses.darkvision = Math.max(senses.darkvision || 0, char.revised ? 150 : 60);
+    if (active("True Seeing")) senses.truesight = Math.max(senses.truesight || 0, 120);
+    if (active("Spider Climb")) speed.climb = Math.max(speed.walk, speed.climb || 0);
+    if (active("Barkskin")) ac = Math.max(ac, char.revised ? 17 : 16);
     if (active("Mage Armor")) ac = Math.max(ac, 13 + Math.floor((scores.dexterity - 10) / 2));
     if (active("Shield of Faith")) ac += 2;
     if (active("Shield")) ac += 5;
@@ -122,17 +128,64 @@ export function actorData(char, actor) {
       for (const key of Object.keys(speed)) speed[key] *= 2;
     }
   }
+  let light = actor.light, obscured = actor.obscured, ground = actor.terrain;
+  const impaired = active("Slow") || active("Hypnotic Pattern");
+  if (active("Slow")) ac -= 2;
+  const speedLoss = (Number(!!active("Ray of Frost")) + Number(!!active("Lance of Lethargy"))) * 10;
+  if (impaired || speedLoss) {
+    for (const key of Object.keys(speed)) {
+      if (speedLoss) speed[key] = Math.max(0, speed[key] - speedLoss);
+      if (active("Slow")) speed[key] = Math.floor(speed[key] / 2);
+      if (active("Hypnotic Pattern")) speed[key] = 0;
+    }
+  }
+  const board = char.encounter.board;
+  if (board && light !== "bright" && weaponLight(s ? s.items : char.equipment) &&
+      (!char.encounter.effects.some(e => e.form) || weaponLight(situation(char).items))) {
+    const feet = distance(board.actors[0].position, actor.position);
+    if (feet <= 30) light = "bright";
+    else if (feet <= 60 && light === "darkness") light = "dim";
+  }
+  for (const { zone } of char.encounter.effects) {
+    if (!zone || !board || zone.exclude?.includes(actor.id) || zone.skipSelf && hero ||
+        !inArea(actor.position, zone.follow ? board.actors[0].position : zone.point, zone.area, zone.aim)) continue;
+    if (zone.name === "Spirit Guardians") for (const key of Object.keys(speed)) speed[key] = Math.floor(speed[key] / 2);
+    if (zone.name === "Moonbeam" && light === "darkness") light = "dim";
+    if (zone.name === "Cloudkill") obscured = true;
+    if (["Insect Plague","Ice Storm","Entangle"].includes(zone.name) && ground === "clear") ground = "difficult";
+  }
+  if (active("Starry Wisp") && light === "darkness") light = "dim";
   const stopped = hero ? s.stopped : hp <= 0 || ["grappled","restrained","petrified","stunned","paralyzed","unconscious"].some(has);
-  if (stopped) for (const key of Object.keys(speed)) speed[key] = 0;
+  if (active("Mastery · Slow")) for (const key of Object.keys(speed)) speed[key] = Math.max(0, speed[key] - 10);
+  if (stopped || actor.budget.lethargic) for (const key of Object.keys(speed)) speed[key] = 0;
   return { ...data, ...scores, id: actor.id, name: hero ? char.name : actor.name, hero, hp,
-    maxHP: hero ? char.maxHitPoints : actor.maxHP, temp: hero ? char.tempHitPoints : actor.temp, speed, ac,
+    maxHP: hero ? hitPointLimit(char) : actor.maxHP + (actor.aidBonus || 0), temp: hero ? char.tempHitPoints : actor.temp, speed, ac,
     senses, size: size || "M", type: type || "humanoid", conditions: current, conditionImmune: immune, unable,
-    role: actor.role, effects, position: actor.position, cover: actor.cover, light: actor.light,
-    terrain: actor.terrain, hidden: actor.hidden, obscured: actor.obscured, willing: actor.willing, form, has, active };
+    role: actor.role, effects, position: actor.position, cover: actor.cover, light,
+    terrain: ground, hidden: actor.hidden, obscured, willing: actor.willing, form, has, active };
 }
 
 export const sameSide = (a, b) => (a.role === "enemy") === (b.role === "enemy");
 export const modifier = (data, key) => Math.floor((data[key] - 10) / 2);
+
+// A turn's visited squares live on its budget and disappear on the next turn.
+// Keep sight facts with the square for effects that return to a previous space.
+export function moveTo(char, actor, to, walking = false) {
+  const before = actor.position;
+  if (actor.id === self && char.encounter.board?.active === self) {
+    const path = actor.budget.visited ??= [];
+    const length = distance(before, to);
+    for (let step = 0; step < length; step += 5) {
+      const point = step ? Object.fromEntries(["x","y","z"].map(key =>
+        [key, before[key] + 5 * Math.round((to[key] - before[key]) * step / length / 5)])) : before;
+      if (!path.some(row => !distance(row.point, point)))
+        path.push({ point, light: actor.light, obscured: actor.obscured });
+      if (!walking) break;
+    }
+  }
+  actor.position = to;
+  return before;
+}
 
 export function visible(observer, target) {
   if (observer.id === target.id) return true;
@@ -141,7 +194,7 @@ export function visible(observer, target) {
   if (observer.senses.blindsight >= feet) return true;
   if (observer.has("blinded") || target.obscured) return false;
   if (observer.senses.truesight >= feet) return true;
-  if (target.has("invisible")) return false;
+  if (target.has("invisible") && !target.active("Starry Wisp") && !target.active("Faerie Fire") && !observer.active("See Invisibility")) return false;
   return target.light !== "darkness" || observer.senses.darkvision >= feet || observer.senses["Devil's Sight"] >= feet;
 }
 
@@ -157,7 +210,7 @@ export function applyCondition(target, data, name, origin, options = {}) {
   choice(conditions, name, "condition");
   if (data.conditionImmune.includes(name)) return { name, immune: true };
   if (options.maxSize && sizes.indexOf(data.size) > sizes.indexOf(options.maxSize)) return { name, tooLarge: true };
-  const effect = { key: name + "|" + origin, name, conditions: [name], ...options };
+  const effect = { key: name + "|" + origin, name, origin, conditions: [name], ...options };
   const old = data.effects.find(e => e.key === effect.key);
   if (old) Object.assign(old, effect);
   else data.effects.push(effect);
