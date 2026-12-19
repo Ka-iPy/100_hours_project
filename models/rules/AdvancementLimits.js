@@ -81,6 +81,7 @@ function policy(char, base, choice) {
     limit: variant(feature) ? newAsi(base, cls).filter(f => f.source.level >= min).length : 0,
     extra, cls,
   });
+  if (name.endsWith(" Sidekick")) return fixed;
   if (group === "Ability Score Improvement" || group.endsWith(" or feat")) return fixed;
   if (group === "Eldritch Invocations" || group === "Infusions Known" || group === "Magic Item Plans" || group === "Runes") return { count: gain };
   if (group === "Arcane Shots") return fixed;

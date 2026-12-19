@@ -4,13 +4,21 @@ The creator offers three modes. Standard keeps the existing mixed catalog and de
 
 ## Creating a character
 
-Select a category counter to jump to its next open group. A group applies when it has all its picks. Changing an earlier selection can remove options that depended on it. The review shows remaining choices, spell limits, resource counts, stat sources and warnings. Characters can still be saved with incomplete groups. Partial drafts stay in the wizard. A completed group with an unmet recognized prerequisite fails validation.
+Select a category counter to jump to its next open group. A group applies when it has all its picks. Changing an earlier selection can remove options that depended on it. Review shows the number of remaining picks on each step. An exclamation mark flags a warning or invalid selection. **Save draft** keeps partial groups so you can finish them later from the character sheet. A failed preview or an invalid spell selection blocks saving until corrected.
+
+In **Scores & Features**, assigning a standard array score swaps the two affected abilities. Switching score modes remembers each allocation while the wizard is open. Only the active allocation is saved.
+
+In **Background**, expand **Campaign options** to browse secrets, gifts and background features. **Read** opens the description in place. Oracle and Pious reveal the Theros piety field. Iconoclast excludes both.
+
+To create a sidekick, enable the option in step 1, choose a creature in step 2 and pick an eligible class in step 3. The creature supplies the starting scores and equipment. The preview estimates the hit points for new levels. Saving rolls those Hit Dice once and preserves the rolls on advancement.
 
 For legacy classes, expand **Optional class features** in the feature picker. The list is filtered by class, subclass and level. Selecting a replacement removes the original grant. For example, a Ranger can replace Natural Explorer with Deft Explorer and gain Roving and Tireless at later levels. New builds start with optional features off. Previously saved characters retain their existing grants.
 
 ## Playing from a saved sheet
 
-Use **Rules & Resources** after saving any ordinary sheet edits.
+Use **Rules & Resources** after saving any ordinary sheet edits. Equipment, preparation, resources, custom modifiers and stat sources remain available by default.
+
+The combat controls described below are hidden by default. Set `ENABLE_COMBAT_UI=true` in the server environment and restart to show them. This display setting preserves existing encounters and leaves the rules API available.
 
 - Set the roll, ability, damage type and relevant circumstances under **Change encounter**. The result shows situational adjustments. The stat breakdown lists the base numbers separately.
 - **Use** spends one use. **Restore** corrects a counter. An action such as starting Rage or healing with Second Wind already spends its cost.

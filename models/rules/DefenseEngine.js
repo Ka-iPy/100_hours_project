@@ -1,5 +1,10 @@
 import { randomDie, rollDice } from "./CatalogEngine.js";
 import { bounded, damageTypes, invalid, situation } from "./ConditionEngine.js";
+import { d20Test } from "./RollEngine.js";
+import { fortitudeSave, suppressRegeneration } from "./CreatureTraits.js";
+import { consumeRollBenefits, withContext } from "./EncounterRolls.js";
+import { wakeEffect } from "./CreatureEffects.js";
+import { sidekickBlock } from "./SidekickCatalog.js";
 import { harmAtZero } from "./Life.js";
 import { absorbFormDamage } from "./Forms.js";
 import { evaluate } from "./ModifierEngine.js";
@@ -61,8 +66,12 @@ export function defenses(char) {
 
 // All parts of a hit share one reaction, one ward, one death-save event
 // and one concentration check. Resistances are resolved per damage type.
-export function takeDamage(char, action) {
-  return damagePacket(char, [{ amount: bounded(action.amount, 1, 100000), type: char.encounter.damage }], action);
+export function takeDamage(char, action, die = randomDie) {
+  const damage = action.damageType ?? action.damage ?? char.encounter.damage;
+  if (!damageTypes.includes(damage)) invalid("Choose a damage type.");
+  const fields = { damage, attack:action.attack === true, silvered:action.silvered === true, adamantine:action.adamantine === true,
+    magical:action.magical ?? char.encounter.magical, spellSource:action.spell ?? char.encounter.spellSource };
+  return withContext(char,fields,() => damagePacket(char,[{ amount:bounded(action.amount,1,100000), type:damage }],action,die));
 }
 
 export function damagePacket(char, parts, action = {}, die = randomDie) {
@@ -101,7 +110,8 @@ export function damagePacket(char, parts, action = {}, die = randomDie) {
     if (!["passed","failed"].includes(action.dexSave)) invalid("Invalid Dexterity save");
     const passed = action.dexSave === "passed";
     if (reaction && (reaction !== "Shield Master" || !passed)) invalid("Choose a compatible reaction for a Dexterity save");
-    const evade = s.feature("Evasion") && (!char.revised || !s.incapable) || s.feature("Leading Evasion") && !s.incapable;
+    const evasion = (s.form || char.sidekick && sidekickBlock(char.sidekick))?.traits?.find(t => t.name === "Evasion");
+    const evade = evasion && (!s.incapable || !/incapacitated/i.test(evasion.text)) || s.feature("Evasion") && (!char.revised || !s.incapable) || s.feature("Leading Evasion") && !s.incapable;
     if (passed && (evade || reaction)) subtract(total());
     else if (passed || evade) halve();
     steps.push((reaction || (evade ? "Evasion" : "Dexterity save")) + " · " + action.dexSave + " → " + total());
@@ -164,6 +174,23 @@ export function damagePacket(char, parts, action = {}, die = randomDie) {
       steps.push(rescue);
     }
   }
+  const innate = !s.form && char.sidekick ? sidekickBlock(char.sidekick).traits : undefined;
+  suppressRegeneration(state,innate,values);
+  let fortitude;
+  if (innate && !recover && char.currentHitPoints > 0 && excess >= 0) {
+    fortitude = fortitudeSave(innate,values,amount,action.critical,dc => {
+      const result = withContext(char,{ roll:"save",check:"constitution",skill:"none",toolAbility:null,
+        testBonus:0,against:"none",magical:false,spellSource:false,advantage:false,disadvantage:false },
+        () => d20Test(char,dc,die));
+      consumeRollBenefits(char,result);
+      return result;
+    });
+    if (fortitude) {
+      if (fortitude.success) recover = 1;
+      steps.push("Undead Fortitude DC " + fortitude.target + (fortitude.success ? " passed" : " failed"));
+      state.lastTest = fortitude;
+    }
+  }
   if (reaction) state.reactionTurn = state.turn;
   if (["Stone's Endurance", "Unscarred Resilience"].includes(reaction)) spend(char, reaction);
   if (roll) state.lastRoll = roll;
@@ -172,7 +199,7 @@ export function damagePacket(char, parts, action = {}, die = randomDie) {
     state.resistanceTurn = state.turn;
   }
   if (ward) state.ward -= ward;
-  if (amount && concentration && !(s.feature("Relentless Hunter") && ["Hunter's Mark","external|Hunter's Mark"].includes(concentration.key))) {
+  if (amount && concentration && !s.feature("Focused Casting") && !(s.feature("Relentless Hunter") && ["Hunter's Mark","external|Hunter's Mark"].includes(concentration.key))) {
     const dc = Math.max(10, Math.floor(amount / 2));
     state.concentrationDC = char.revised ? Math.min(dc, 30) : dc;
   }
@@ -183,8 +210,12 @@ export function damagePacket(char, parts, action = {}, die = randomDie) {
   const life = harmAtZero(char, { before, damage: lost, critical: action.critical === true, max: effectiveHP });
   if (life.dead) steps.push(life.cause);
   else if (life.failures) steps.push(life.failures + " failed death saves");
+  if (amount) {
+    state.effects = state.effects.filter(e => !e.untilDamage);
+    for (const e of state.effects) if (e.wakeOnDamage) wakeEffect(state,e);
+  }
   if (temp) steps.push("Temporary HP absorbed " + temp);
   steps.push(amount + " damage taken", char.currentHitPoints + " HP left");
   state.lastDefense = steps.join(" · ");
-  return { amount, ward, temp, parts: values, steps, hp: char.currentHitPoints };
+  return { amount, ward, temp, parts: values, steps, fortitude, hp: char.currentHitPoints };
 }

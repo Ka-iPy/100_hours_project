@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<% const showCombat = locals.showCombat === true; %>
 <html lang="en">
 
 <head>
@@ -81,15 +82,15 @@
           <div class="rpg-panel-content space-y-4">
             <div class="grid grid-cols-2 gap-2 text-sm">
               <div>
-                <span class="label-small block">Race</span>
+                <span class="label-small block"><%= character.sidekick ? "Creature" : "Race" %></span>
                 <span class="font-semibold text-gray-200">
                   <%= raceDisplay %>
                 </span>
               </div>
               <div>
-                <span class="label-small block">Background</span>
+                <span class="label-small block"><%= character.sidekick ? "Stat block" : "Background" %></span>
                 <span class="font-semibold text-gray-200">
-                  <%= bgStr %>
+                  <%= character.sidekick?.source || bgStr %>
                 </span>
               </div>
               <div>
@@ -147,6 +148,10 @@
                 <span class="label-small">Hit Dice</span>
                 <span class="font-bold text-sm text-gray-200">
                   <%= hitDieStr || '—' %>
+                  <% if (character.sidekick) { const side = character.sidekick; %>
+                    <small class="block"><%= side.dice %> base + <%= side.rolls.length %> from levels</small>
+                    <details><summary>Level rolls</summary><%= side.rolls.join(", ") %></details>
+                  <% } %>
                 </span>
               </div>
             </div>
@@ -156,7 +161,7 @@
         <!-- Combat Stats -->
         <div class="rpg-panel">
           <div class="rpg-panel-header">
-            <span class="rpg-header-font font-bold text-sm">Combat Attributes</span>
+            <span class="rpg-header-font font-bold text-sm">Derived Attributes</span>
           </div>
           <div class="rpg-panel-content space-y-4">
             <div class="rpg-combat-stats">
@@ -195,6 +200,7 @@
               </div>
             </div>
 
+            <% if (showCombat) { %>
             <!-- Death Saves -->
             <div class="border-t border-gray-800 pt-3">
               <span class="label-small block text-center mb-2">Death Saves</span>
@@ -219,6 +225,7 @@
                 </div>
               </div>
             </div>
+            <% } %>
           </div>
         </div>
 
@@ -673,7 +680,7 @@
 
 
         <!-- TAB 5: Custom & Notes -->
-        <%- include("partials/rules") %>
+        <%- include("partials/rules", { showCombat }) %>
         <section id="tab-custom" class="rpg-tab-content space-y-6">
           <div class="rpg-panel p-4 flex flex-col md:flex-row justify-between items-center gap-4">
             <div>
@@ -764,7 +771,10 @@
   </script>
   <script src="/js/main.js"></script>
   <script src="/js/character.js"></script>
+  <% if (showCombat) { %>
   <script src="/js/encounter.js"></script>
+  <script src="/js/metamagic.js"></script>
+  <% } %>
   <script src="/js/rules.js"></script>
   <script src="/js/rule_catalog.js"></script>
 

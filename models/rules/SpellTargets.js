@@ -30,8 +30,6 @@ const selfSpells = new Set(["Shield","Mage Armor","False Life","Blur","Blade War
 const sight = new Set(["Healing Word","Mass Healing Word","Mass Cure Wounds","Magic Missile","Bane","Polymorph",
   "Hunter's Mark","Hex","Toll the Dead","Vicious Mockery","Mind Sliver","Sacred Flame","Disintegrate","Blight","Harm",
   "Haste","Shield of Faith","Heal","Finger of Death","Sapping Sting"]);
-const scalable = new Set(["Hold Person","Hold Monster","Blindness/Deafness","Charm Person","Charm Monster","Cause Fear",
-  "Bane","Bless","Fly","Heroism","Invisibility","Longstrider","Enhance Ability"]);
 const willing = new Set(["Fly","Haste","Heroism","Mage Armor","Spider Climb","Water Breathing","Water Walk",
   "Enhance Ability","Protection from Energy","Protection from Poison","Stoneskin","Warding Bond"]);
 const spellKey = spell => spell.name.replaceAll("’", "'");
@@ -101,11 +99,11 @@ export function targetRules(spell, slot, level, char) {
   } else if (["Lesser Restoration","Dispel Magic","Spare the Dying","Remove Curse"].includes(name)) {
     rules.kind = "restore";
     if (name === "Spare the Dying" && revised) rules.range = 15 * (2 ** [5,11,17].filter(n => level >= n).length);
-    if (name === "Lesser Restoration") rules.choices = ["blinded","deafened","paralyzed","poisoned"];
+    if (name === "Lesser Restoration") rules.choices = ["blinded","deafened","paralyzed","poisoned",...(!revised ? ["disease"] : [])];
   } else if (name === "Misty Step") return { ...rules, kind: "teleport", range: 30 };
   else if (selfSpells.has(name)) return { ...rules, kind: "self", range: 0 };
   else return;
-  if (scalable.has(name)) rules.count += slot - spell.level;
+  if (spell.miscTags?.includes("SCT")) rules.count += slot - spell.level;
   return modifyTargets(char, spell, rules);
 }
 
@@ -151,7 +149,7 @@ function planSummons(char, rules, action, caster) {
   });
 }
 
-export function planCast(char, spell, slot, action, forceSelf) {
+export function planCast(char, spell, slot, action, forceSelf, meta) {
   const board = char.encounter.board;
   if (!board || !inCombat(char) && !action.targets && !action.point && !action.summons) return;
   const rules = targetRules(spell, slot, char.getTotalLevel(), char);
@@ -159,6 +157,8 @@ export function planCast(char, spell, slot, action, forceSelf) {
     if (action.targets?.length || action.point) invalid("This spell has no supported automatic targets.");
     return;
   }
+  if (meta?.range) rules.range = meta.range;
+  if (meta?.twin === "target") rules.count = 2;
   const caster = actorData(char, participant(char, self));
   const plan = { ...rules, targets: [] };
   if (action.repelling != null && (!rules.repel || !Array.isArray(action.repelling) ||

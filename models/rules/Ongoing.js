@@ -1,6 +1,10 @@
+import { metamagicSave } from "./Metamagic.js";
 import { elementalAdept } from "./SpellModifiers.js";
 import { syncHitPointBonus } from "./HitPoints.js";
 import { distance, inArea } from "./Areas.js";
+import { advanceInfection } from "./CreatureTraits.js";
+import { rollDice } from "./CatalogEngine.js";
+import { harmAtZero } from "./Life.js";
 import { pay } from "./Budget.js";
 import { invalid } from "./ConditionEngine.js";
 import { damageRoll, grantTemporary, hitParticipant } from "./EncounterDamage.js";
@@ -48,7 +52,12 @@ export function syncBoard(char) {
     }
     const store = storeFor(char, actor);
     store.effects = store.effects.filter(e => {
+      if (e.breakOnIncapacitated && actorData(char,actor).unable) return false;
       if (e.parent && !parents.has(e.parent)) return false;
+      if (e.recurring?.detach) {
+        const other = actors.get(e.caster);
+        if (!other || !actorData(char,other).hp) return false;
+      }
       if (e.grappler) {
         const other = actors.get(e.grappler);
         if (!other || actorData(char, other).unable || !within(actor, other, e.reach || 5)) return false;
@@ -89,7 +98,7 @@ export function applyRecurring(char, source, actor, event, roll, options = {}) {
   const { save, damage, spell } = event;
   const result = { source: event.name, target: actor.id };
   if (save) result.save = { ...save, ...testParticipant(char, actor, {
-    ...save, context: { against: event.conditions?.[0] || "none", spellSource: !!spell },
+    ...save, ...metamagicSave(event.metamagic, actor.id), context: { against: event.conditions?.[0] || "none", spellSource: !!spell },
   }, roll) };
   if (damage?.length) {
     result.rolls = damage.map(d => {
@@ -109,13 +118,29 @@ export function zoneEvents(char, actor, phase, roll, before, only) {
     const hero = participant(char, self);
     const origin = zone.follow ? hero.position : zone.point;
     if (zone.name === "Conjure Animals" && !visible(actorData(char, hero), actorData(char, actor))) continue;
-    if (actor.cover === 99 || actor.id === self && zone.skipSelf || zone.hostile && sameSide(hero, actor) ||
+    if (actor.cover === 99 && !zone.corners || actor.id === self && zone.skipSelf || zone.hostile && sameSide(hero, actor) ||
         !inArea(actor.position, origin, zone.area, zone.aim) ||
         before && inArea(before, origin, zone.area, zone.aim)) continue;
     const used = zone.used ??= {};
     if (used[actor.id] === char.encounter.turn) continue;
     used[actor.id] = char.encounter.turn;
-    const result = applyRecurring(char, hero, actor, zone, roll);
+    const source = zone.caster ? char.encounter.board.actors.find(a => a.id === zone.caster) : hero;
+    const result = applyRecurring(char, source, actor, zone, roll);
+    if (zone.name === "Fetid Cloud" && !result.save.success) {
+      const store = storeFor(char,actor);
+      const key = "Fetid Cloud|" + zone.caster;
+      const immune = actorData(char,actor).conditionImmune.includes("poisoned");
+      if (!immune && !store.effects.some(e => e.key === key)) {
+        store.effects.push({ key, name:zone.name, conditions:["poisoned"], limitedActions:true, boardOnly:true,
+          expires:expireAfter(actor,"start") });
+        result.applied = "poisoned";
+      }
+    }
+    if (zone.metamagic) {
+      const m = zone.metamagic;
+      if (!m.repeat && actor.id === m.heightened) delete m.heightened;
+      if (m.careful?.includes(actor.id)) m.careful = m.careful.filter(id => id !== actor.id);
+    }
     if (zone.name === "Moonbeam" && !result.save?.success && effect.source === "XPHB") {
       const store = storeFor(char, actor);
       if (store.effects.some(e => e.form)) {
@@ -146,15 +171,41 @@ export function phaseEffects(char, actor, phase, roll) {
     const store = storeFor(char, target);
     for (const e of [...store.effects]) {
       const until = e.expires;
-      const timed = phase === "start" && e.remaining != null && (e.tickActor || target.id) === actor.id &&
-        (e.born ?? 1) < state.turn && --e.remaining <= 0;
+      const tick = phase === "start" && e.remaining != null && (e.tickActor || target.id) === actor.id && (e.born ?? 1) < state.turn;
+      if (tick) advanceInfection(store,e,1);
+      const timed = tick && --e.remaining <= 0;
       if (timed || until?.actor === actor.id && until.phase === phase && actor.starts >= until.at) {
         store.effects = store.effects.filter(effect => effect !== e);
+        if (e.safeLanding && target.position.z > 0 && !actorData(char,target).speed.fly)
+          target.position = { ...target.position, z:0 };
         reports.push({ expired: e.name, target: target.id });
       }
     }
   }
   syncBoard(char);
+  if (phase === "start") {
+    for (const target of state.board.actors) {
+      const store = storeFor(char,target);
+      for (const e of [...store.effects]) {
+        const power = e.recurring;
+        if (!power || (power.detach ? e.caster : target.id) !== actor.id) continue;
+        const source = state.board.actors.find(a => a.id === e.caster);
+        if (power.drain) {
+          const hp = actorData(char,target).hp;
+          const lost = Math.min(hp,rollDice(power.drain,roll).total);
+          if (target.id === self) {
+            char.currentHitPoints -= lost;
+            harmAtZero(char,{ before:hp, damage:lost });
+          } else target.hp -= lost;
+          power.drained = (power.drained || 0) + lost;
+          if (power.drained >= 10 || lost >= hp) store.effects = store.effects.filter(a => a !== e);
+          reports.push({ target:target.id, applied:lost + " HP lost to blood drain" });
+        } else if (power.damage) {
+          reports.push(applyRecurring(char,source,target,{ name:e.name, damage:[power.damage] },roll));
+        }
+      }
+    }
+  }
   if (phase === "start" && actor.id !== self) {
     for (const e of actor.effects) {
       if (e.key === "Heroism" && e.heroism > actor.temp) {
@@ -165,11 +216,18 @@ export function phaseEffects(char, actor, phase, roll) {
   const store = storeFor(char, actor);
   for (const e of [...store.effects]) {
     if (e.repeat?.phase !== phase || !store.effects.includes(e)) continue;
+    if (e.repeat.interval && (e.ticks = (e.ticks || 0) + 1) % e.repeat.interval) continue;
     const source = state.board.actors.find(a => a.id === e.caster);
     const result = applyRecurring(char, source, actor,
       { ...e.repeat, spell: e.spell, conditions: e.conditions, name: e.name }, roll);
     reports.push(result);
-    if (result.save?.success && e.repeat.ends !== false) {
+    if (!result.save?.success && e.repeat.petrify) {
+      const immune = actorData(char,actor).conditionImmune.includes("petrified");
+      if (immune) store.effects = store.effects.filter(effect => effect !== e);
+      else Object.assign(e,{ remaining: e.repeat.petrify, name:"petrified", conditions:["petrified"], born: state.turn });
+      delete e.repeat;
+      result.applied = immune ? "Immune to petrification" : "petrified";
+    } else if (result.save?.success && e.repeat.ends !== false) {
       store.effects = store.effects.filter(effect => effect !== e);
       result.ended = true;
     }

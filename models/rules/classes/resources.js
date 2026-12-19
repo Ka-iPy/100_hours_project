@@ -1,6 +1,10 @@
 // A pool is only registered when its granting feature exists on this character.
 // The fifth argument is the amount returned on a short rest for long-rest pools.
 export const pools = {
+  "Warrior Sidekick"({ add, level }) {
+    add("Second Wind", level >= 20 ? 2 : 1, "shortRest");
+    add("Indomitable", level >= 18 ? 2 : 1);
+  },
   Barbarian({ add, table, revised }) {
     add("Rage", table("Rages"), "longRest", "Rage", revised ? 1 : 0);
   },
@@ -26,6 +30,7 @@ export const pools = {
     add("Action Surge", level >= 17 ? 2 : 1, "shortRest");
     add("Indomitable", level >= 17 ? 3 : level >= 13 ? 2 : 1);
     if (cls.subclassName === "Battle Master") {
+      if ((cls.subclassSource || cls.classSource) === "XPHB") add("Relentless", 1, "turn", "Relentless", 0, "d8");
       add("Superiority Dice", 4 + Number(level >= 7) + Number(level >= 15), "shortRest", "Combat Superiority",
         0, level < 10 ? "d8" : level < 18 ? "d10" : "d12");
     }
@@ -62,6 +67,7 @@ export const pools = {
     add("Sorcery Points", table("Sorcery Points"), "longRest", "Font of Magic", !revised && level === 20 ? 4 : 0);
     if (revised) {
       add("Innate Sorcery", 2);
+      add("Arcane Apotheosis", 1, "turn");
       add("Sorcerous Restoration", 1);
     }
   },

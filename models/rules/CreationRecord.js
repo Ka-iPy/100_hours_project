@@ -14,7 +14,7 @@ const known = rows => (rows || []).filter(s => !s.origin).map(pick);
 // serialize the request, credentials, arbitrary HTML, or the entire catalog.
 export function creationRecord(char, inputs, classes, books, loader, previous) {
   const pending = [];
-  if (!char.subrace && !char.getFeature("Doppelganger") && loader.subraces.some(sr => sr.raceName === char.race?.sourceName && sr.raceSource === sourceBook(char.race))) {
+  if (!char.sidekick && !char.subrace && !char.getFeature("Doppelganger") && loader.subraces.some(sr => sr.raceName === char.race?.sourceName && sr.raceSource === sourceBook(char.race))) {
     pending.push({ label: char.race.sourceName + " subrace", count: 1, step: 2 });
   }
   for (const [i, c] of classes.entries()) {
@@ -49,7 +49,7 @@ export function creationRecord(char, inputs, classes, books, loader, previous) {
     version: 1, pending, remaining,
     status, lastComplete: status === "ready" ? undefined : completedBuild(previous),
     ruleset: inputs.ruleset || "5e",
-    abilityMode: ["pointbuy", "array"].includes(inputs.abilityMode) ? inputs.abilityMode : "manual",
+    abilityMode: char.sidekick ? "manual" : ["pointbuy", "array"].includes(inputs.abilityMode) ? inputs.abilityMode : "manual",
     role: ["Healer", "Prodigy"].includes(inputs.role) ? inputs.role : "Mage",
     feats: inputs.feats.map(pick),
     books: classes.map(c => ({ selectedCantrips: c.selectedCantrips.map(pick), selectedSpells: c.selectedSpells.map(pick),
@@ -96,7 +96,7 @@ export function creatorInput(char, loader) {
   });
   const [first, ...additionalClasses] = rows;
   const bg = char.backgrounds[0];
-  if (!first || !char.race || !bg) invalid("This sheet is missing its original class, species or background");
+  if (!first || !char.race || !bg && !char.sidekick) invalid("This sheet is missing its original class, species or background");
   const stats = { ...char.abilityScores.scores };
   const abilityMode = record?.abilityMode || "manual";
   const allocated = Object.values(stats);
@@ -110,7 +110,8 @@ export function creatorInput(char, loader) {
       ...first, className: first.name, classSource: first.source,
       name: char.name, alignment: char.alignment, ruleset: record?.ruleset || (char.revised ? "2024" : "5e"),
       race: char.race.sourceName, raceSource: sourceBook(char.race), subrace: char.subrace?.sourceName,
-      subraceSource: sourceBook(char.subrace), background: bg.sourceName, backgroundSource: sourceBook(bg),
+      subraceSource: sourceBook(char.subrace), background: bg?.sourceName, backgroundSource: sourceBook(bg),
+      ...(char.sidekick && { sidekick: pick(char.sidekick) }),
       additionalClasses, levelOrder: char.levelOrder, role: record?.role || "Mage",
       piety: char.encounter.piety, campaign: char.encounter.campaigns?.[0] || "", renown: char.encounter.renown ?? null,
       stats, abilityMode: valid ? abilityMode : "manual", featureSelections: creatorSelections(char),
@@ -124,6 +125,13 @@ export function creatorInput(char, loader) {
 // Rebuild grants from their inputs. Carry play state forward separately so an
 // advancement cannot mint starting gear, clear spent resources or heal damage.
 export function carryProgress(next, previous) {
+  if (next.sidekick || previous.sidekick) {
+    const prior = previous.sidekick;
+    const now = next.sidekick;
+    if (!prior || !now || prior.name !== now.name || prior.source !== now.source || prior.role !== now.role ||
+        next.classes[0].className !== previous.classes[0].className || prior.rolls.some((v, i) => now.rolls[i] !== v))
+      invalid("Keep the original sidekick and its previous hit point rolls.");
+  }
   const before = previous.getTotalLevel();
   const after = next.getTotalLevel();
   if (after < before) invalid("Advancement cannot remove levels");

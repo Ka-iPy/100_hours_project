@@ -1,0 +1,84 @@
+<% const choices = (rules.superiority?.choices || []).filter(c =>
+      picker === "spell" ? c.spell : picker === "initiative" ? c.name === "Ambush" : c.kind === picker);
+   const attack = picker === "attack" || picker === "spell";
+   if (choices.length) { %>
+  <div class="rule-line" data-maneuvers="<%= picker %>">
+    <label>Maneuver
+      <select data-param="maneuver">
+        <% if (picker !== "action") { %><option value="">None</option><% } %>
+        <% for (const c of choices) { %>
+          <option value="<%= c.name %>"><%= c.name %> · <%= c.source %></option>
+        <% } %>
+      </select>
+    </label>
+    <span data-die><%- include("superiority_die", { rules }) %></span>
+    <% if (attack) { %>
+      <label data-when="Goading Attack|Disarming Attack|Trip Attack|Pushing Attack|Menacing Attack">
+        Save DC <select data-param="maneuverAbility">
+          <option value="">Best · DC <%= rules.superiority.dc %></option>
+          <option value="strength">Strength</option><option value="dexterity">Dexterity</option>
+        </select>
+      </label>
+      <label data-when="Disarming Attack">Held object
+        <select data-param="disarm">
+          <option value="">First held object</option>
+          <% for (const a of board.actors) { for (const name of a.held) { %>
+            <option value="<%= name %>" data-owner="<%= a.id %>"><%= a.name %> · <%= name %></option>
+          <% }} %>
+        </select>
+      </label>
+      <label data-when="Pushing Attack">Push
+        <select data-param="maneuverFeet">
+          <% for (const n of [15,10,5,0]) { %><option value="<%= n %>"><%= n %> ft</option><% } %>
+        </select>
+      </label>
+      <label data-when="Maneuvering Attack|Sweeping Attack">Second creature
+        <select data-param="maneuverTarget">
+          <% for (const a of board.actors.filter(a => a.id !== "self")) { %>
+            <option value="<%= a.id %>"><%= a.name %> · <%= a.id %></option>
+          <% } %>
+        </select>
+      </label>
+      <small data-when="Precision Attack">Spend on a miss</small>
+      <small data-when="Feinting Attack">Uses a bonus action within 5 feet</small>
+      <small data-when="Quick Toss">Uses a bonus action and throws the selected weapon</small>
+      <% if (picker === "spell") { %>
+        <label data-attack-number>Attack number <input type="number" data-param="maneuverAt" min="1" value="1"></label>
+      <% } %>
+    <% } %>
+    <% if (picker === "action") { %>
+      <label data-when="Bait and Switch|Rally|Commander's Strike">Companion
+        <select data-param="target">
+          <% for (const a of board.actors.filter(a => a.id !== "self" && (a.willing || a.role !== "enemy"))) { %>
+            <option value="<%= a.id %>"><%= a.name %> · <%= a.id %> · <%= a.distance %> ft</option>
+          <% } %>
+        </select>
+      </label>
+      <label data-when="Bait and Switch"><input type="checkbox" data-param="protectAlly"> Give AC bonus to companion</label>
+      <label data-when="Lunging Attack|Bait and Switch">Speed
+        <select data-param="mode">
+          <% for (const [mode, speed] of Object.entries(board.actors[0].speed)) { if (speed) { %>
+            <option value="<%= mode %>"><%= mode %> · <%= speed %> ft</option>
+          <% }} %>
+        </select>
+      </label>
+      <label data-when="Commander's Strike">Companion’s attack
+        <select data-param="allyAttack">
+          <% for (const a of board.actors.filter(a => a.id !== "self" && (a.willing || a.role !== "enemy"))) {
+            for (const attack of a.actions.filter(e => e.enabled && e.hit != null && !e.sequence.length)) { %>
+              <option value="<%= attack.index %>" data-owner="<%= a.id %>"><%= a.name %> · <%= attack.name %></option>
+          <% }} %>
+        </select>
+      </label>
+      <label data-when="Commander's Strike">Target
+        <select data-param="maneuverTarget">
+          <% for (const a of board.actors) { %>
+            <option value="<%= a.id %>"><%= a.name %> · <%= a.id %></option>
+          <% } %>
+        </select>
+      </label>
+      <label data-when="Commander's Strike"><input type="checkbox" data-param="ranged"> Use ranged option</label>
+      <button type="button" data-act="board" data-op="maneuver">Use maneuver</button>
+    <% } %>
+  </div>
+<% } %>

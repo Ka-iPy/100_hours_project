@@ -8,11 +8,18 @@ export function classHitPoints(faces, level, constitution, primary) {
     + (level - Number(primary)) * Math.max(1, average + constitution);
 }
 
+export function sidekickHP(char, mod = char.abilityScores.getModifier("constitution")) {
+  const { baseHP, baseConstitution, dice, rolls } = char.sidekick;
+  const adjusted = baseHP + dice * (mod - Math.floor((baseConstitution - 10) / 2));
+  return Math.max(1, adjusted) + rolls.reduce((sum, face) => sum + Math.max(1, face + mod), 0);
+}
+
 // Recompute the contribution of Constitution from the actual Hit Dice. At
 // very low scores a flat change per level would count gains below the floor.
 export function constitutionDelta(char, previous) {
   const modifier = char.abilityScores.getModifier("constitution");
   if (modifier === previous) return 0;
+  if (char.sidekick) return sidekickHP(char, modifier) - sidekickHP(char, previous);
   const dice = Object.entries(char.hitDice);
   if (!dice.length) return (modifier - previous) * char.getTotalLevel();
   // Pools are inserted in class order, including in persisted sheets.

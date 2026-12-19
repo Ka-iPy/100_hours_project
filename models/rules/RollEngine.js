@@ -1,9 +1,22 @@
 import { randomInt } from "node:crypto";
 
 import { bounded, invalid, situation } from "./ConditionEngine.js";
+import { spend } from "./ResourceEngine.js";
 import { evaluate } from "./ModifierEngine.js";
 
-export function d20Test(char, target, roll = sides => randomInt(1, sides + 1), deferBonus = false) {
+export function d20Test(char, target, roll = sides => randomInt(1, sides + 1), deferBonus = false, indomitable = false) {
+  const result = testOnce(char, target, roll, deferBonus);
+  if (!indomitable || char.encounter.roll !== "save" || result.success !== false || !result.dice.length) return result;
+  if (!situation(char).feature("Indomitable")) invalid("Indomitable unavailable.");
+  spend(char, "Indomitable");
+  const bonus = char.revised ? char.getClassLevel("Fighter") : 0;
+  const reroll = testOnce(char, target, roll, deferBonus, bonus);
+  reroll.indomitable = { original: result.total, dice: result.dice, bonus };
+  reroll.explanation = "Indomitable · first total " + result.total + " · " + reroll.explanation;
+  return reroll;
+}
+
+function testOnce(char, target, roll, deferBonus, rerollBonus = 0) {
   if (target != null) bounded(target, 0, 1000);
   const s = situation(char);
   const report = evaluate(char);
@@ -29,7 +42,7 @@ export function d20Test(char, target, roll = sides => randomInt(1, sides + 1), d
     const beast = Number(s.form?.skills?.[s.skill]);
     if (Number.isFinite(beast)) base = Math.max(base, beast);
   } else if (save) {
-    if (char.proficiencies.savingThrows[s.check]) base += pb;
+    base += char.saveBonus(s.check);
     const beast = Number(s.form?.saves?.[s.check.slice(0, 3)]);
     if (Number.isFinite(beast)) base = Math.max(base, beast);
   } else if (attack && s.spellAttack) base += pb + report.spellAttack;
@@ -49,8 +62,8 @@ export function d20Test(char, target, roll = sides => randomInt(1, sides + 1), d
     natural = roll(20);
     dice.push(natural);
   }
-  const value = Math.min(report.maximum, Math.max(report.minimum, natural));
-  const adjustments = [];
+  let value = Math.min(report.maximum, Math.max(report.minimum, natural));
+  const adjustments = rerollBonus ? [{ source: "Indomitable", value: rerollBonus }] : [];
   let pending;
   for (const row of active) {
     if (row.kind !== "dice" || !["Bless","Bane","Guidance","Resistance"].includes(row.source.sourceName)) continue;
@@ -63,13 +76,25 @@ export function d20Test(char, target, roll = sides => randomInt(1, sides + 1), d
     }
     adjustments.push({ source: row.source.sourceName, value: (row.source.sourceName === "Bane" ? -1 : 1) * roll(4) });
   }
-  const sum = value + base + Number(report.bonus) + adjustments.reduce((n, a) => n + a.value, 0);
-  const total = Math.max(sum, ...active.filter(row => row.kind === "minimumTotal").map(row => row.value));
-  const critical = attack && natural >= (active.find(row => row.kind === "criticalThreshold")?.value ?? 20);
-  const success = critical ? true : attack && natural === 1 ? false : target == null ? null : total >= target;
-  const explanation = ["d20 " + dice.join(", "), "used " + value, "base " + base, "situational " + report.bonus,
+  const modifiers = base + Number(report.bonus) + adjustments.reduce((n, a) => n + a.value, 0);
+  const floor = Math.max(...active.filter(row => row.kind === "minimumTotal").map(row => row.value));
+  const threshold = active.find(row => row.kind === "criticalThreshold")?.value ?? 20;
+  const hit = () => attack && natural >= threshold ? true : attack && natural === 1 ? false :
+    target == null ? null : Math.max(value + modifiers, floor) >= target;
+  let seeking;
+  if (s.seekMiss && s.spellAttack && attack && hit() === false) {
+    seeking = { natural, total: Math.max(value + modifiers, floor) };
+    natural = roll(20);
+    dice.push(natural);
+    value = Math.min(report.maximum, Math.max(report.minimum, natural));
+  }
+  const sum = value + modifiers;
+  const total = Math.max(sum, floor);
+  const critical = attack && natural >= threshold;
+  const success = hit();
+  const explanation = [seeking && "Seeking Spell", "d20 " + dice.join(", "), "used " + value, "base " + base, "situational " + report.bonus,
     ...adjustments.map(a => a.source + " " + a.value), total !== sum && "minimum total " + total].filter(Boolean).join(" · ");
-  return { title, mode, dice, adjustments, pending, sum, natural, base, value, total, critical, target, success, explanation };
+  return { title, mode, dice, adjustments, pending, seeking, sum, natural, base, value, total, critical, target, success, explanation };
 }
 
 export function claimBonus(char, roll = sides => randomInt(1, sides + 1)) {

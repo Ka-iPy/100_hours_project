@@ -27,11 +27,17 @@ export function toolCheck(char, action, roll) {
   const overlap = proficient && char.proficiencies.skills[skill]?.proficient;
   // A tool's ability can differ from the skill's usual ability. Keep the
   // player's encounter context intact while evaluating this single roll.
+  const chime = state.effects.find(e => e.key === "Chime") &&
+    (entry.item.type?.split("|")[0] === "INS" || /^Tinker.s Tools/i.test(name));
   const view = Object.create(char);
   view.encounter = { ...char.encounter, check: profile.ability, roll: "check", skill, proficient,
     toolAbility: profile.ability, toolExpertise: char.toolExpertise.some(t => t.name === name.toLowerCase()),
-    toolProficient: proficient, advantage: state.advantage || !!(char.revised && overlap) };
+    toolProficient: proficient, advantage: chime || state.advantage || !!(char.revised && overlap) };
   const test = d20Test(view, task.dc, roll);
+  if (chime) {
+    char.encounter.effects = char.encounter.effects.filter(e => e.key !== "Chime");
+    test.explanation += " · Chime";
+  }
   test.title = name + " · " + task.label + " · " + profile.ability + (skill === "none" ? "" : " (" + skill + ")");
   test.explanation += proficient ? " · tool proficiency" : " · no tool proficiency";
   if (char.revised && overlap) test.explanation += " · skill and tool overlap";

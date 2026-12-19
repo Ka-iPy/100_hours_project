@@ -149,3 +149,57 @@
   color: #fff;
   margin-top: 9px;
 }
+
+.creator-page #creature-picker select, .creator-page #creature-filter {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+#creature-profile { line-height: 1.6; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#creature-profile strong, #sidekick-summary strong { color: #f4ca76; }
+#creature-profile small { margin-top: .45rem; }
+#sidekick-summary button { margin-left: .5rem; }
+#class-cards-grid [aria-disabled="true"] { opacity: .65; cursor: not-allowed; }
+.creator-page .choice-group.hidden, .creator-page #score-modes.hidden { display: none; }
+
+/* The review shows pending picks on the step they belong to. */
+.creator-page .stepper-step-btn {
+  position: relative;
+  transition-property: background-color, color, box-shadow;
+}
+.creator-page .stepper-step-btn[data-remaining]::after {
+  content: attr(data-remaining);
+  margin-left: auto;
+  min-width: 1.35rem;
+  padding: .12rem .3rem;
+  border-radius: 1rem;
+  background: #634217;
+  color: #ffdf9e;
+  text-align: center;
+  font: 650 .75rem/1.4 sans-serif;
+}
+@media (max-width: 960px) {
+  .creator-page .stepper-nav { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  .creator-page .stepper-step-btn[data-remaining]::after {
+    position: absolute;
+    right: 0;
+    top: 0;
+    min-width: 1rem;
+    padding: 0 .2rem;
+    font-size: .68rem;
+  }
+}
+.creator-ability-card select[id^="array_"] {
+  width: 4.5rem;
+  padding: .4rem;
+  font-size: 1rem;
+  font-weight: 650;
+}
+#array-guide { color: #cbc7e5; font-size: .9rem; }
+#score-modes [aria-pressed="true"] { background: #52448f; color: #fff; }
+button.creator-option-card {
+  min-width: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}

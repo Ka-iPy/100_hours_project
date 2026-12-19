@@ -1,9 +1,10 @@
+import { finishManeuver, prepareManeuver, resolveManeuver } from "./ManeuverAttacks.js";
 import { elementalAdept } from "./SpellModifiers.js";
 import { sizes } from "./Creatures.js";
 import { displace, markDamage, hostile } from "./AttackBenefits.js";
-import { distance } from "./Areas.js";
+import { empowerDamage, metamagicSave, spellType } from "./Metamagic.js";
 import { situation } from "./ConditionEngine.js";
-import { damageRoll, hitParticipant, sharedEvasion } from "./EncounterDamage.js";
+import { damageRoll, helpedDamage, hitParticipant, sharedEvasion } from "./EncounterDamage.js";
 import { attackTest, testParticipant } from "./EncounterRolls.js";
 import { expireAfter } from "./Ongoing.js";
 import { actorData, applyCondition, participant, self } from "./Participants.js";
@@ -39,11 +40,13 @@ function rollSpell(char, plan, cast, profile, critical, first, roll) {
   const potent = !cast.level && char.features.some(f => f.name === "Potent Spellcasting" && f.isActive() &&
     f.source.sourceId.split("|")[1] === cast.book);
   const blast = plan.agonizing;
-  return profile.map(({ expression, type }, i) => {
-    const bonus = i ? 0 : (empowered && first ? Math.max(0, char.abilityScores.getModifier("intelligence")) : 0) +
+  const parts = profile.map(({ expression, type }, i) => {
+    const specialist = first || cast.sidekickBonus?.name === "Potent Cantrips" ? cast.sidekickBonus?.value || 0 : 0;
+    const bonus = i ? 0 : specialist + (empowered && first ? Math.max(0, char.abilityScores.getModifier("intelligence")) : 0) +
       (potent ? char.abilityScores.getModifier("wisdom") : 0) + (blast ? char.abilityScores.getModifier("charisma") : 0);
-    return elementalAdept(char, damageRoll(expression, type, critical, roll, bonus), cast.useElementMinimum);
+    return damageRoll(expression, spellType(cast.metamagic, type), critical, roll, bonus);
   });
+  return empowerDamage(cast.metamagic, parts, roll).map(part => elementalAdept(char, part, cast.useElementMinimum));
 }
 
 function aftermath(char, caster, actor, cast, outcome, roll) {
@@ -63,7 +66,7 @@ function aftermath(char, caster, actor, cast, outcome, roll) {
   if (name === "Shocking Grasp") add(name, expireAfter(actor, "start"));
   if (name === "Ray of Sickness") {
     if (cast.source !== "XPHB") outcome.save = testParticipant(char, actor,
-      { dc: cast.dc, ability: "constitution", context: { spellSource: true, against: "poisoned" } }, roll);
+      { dc: cast.dc, ability: "constitution", ...metamagicSave(cast.metamagic, actor.id), context: { spellSource: true, against: "poisoned" } }, roll);
     if (!outcome.save?.success) outcome.condition = applyCondition(actor, data, "poisoned", name,
       { expires: expireAfter(caster), boardOnly: true, caster: self });
   }
@@ -74,7 +77,7 @@ function aftermath(char, caster, actor, cast, outcome, roll) {
   if (name === "Arms of Hadar") add(name);
   if (name === "Sunburst") {
     outcome.condition = applyCondition(actor, data, "blinded", name, { caster: self, spell: true, remaining: 10,
-      repeat: { phase: "end", save: { dc: cast.dc, ability: "constitution" } } });
+      repeat: { phase: "end", save: { dc: cast.dc, ability: "constitution", ...metamagicSave(cast.metamagic, actor.id, true) } } });
   }
 }
 
@@ -83,14 +86,14 @@ function reactions(action, target, leading) {
     ...(target.id === self && { reaction: action.reaction, rescue: action.rescue, rescueSave: action.rescueSave }) };
 }
 
-function saveAgainst(char, caster, target, plan, save, roll) {
+function saveAgainst(char, caster, target, plan, save, roll, meta) {
   const data = actorData(char, target);
   if (target.role === "enemy") caster.budget.forcedSave = true;
   const disadvantage = plan.name === "Shatter" && data.type === "construct" ||
     plan.name === "Blight" && data.type === "plant" ||
     plan.name === "Sunburst" && !plan.revised && ["undead","ooze"].includes(data.type);
   return { ...save, ...testParticipant(char, target, { ...save, cover: plan.name !== "Sacred Flame",
-    context: { spellSource: true }, disadvantage }, roll) };
+    context: { spellSource: true }, disadvantage, ...metamagicSave(meta, target.id) }, roll) };
 }
 
 function areaDamage(char, plan, cast, action, save, profile, roll) {
@@ -98,7 +101,7 @@ function areaDamage(char, plan, cast, action, save, profile, roll) {
   const parts = rollSpell(char, plan, cast, profile, false, true, roll);
   const leading = sharedEvasion(char, plan.targets, save, action.shareEvasion);
   const outcomes = plan.targets.map(target => ({
-    target: target.id, name: target.name, save: saveAgainst(char, caster, target, plan, save, roll),
+    target: target.id, name: target.name, save: saveAgainst(char, caster, target, plan, save, roll, cast.metamagic),
   }));
   for (const [i, target] of plan.targets.entries()) {
     const result = outcomes[i];
@@ -145,12 +148,19 @@ export function spellDamage(char, plan, cast, spell, action, roll) {
     const result = { target: target.id, name: victim.name };
     results.push(result);
     hostile(char, hero, target);
+    let maneuverDamage;
     if (plan.kind === "attack" && plan.name !== "Magic Missile") {
       const ranged = !spell.spellAttack?.includes("M");
-      const test = result.test = attackTest(char, hero, target, { spell: true, hit: cast.attack,
-        ability: cast.ability, ranged, ignoreCover: plan.ignoreCover, closeRange: plan.closeRange }, roll);
+      const attack = { spell: true, hit: cast.attack, type: spellType(cast.metamagic, spellFormula(plan, cast)[0].type),
+        book: cast.book, seekMiss: cast.metamagic?.seek && !cast.metamagic.sought,
+        ability: cast.ability, ranged, ignoreCover: plan.ignoreCover, closeRange: plan.closeRange };
+      const maneuver = action.maneuver && index === (action.maneuverAt ?? 0) &&
+        prepareManeuver(char, hero, target, attack, action);
+      const test = result.test = attackTest(char, hero, target, attack, roll);
+      if (test.seeking) cast.metamagic.sought = { index, ...test.seeking, next: test.natural };
+      maneuverDamage = resolveManeuver(char, hero, target, attack, result, maneuver, roll);
       if (!test.success) continue;
-    } else if (plan.kind === "save") result.save = saveAgainst(char, hero, target, plan, save, roll);
+    } else if (plan.kind === "save") result.save = saveAgainst(char, hero, target, plan, save, roll, cast.metamagic);
     if (plan.name === "Magic Missile" && victim.active("Shield")) {
       result.prevented = "Shield";
       continue;
@@ -164,20 +174,21 @@ export function spellDamage(char, plan, cast, spell, action, roll) {
     const parts = missile || rollSpell(char, plan, cast, formula, result.test?.critical, !index,
       plan.name === "Blight" && victim.type === "plant" ? sides => sides : roll);
     if (plan.name === "Magic Missile") missile = parts;
+    if (maneuverDamage) parts.push(maneuverDamage);
+    parts.push(...helpedDamage(char, hero, target, result.test, parts[0]?.type, roll, false));
     if (result.test) parts.push(...markDamage(char, hero, target, result.test.critical, roll, true));
     const response = index === (action.reactAt ?? 0) ? reactions(action, target) : {};
     result.rolls = parts;
     result.damage = hitParticipant(char, target, parts, { ...response, attack: !!result.test,
       critical: result.test?.critical, save: result.save, source: hero, spell: true }, roll);
     cast.damageRolls = [...(cast.damageRolls || []), ...parts];
+    finishManeuver(char, hero, target, result, roll);
     aftermath(char, hero, target, cast, result, roll);
     if (result.test?.success && target.id !== self)
       invocationHit(char, hero, target, plan, action, result, index, roll);
   }
   if (plan.name === "Ice Knife") {
-    const center = plan.targets[0].position;
-    const targets = char.encounter.board.actors.filter(a => a.cover !== 99 && distance(a.position, center) <= 5);
-    results.push(...areaDamage(char, { ...plan, targets }, cast, action, save, [{ type: "cold", expression: cast.damage }], roll));
+    results.push(...areaDamage(char, { ...plan, targets: plan.secondary }, cast, action, save, [{ type: "cold", expression: cast.damage }], roll));
   }
   return results;
 }

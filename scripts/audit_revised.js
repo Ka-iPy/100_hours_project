@@ -13,11 +13,14 @@ const origins = loader.backgrounds.filter(revised);
 let attempts = 0;
 
 function selectOptions(choice) {
-  const picks = [];
+  // Pending groups report the number still needed, excluding retained picks.
+  const picks = [...(choice.selected || [])];
+  const total = picks.length + choice.count;
   for (const option of choice.availableOptions) {
+    if (picks.includes(option.name) && !option.repeatable) continue;
     if (option.requires && !option.requires.some(group => group.every(name => picks.includes(name)))) continue;
     picks.push(option.name);
-    if (picks.length === choice.count) break;
+    if (picks.length === total) break;
   }
   return picks;
 }

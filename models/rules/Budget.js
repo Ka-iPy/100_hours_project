@@ -10,6 +10,9 @@ export function startInitiative(char, action) {
     const pool = char.resources[key];
     if (pool && pool.currentUses !== null) pool.currentUses = Math.max(pool.currentUses, Math.min(pool.calculateMax(), minimum));
   };
+  if (char.getFeature("Relentless")?.source.sourceId.endsWith("|PHB") &&
+      !Object.keys(char.resources).some(k => k.startsWith("Superiority Dice") && char.resources[k].currentUses))
+    restoreTo("Superiority Dice", 1);
   if (char.getFeature("Superior Inspiration")) restoreTo("Bardic Inspiration", char.revised ? 2 : 1);
   if (char.getFeature("Perfect Focus")) restoreTo("Focus Points", 4);
   if (char.getFeature("Perfect Self") && !char.resources["Ki Points"]?.currentUses) restoreTo("Ki Points", 4);
@@ -17,6 +20,12 @@ export function startInitiative(char, action) {
   if (action.persistent === true) {
     spend(char, "Persistent Rage");
     restoreTo("Rage", Infinity);
+  }
+  // Effects applied in setup use the old turn counter. Rebase their start
+  // markers when initiative starts so their durations cannot freeze.
+  for (const store of [state,...state.board?.actors || []]) for (const e of store.effects || []) {
+    if (e.born != null) e.born = 1;
+    if (e.zone?.used) delete e.zone.used;
   }
   state.turn = state.round = 1;
   delete state.life.saveTurn;
@@ -41,7 +50,7 @@ export function requireTurn(char, actor) {
 
 export function canReact(char, actor) {
   const data = actorData(char, actor);
-  const blocked = data.active("Slow") || data.active("Arms of Hadar") ||
+  const blocked = data.effects.some(e => e.limitedActions || e.shell) || data.active("Slow") || data.active("Arms of Hadar") ||
     data.effects.some(e => e.key === "Shocking Grasp" && e.source === "PHB");
   return !!actor.budget.reaction && !blocked && !data.unable && !actor.budget.lethargic &&
     !actor.surprised && !actor.budget.noReaction;
@@ -49,13 +58,17 @@ export function canReact(char, actor) {
 
 export function pay(char, actor, cost = "action", kind = "") {
   const budget = actor.budget;
+  if (kind !== "emerge" && actorData(char,actor).effects.some(e => e.shell)) invalid("Emerge from the shell first.");
   if (actorData(char, actor).unable || budget.lethargic || actor.surprised) invalid("This participant cannot act.");
   if (cost === "reaction") {
     if (!canReact(char, actor)) invalid("Reaction unavailable.");
     if (actor.id === self) char.encounter.reactionTurn = char.encounter.turn;
   } else requireTurn(char, actor);
   if (cost === "free") return;
-  if (actorData(char, actor).active("Slow") && cost !== "reaction") {
+  const data = actorData(char,actor);
+  if (data.effects.some(e => e.limitedActions) && (budget.actionTaken || budget.bonusTaken))
+    invalid("Only one action or bonus action while affected by the cloud.");
+  if (data.active("Slow") && cost !== "reaction") {
     if (budget.actionTaken || budget.bonusTaken) invalid("Slow allows only an action or a bonus action.");
   }
   if (cost === "action" || cost === "haste") budget.actionTaken = true;
@@ -84,20 +97,24 @@ export function surge(char, actor) {
   actor.budget.action++;
 }
 
-export function payCast(char, spell, payment) {
+export function payCast(char, spell, payment, quickened) {
   if (!inCombat(char)) return;
   const actor = participant(char, self);
   const time = spell.time?.[0];
-  const cost = payment.time || time?.unit;
+  const cost = quickened ? "bonus" : payment.time || time?.unit;
   if (payment.ritual || !["action", "bonus", "reaction"].includes(cost) || !payment.time && time.number !== 1)
     invalid("This casting requires more time than one encounter action.");
   const budget = actor.budget;
+  const turn = char.encounter.turn;
+  if (quickened === "XPHB" && budget.leveledCast === turn || spell.level && budget.quickened === turn)
+    invalid("Quickened Spell precludes other level 1+ spells on this turn.");
+  if (quickened === "XPHB") budget.quickened = turn;
+  if (spell.level) budget.leveledCast = turn;
   if (char.revised) {
     if (payment.book && budget.usedSlot === char.encounter.turn) invalid("Already spent a spell slot this turn.");
     if (payment.book) budget.usedSlot = char.encounter.turn;
   } else {
     const otherSpell = cost !== "bonus" && (spell.level || cost !== "action");
-    const turn = char.encounter.turn;
     if (cost === "bonus" && budget.levelSpell === turn || otherSpell && budget.bonusSpell === turn)
       invalid("A bonus action spell only allows an action cantrip on the same turn.");
     if (cost === "bonus") budget.bonusSpell = turn;

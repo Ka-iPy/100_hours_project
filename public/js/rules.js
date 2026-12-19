@@ -7,6 +7,8 @@ document.addEventListener("DOMContentLoaded", () => {
   if (spells) {
     const payment = root.querySelector("#cast-payment");
     spells.onchange = () => {
+      const repair = root.querySelector("#cast-repair-label");
+      if (repair) repair.hidden = spells.value !== "Mending";
       const choices = JSON.parse(spells.selectedOptions[0].dataset.choices);
       root.querySelector("#cast-choice-label").hidden = !choices.length;
       root.querySelector("#cast-choice").replaceChildren(...choices.map(name => new Option(name)));
@@ -17,29 +19,43 @@ document.addEventListener("DOMContentLoaded", () => {
       payment.replaceChildren(...costs.map((label, i) => new Option(label, i)));
       if (!costs.length) payment.add(new Option("Prepare spell or recover slots"));
       const req = JSON.parse(spells.selectedOptions[0].dataset.requirements);
-      const label = [req.time, req.verbal && "Verbal", req.somatic && "Somatic",
-        req.material && "Material · " + req.material.text, ...req.reasons].filter(Boolean);
-      root.querySelector("#cast-needs").textContent = label.join(" · ");
       const selector = root.querySelector("#cast-material");
-      const needs = !!req.material && !["none", "magic item"].includes(req.source);
+      root.querySelector("#cast-requirement-label").hidden = !req.requirement;
+      root.querySelector("#cast-requirement-label span").textContent = req.requirement || "";
+      root.querySelector("#cast-requirement").checked = false;
+      const needs = !!req.ritualGP || !!req.material && !["none", "magic item"].includes(req.source);
       root.querySelector("#cast-material-label").hidden = !needs;
       root.querySelector("#cast-optional-label").hidden = !req.material?.optional || !needs;
       root.querySelector("#cast-optional").checked = false;
       selector.replaceChildren();
-      if (req.source !== "inventory") selector.add(new Option(req.source || "Choose a material", ""));
+      if (req.ritualGP) selector.add(new Option("Buy and consume · " + req.ritualGP + " gp", ""));
+      else if (req.source !== "inventory") selector.add(new Option(req.source || "Choose a material", ""));
       for (const e of req.eligible) selector.add(new Option(e.name + " #" + (e.index + 1) +
         (e.value ? " · " + e.value / 100 + " gp" : "") + (req.material?.consumed ? " · consume 1" : ""), e.index));
       if (needs) selector.add(new Option("Provided separately at the table", "external"));
       root.querySelector("#cast-element-label").hidden = !req.elements?.length;
       root.querySelector("#cast-ward-label").hidden = !req.ward;
       payment.onchange = () => {
-        window.encounterUI?.spell(spells.selectedOptions[0], payment.selectedIndex);
-        const waived = req.waived[payment.selectedIndex];
-        root.querySelector("#cast-material-label").hidden = !needs || !!waived;
-        root.querySelector("#cast-optional-label").hidden = !req.material?.optional || !needs || !!waived;
-        root.querySelector("#cast-needs").textContent = (waived
-          ? [req.time, req.verbal && "Verbal", req.somatic && "Somatic", "Rune supplies the material", ...waived].filter(Boolean)
-          : label).join(" · ");
+        const update = (meta = [], maximum) => {
+          window.encounterUI?.spell(spells.selectedOptions[0], payment.selectedIndex, meta, maximum);
+          const waived = req.waived[payment.selectedIndex];
+          const subtle = meta.find(o => o.name === "Subtle Spell");
+          const freeMaterial = subtle?.source === "XPHB" && !req.material?.specific;
+          const material = needs && !waived && !freeMaterial;
+          root.querySelector("#cast-material-label").hidden = !material;
+          root.querySelector("#cast-optional-label").hidden = !req.material?.optional || !material;
+          root.querySelector("#cast-needs").textContent = [
+            meta.some(o => o.name === "Quickened Spell") ? "1 bonus action" : req.time,
+            !subtle && req.verbal && "Verbal", !subtle && req.somatic && "Somatic",
+            req.self && "Self only", req.intrinsic, req.ritualGP ? "Ritual · " + req.ritualGP + " gp in materials" :
+              waived ? "Rune supplies the material" : material && "Material · " + req.material.text,
+            ...(subtle?.reasons || waived || req.reasons),
+          ].filter(Boolean).join(" · ");
+        };
+        if (window.metamagicUI) {
+          const rows = JSON.parse(spells.selectedOptions[0].dataset.metamagic)[payment.selectedIndex] || [];
+          window.metamagicUI.show(rows, update);
+        } else update();
         const levels = req.recoveries[payment.selectedIndex] || [];
         root.querySelector("#cast-recover-label").hidden = !levels.length;
         root.querySelector("#cast-recover").replaceChildren(...levels.map(n => new Option("Recover level " + n, n)), new Option("Skip", 0));
@@ -159,7 +175,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (type === "heal" || type === "revive") action.amount = Number(read("life-amount"));
     if (type === "revive") action.source = read("revival-source");
     if (type === "damage") {
-      action.critical = root.querySelector("#damage-critical").checked;
+      for (const key of ["attack","silvered","adamantine","critical"]) action[key] = root.querySelector("#damage-" + key).checked;
       action.amount = Number(read("damage-amount"));
       action.dexSave = read("damage-save");
       action.reaction = root.querySelector("#damage-reaction")?.value;
@@ -173,6 +189,7 @@ document.addEventListener("DOMContentLoaded", () => {
       action.amount = button.closest(".rule-line").querySelector("input")?.valueAsNumber;
     }
     if (type === "concentration") {
+      action.indomitable = !!root.querySelector("#concentration-indomitable")?.checked;
       action.sharpen = !!root.querySelector("#use-sharpener")?.checked;
       if (button.hasAttribute("data-roll")) action.roll = true;
       else action.success = button.dataset.success === "yes";
@@ -206,7 +223,9 @@ document.addEventListener("DOMContentLoaded", () => {
       action.amount = name === "Nature Magician" ? Number(read("exchange-uses")) : 1;
     }
     if (type === "rollTest") {
+      Object.assign(action, window.encounterUI?.readFields(root.querySelector("#roll-maneuver")));
       action.target = root.querySelector("#test-target").valueAsNumber;
+      action.indomitable = !!root.querySelector("#roll-indomitable")?.checked;
       action.magicalStrength = !!root.querySelector("#magical-strength")?.checked;
       action.deferBonus = !!root.querySelector("#defer-bonus")?.checked;
     }
@@ -218,7 +237,10 @@ document.addEventListener("DOMContentLoaded", () => {
       if (points) action.restricted = Number(points);
     }
     if (type === "cast") {
-      const material = read("cast-material");
+      if (spells.value === "Mending" && root.querySelector("#cast-repair")?.value) action.repair = Number(read("cast-repair"));
+      if (root.querySelector("#cast-sidekick")) action.sidekickBonus = root.querySelector("#cast-sidekick").checked;
+      if (root.querySelector("#cast-requirement").checked) action.requirementMet = true;
+      const material = root.querySelector("#cast-material-label").hidden ? "" : read("cast-material");
       if (material === "external") action.materialAvailable = true;
       else if (material) action.materialItemIndex = Number(material);
       action.consumeOptional = root.querySelector("#cast-optional").checked;
@@ -227,7 +249,7 @@ document.addEventListener("DOMContentLoaded", () => {
       action.restoreSlot = Number(read("cast-recover"));
       Object.assign(action, { name: spells.value, source: spells.selectedOptions[0].dataset.source, book: spells.selectedOptions[0].dataset.book,
         payment: Number(read("cast-payment")), choice: read("cast-choice"), form: read("cast-form"), self: root.querySelector("#cast-self").checked });
-      Object.assign(action, window.encounterUI?.targets());
+      Object.assign(action, window.encounterUI?.targets(), window.metamagicUI?.read());
     }
     if (type === "story") {
       action.campaign = read("story-campaign");

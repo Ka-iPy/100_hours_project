@@ -1,4 +1,5 @@
 import loader from "../data/loader.js";
+import { sidekickOptions } from "../models/rules/SidekickCatalog.js";
 import { spellClasses } from "../models/rules/SpellCatalog.js";
 import SpellListResolver from "../models/SpellListResolver.js";
 import { gearDisplay, gearPlan } from "../models/rules/StartingGear.js";
@@ -342,6 +343,15 @@ export function getSpellContext(req, res) {
     subclassAlwaysPrepared: context.subclassAlwaysPrepared || [],
     subclassExpandedList: context.subclassExpandedList || [],
   });
+}
+
+export async function getSidekicks(req, res) {
+  try {
+    return res.json(await sidekickOptions());
+  } catch (error) {
+    console.error("Error listing sidekicks", error);
+    return res.status(500).json({ error: "Unable to read creature stat blocks." });
+  }
 }
 
 export function getStartingEquipment(req, res) {

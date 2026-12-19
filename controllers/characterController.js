@@ -8,6 +8,7 @@ import { instanceItem } from "../models/rules/ItemMagic.js";
 import { checkHands } from "../models/rules/Hands.js";
 import { hasContents } from "../models/rules/Containers.js";
 import { recordCampaign } from "../models/rules/Story.js";
+import { loadSidekicks } from "../models/rules/SidekickCatalog.js";
 import { classChoices, revisedClass, spellSelections, subclassUnlock } from "../models/rules/Progression.js";
 import { breakdown } from "../models/rules/ModifierEngine.js";
 import { SKILL_ABILITIES } from "../models/rules/ConditionEngine.js";
@@ -114,7 +115,8 @@ export default {
       await loader.loadAll();
       refresh(character, loader);
       const helpers = buildCharacterViewHelpers(character);
-      res.render("character", { character, rules: inspect(character, loader), coverage, ...helpers });
+      const showCombat = process.env.ENABLE_COMBAT_UI === "true";
+      res.render("character", { character, rules: inspect(character, loader, { combat: showCombat }), coverage, showCombat, ...helpers });
     } catch (err) {
       res.status(500).render("error", { message: err.message });
     }
@@ -585,14 +587,22 @@ async function buildCharacter(req, res, preview, advanceId) {
       equipmentChoices = [],
     } = req.body || {};
 
-    if (![name, race, className, background].every((v) => typeof v === "string" && v.trim()) ||
+    const sidekickClass = typeof className === "string" && loader.getClass(className, classSource)?.isSidekick;
+    // Sheets saved before stat block selection retain their original PC inputs.
+    const legacy = previous && !previous.sidekick && previous.classes[0]?.className === className;
+    const creature = req.body?.sidekick;
+    if (creature && (!sidekickClass || typeof creature.name !== "string" || typeof creature.source !== "string") ||
+        sidekickClass && !legacy && !creature || previous?.sidekick && !creature)
+      return res.status(400).json({ error: "Choose a sidekick class and an eligible creature." });
+    const required = creature ? [name, className] : [name, race, className, background];
+    if (!required.every((v) => typeof v === "string" && v.trim()) ||
         (classSource === "XPHB" && subclass && Number(level) < 3) ||
         (req.body.ruleset === "2024" && !revisedClass(classSource)) ||
         (subrace && typeof subrace !== "string") ||
         !Number.isInteger(Number(level)) || level < 1 || level > 20 ||
-        loader.getRace(race, raceSource)?.source !== raceSource ||
+        !creature && loader.getRace(race, raceSource)?.source !== raceSource ||
         loader.getClass(className, classSource)?.source !== classSource ||
-        loader.getBackground(background, backgroundSource)?.source !== backgroundSource ||
+        !creature && loader.getBackground(background, backgroundSource)?.source !== backgroundSource ||
         (subrace && !loader.getSubrace(subrace, subraceSource || raceSource, race, raceSource)) ||
         (subclass && !loader.subclasses.some((sc) => sc.name === subclass && sc.className === className &&
           sc.classSource === classSource && sc.source === (subclassSource || classSource))) ||
@@ -604,9 +614,9 @@ async function buildCharacter(req, res, preview, advanceId) {
     }
     const scores = ABILITIES.map((key) => stats[key]);
     const costs = [0, 1, 2, 3, 4, 5, 7, 9];
-    if ((req.body.abilityMode === "pointbuy" && (scores.some((n) => n == null || n < 8 || n > 15) ||
+    if (!creature && ((req.body.abilityMode === "pointbuy" && (scores.some((n) => n == null || n < 8 || n > 15) ||
           scores.reduce((total, n) => total + costs[n - 8], 0) > 27)) ||
-        (req.body.abilityMode === "array" && scores.sort((a, b) => b - a).join() !== "15,14,13,12,10,8")) {
+        (req.body.abilityMode === "array" && scores.sort((a, b) => b - a).join() !== "15,14,13,12,10,8"))) {
       return res.status(400).json({ error: "Invalid ability score allocation." });
     }
     if (charCreationOptions.length > loader.getCharCreationOptions().length ||
@@ -632,6 +642,7 @@ async function buildCharacter(req, res, preview, advanceId) {
       role: req.body.role, subclass, subclassSource, selectedCantrips, selectedSpells,
       preparedSpells: req.body.preparedSpells, masteredSpells: req.body.masteredSpells, signatureSpells: req.body.signatureSpells,
     }, req.body.additionalClasses ?? [], loader);
+    if (creature) await loadSidekicks();
     const builder = new CharacterBuilder(loader);
     const character = builder.build({
       name,
@@ -641,7 +652,8 @@ async function buildCharacter(req, res, preview, advanceId) {
       raceSource,
       subrace,
       subraceSource,
-      backgrounds: [{ name: background, source: backgroundSource }],
+      sidekick: creature,
+      backgrounds: creature ? [] : [{ name: background, source: backgroundSource }],
       classes, levelOrder: req.body.levelOrder, enforceMulticlass: true, previous,
       preview, saveDraft: req.body.saveDraft === true,
       ruleset: req.body.ruleset, campaign: req.body.campaign, renown: req.body.renown, piety: req.body.piety,
@@ -668,6 +680,7 @@ async function buildCharacter(req, res, preview, advanceId) {
       const spellLimits = { cantrips, spells };
       return res.json({
         spellLimits, classSpells, startingGold: character.gear?.gold,
+        chosenItems: character.gear?.choices?.reduce((n, group) => n + (group.picks?.filter(Boolean).length || 0), 0) || 0,
         completion: { status: character.creation.status, pending: character.creation.pending, remaining: character.creation.remaining },
         classVariants: character.classes.map(c => ({ name: c.className, variants: c.variants, options: c.variantOptions })),
         slots: Object.entries(character.spellbooks).filter(([,book]) => !book.sharedSlots).map(([name, book]) =>
@@ -685,6 +698,8 @@ async function buildCharacter(req, res, preview, advanceId) {
         scores: Object.fromEntries(ABILITIES.map(key => [key, character.abilityScores.getTotal(key)])),
         armor: character.equipment.find(e => ["LA", "MA", "HA"].includes(e.item.type?.split("|")[0]))?.item.name,
         shield: character.equipment.find(e => e.item.type?.split("|")[0] === "S")?.item.name,
+        creatureGear: creature ? character.equipment.map(e => e.item.name + (e.quantity > 1 ? " × " + e.quantity : "")) : undefined,
+        sidekick: creature ? { ...character.sidekick, estimated: Number(level) > (previous?.sidekick?.rolls.length || 0) } : undefined,
         hp: character.maxHitPoints, ac: character.calculateArmorClass(),
         initiative: character.calculateInitiative(), speed: character.calculateSpeed(),
         passive: character.passivePerception,
@@ -859,7 +874,7 @@ function buildCharacterViewHelpers(c) {
   const savingThrows = ABILITIES.map((a) => {
     const isProficient = !!prof.savingThrows?.[a];
     const base = getMod(a);
-    const total = isProficient ? base + profBonus : base;
+    const total = base + c.saveBonus(a);
     return {
       name: a,
       label: a.charAt(0).toUpperCase() + a.slice(1),

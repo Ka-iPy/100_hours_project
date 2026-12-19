@@ -2,8 +2,11 @@ import { maintainConcentration } from "./ItemBenefits.js";
 import { canReact } from "./Budget.js";
 import { randomDie, rollDice } from "./CatalogEngine.js";
 import { bounded, invalid, situation } from "./ConditionEngine.js";
+import { mitigate } from "./CreatureReactions.js";
+import { conditionalDefense, fortitudeSave, suppressRegeneration } from "./CreatureTraits.js";
+import { wakeEffect } from "./CreatureEffects.js";
 import { damagePacket, wardAction } from "./DefenseEngine.js";
-import { aura, testParticipant, trait, withContext, within } from "./EncounterRolls.js";
+import { adjacentAlly, aura, testParticipant, trait, withContext, within } from "./EncounterRolls.js";
 import { heal } from "./Life.js";
 import { evaluate } from "./ModifierEngine.js";
 import { actorData, checkTarget, participant, self, validDamage, visible } from "./Participants.js";
@@ -11,6 +14,7 @@ import { actorData, checkTarget, participant, self, validDamage, visible } from 
 export function healParticipant(char, actor, amount) {
   bounded(amount, 0, 100000);
   const data = actorData(char, actor);
+  if (actor.regenerationDeath) return { healed:0, prevented:"Requires revival" };
   if (data.active("Chill Touch")) return { healed: 0, prevented: "Chill Touch" };
   const shape = data.effects.find(e => e.beastHP);
   if (shape) {
@@ -48,15 +52,22 @@ export function damageRoll(expression, type, critical, roll = randomDie, bonus =
   return { ...regular, type, bonus, ...(extra && { criticalDice: extra.dice }), amount: Math.max(0, regular.total + bonus + (extra?.total || 0)) };
 }
 
-function conditional(data, key, type, options) {
-  return data.conditional?.[key]?.some(e => {
-    if (e.special === "damage from spells") return !!options.spell;
-    if (!e[key]?.includes(type)) return false;
-    const note = [e.preNote, e.note].join(" ");
-    if (/Bless spell/i.test(note)) return options.attack && options.blessed;
-    return /nonmagical/.test(note) && (!/attacks/.test(note) || options.attack) && !options.magical && !options.spell &&
-      !(options.silvered && /silvered/.test(note)) && !(options.adamantine && /adamantine/.test(note));
-  });
+export function helpedDamage(char, actor, target, test, type, roll, weapon = true) {
+  if (!type || !test?.success) return [];
+  const result = [];
+  const bonus = (name, dice) => result.push({ name, ...damageRoll(dice + "d6", type, test.critical, roll) });
+  if (weapon && actor.martialTurn !== char.encounter.turn && trait(actorData(char,actor),"Martial Advantage") &&
+      adjacentAlly(char,actor,target)) {
+    actor.martialTurn = char.encounter.turn;
+    bonus("Martial Advantage",2);
+  }
+  if (test.help?.damage) bonus("Inspiring Help", test.help.damage);
+  if (actor.id === self && actor.budget.coordinated === target.id &&
+      char.encounter.board.active === self && char.encounter.board.phase === "acting") {
+    delete actor.budget.coordinated;
+    bonus("Coordinated Strike", 2);
+  }
+  return result;
 }
 
 function creatureDamage(char, actor, data, parts, options, roll) {
@@ -69,7 +80,7 @@ function creatureDamage(char, actor, data, parts, options, roll) {
     else if (save?.success || evade) amount = Math.floor(amount / 2);
     const active = data.active;
     const effect = key => data.effects.find(e => e.key === key && e.choice === type);
-    const has = key => data[key]?.includes(type) || conditional(data, key, type, options);
+    const has = key => data[key]?.includes(type) || conditionalDefense(data,key,type,{ ...options,light:data.light });
     const immune = !!(has("immune") || active("Mind Blank") && type === "psychic");
     const physical = ["slashing","bludgeoning","piercing"].includes(type);
     const bypass = parts.some(p => p.type === type && p.ignoreResistance);
@@ -120,8 +131,11 @@ function creatureDamage(char, actor, data, parts, options, roll) {
   }
   if (form && !form.beastHP && (form.source !== "XPHB" || !actor.temp || actor.tempOwner !== form.parent))
     actor.effects = actor.effects.filter(e => e !== form);
-  actor.hp = Math.max(0, actor.hp - lost);
-  return { amount, temp, ward, parts: values, hp: actor.hp, evasion: !!evade, leading: !!leading };
+  const fortitude = actor.hp > 0 && lost >= actor.hp && fortitudeSave(data.traits,values,amount,options.critical,
+    dc => testParticipant(char,actor,{ ability:"constitution",dc },roll));
+  suppressRegeneration(actor,data.traits,values);
+  actor.hp = Math.max(fortitude?.success ? 1 : 0, actor.hp - lost);
+  return { amount, temp, ward, parts: values, fortitude, hp: actor.hp, evasion: !!evade, leading: !!leading };
 }
 
 export function concentrationSave(char, roll = randomDie, sharpen = false) {
@@ -142,6 +156,8 @@ export function hitParticipant(char, actor, parts, options = {}, roll = randomDi
     bounded(part.amount, 0, 100000);
   }
   const sourceData = source && actorData(char, source);
+  const defense = mitigate(char,actor,data,parts,options,sourceData,roll);
+  if (defense) parts = defense.parts;
   let result;
   if (!data.hero) {
     result = creatureDamage(char, actor, data, parts, { ...options, blessed: sourceData?.active("Bless") }, roll);
@@ -151,16 +167,28 @@ export function hitParticipant(char, actor, parts, options = {}, roll = randomDi
     if (reaction && (!canReact(char, actor) || !attack && ["Uncanny Dodge","Deflect Attacks"].includes(reaction)))
       invalid("This reaction cannot protect against that effect.");
     const physical = parts.find(p => ["bludgeoning","slashing","piercing"].includes(p.type));
-    result = withContext(char, { spellSource: !!spell, magical: !!magical || !!spell,
+    result = withContext(char, { attack:!!attack, silvered:!!options.silvered, adamantine:!!options.adamantine,
+      blessed:!!sourceData?.active("Bless"), good:!!options.good, light:data.light, spellSource: !!spell, magical: !!magical || !!spell,
       sourceVisible: !sourceData || visible(data, sourceData), damage: physical?.type || parts[0].type }, () =>
       damagePacket(char, values, { critical, reaction, rescue, save: options.rescueSave,
         dexSave: dex ? save.success ? "passed" : "failed" : undefined }, roll));
     if (reaction) actor.budget.reaction--;
     if (state.concentrationDC) result.concentration = concentrationSave(char, roll, options.sharpen);
   }
+  if (defense) result.reaction = defense.reaction;
   if (result.amount) {
-    const store = data.hero ? state : actor;
-    store.effects = store.effects.filter(e => !e.untilDamage);
+    if (!data.hero) {
+      actor.effects = actor.effects.filter(e => !e.untilDamage);
+      for (const e of actor.effects) if (e.wakeOnDamage) wakeEffect(actor,e);
+    }
+    if (sourceData?.effects.some(e => e.breakOnDamageDealt)) {
+      const store = sourceData.hero ? state : source;
+      store.effects = store.effects.filter(e => !e.breakOnDamageDealt);
+    }
+    if (!data.hero && actor.effects.some(e => e.concentration)) {
+      result.concentration = testParticipant(char,actor,{ ability:"constitution",dc:Math.max(10,Math.floor(result.amount/2)) },roll);
+      if (!result.concentration.success) actor.effects = actor.effects.filter(e => !e.concentration);
+    }
     actor.damagedTurn = state.turn;
   }
   return result;

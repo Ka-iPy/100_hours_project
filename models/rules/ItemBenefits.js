@@ -62,14 +62,14 @@ export function resolveConcentration(char, action, roll) {
   let save;
   if (action.roll === true) {
     save = withContext(char, { roll: "save", check: "constitution", skill: "none", spellSource: false,
-      against: "none", testBonus: 0 }, () => d20Test(char, dc, roll));
+      against: "none", testBonus: 0 }, () => d20Test(char, dc, roll, false, action.indomitable));
   } else if (typeof action.success === "boolean") save = { title: "Constitution save", mode: "Manual", success: action.success, target: dc, manual: true };
   else invalid("Roll the concentration save or enter its outcome.");
   char.encounter.lastTest = maintainConcentration(char, save, action.sharpen);
 }
 
 export function strengthTest(char, action, roll) {
-  if (!action.magicalStrength) return d20Test(char, action.target, roll, action.deferBonus === true);
+  if (!action.magicalStrength) return d20Test(char, action.target, roll, action.deferBonus === true, action.indomitable);
   const state = situation(char);
   const entry = wornItem(char, "Armor of Magical Strength", true);
   if (!entry || state.check !== "strength" || !["save","check"].includes(state.roll))
@@ -77,7 +77,7 @@ export function strengthTest(char, action, roll) {
   spendCharges(entry, 1);
   const value = char.abilityScores.getModifier("intelligence");
   const test = withContext(char, { testBonus: (state.testBonus || 0) + value },
-    () => d20Test(char, action.target, roll, action.deferBonus === true));
+    () => d20Test(char, action.target, roll, action.deferBonus === true, action.indomitable));
   test.itemBonus = { name: entry.item.name, value };
   return test;
 }

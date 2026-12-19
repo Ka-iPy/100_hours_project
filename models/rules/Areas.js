@@ -45,3 +45,27 @@ export function areaFor(spell) {
   areas.set(spell, area);
   return area;
 }
+
+// Creature attacks use both the 2014 prose and the 2024 tagged area syntax.
+// Only a saving throw aimed at a group can be expanded into a single burst.
+export function creatureArea(text) {
+  if (/\bone (?:\w+ )?creature\b/i.test(text.split(".")[0])) return;
+  text = text.split(/\b(?:while|on a failed save|on a successful save)\b/i)[0];
+  const shape = /(\d+)[- ]foot(?:[- ]radius)? (cone|line|sphere|emanation|radius)\b/i.exec(text);
+  const line = /\bline (?:that is )?(\d+) feet long/i.exec(text);
+  const around = /\beach (?:other |(?:Tiny|Small|Medium|Large|Huge) or smaller )?(?:creature|enemy) within (\d+) feet/i.exec(text);
+  if (!shape && !line && !around) return;
+  const point = /\bpoint (?:(?:of [^.,]+?choice|on the ground|[^.,]+?can see) )?(?:within|up to) (\d+) feet/i.exec(text);
+  const type = shape?.[2].toLowerCase() ?? (line ? "line" : "radius");
+  const size = Number(shape?.[1] ?? line?.[1] ?? around[1]);
+  const area = { type, size, self: !point };
+  if (point) {
+    area.range = Number(point[1]);
+    if (/can see/i.test(point[0])) area.sight = true;
+    if (/on the ground/i.test(point[0])) area.ground = true;
+  }
+  if (type === "line") area.width = Number(/(\d+)(?: feet|[- ]foot)[- ]wide/i.exec(text)?.[1] ?? 5);
+  if (/each enemy|each hostile creature/i.test(text)) area.hostile = true;
+  if (/each creature of .*?choice/i.test(text)) area.choose = true;
+  return area;
+}

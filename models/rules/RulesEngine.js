@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
 
+import { rechargeSidekick } from "./SidekickSpells.js";
+import { maneuverCheck, superiorityOptions } from "./Superiority.js";
+import { metamagicTraining } from "./Metamagic.js";
 import { artificeAction, artificeOptions, reconcileArtifice } from "./Artifice.js";
 import { study, studyOptions } from "./Study.js";
 import { checkSheetAction, startInitiative } from "./Budget.js";
@@ -27,6 +30,9 @@ import { castSpell, castingOptions } from "./SpellEngine.js";
 import { randomDie, rollDice, ruleAction } from "./CatalogEngine.js";
 import { changeStory, recheckRulings } from "./Story.js";
 import { SKILL_ABILITIES, bounded, changeContext, conditions, damageTypes, invalid, situation } from "./ConditionEngine.js";
+import { deathBursts } from "./CreatureTriggers.js";
+import { advanceInfection, regenerate } from "./CreatureTraits.js";
+import { sidekickBlock } from "./SidekickCatalog.js";
 import { defenses, takeDamage, wardAction } from "./DefenseEngine.js";
 import { recover, recoveryOptions, startTurn } from "./RecoveryEngine.js";
 import { reconcileForms, formOptions, learnForm, transform } from "./Forms.js";
@@ -66,7 +72,15 @@ function effects(char) {
   if (state.feature("Reckless Attack")) add("Reckless Attack", 1);
   if (state.feature("Wrath of the Sea")) add("Wrath of the Sea", 100, "Wild Shape");
   if (char.resources["Wild Shape"]) add("Wild Shape", Math.max(1, Math.floor(char.getClassLevel("Druid") / 2)) * 600, "Wild Shape");
-  if (char.resources["Innate Sorcery"]) add("Innate Sorcery", 10, "Innate Sorcery");
+  if (char.resources["Innate Sorcery"]) {
+    const extra = !char.resources["Innate Sorcery"].currentUses && state.feature("Sorcery Incarnate");
+    add("Innate Sorcery", 10, extra ? "Sorcery Points" : "Innate Sorcery");
+    if (extra) {
+      const option = list.at(-1);
+      option.cost = 2;
+      if (!(char.resources["Sorcery Points"]?.currentUses >= 2)) option.reason = "Requires 2 Sorcery Points";
+    }
+  }
   if (char.resources["Hunter's Mark"] && !state.active("Rage")) add("Hunter's Mark", 600, "Hunter's Mark");
   for (const [book, sb] of Object.entries(char.spellbooks)) {
     for (const spell of book === "Wizard" ? sb.prepared : [...sb.prepared, ...sb.known]) {
@@ -145,10 +159,25 @@ export function refresh(char, loader, roll) {
   }
 }
 
-export function inspect(char, loader) {
-  return { ...evaluate(char), life: syncLife(char), board: boardInfo(char, loader), masteries: masteryOptions(char, loader),
-    itemOptions: itemOptions(char), itemReactions: itemReactions(char), artifice: artificeOptions(char, loader), study: studyOptions(char, loader), preparations: preparationOptions(char, loader), runes: runeOptions(char), rest: restInfo(char), training: trainingOptions(char), containers: containerSummary(char).containers, purse: purseValue(char.currency), goods: char.equipment.map(e => exchangeable(e.item)),
-    tools: char.equipment.map(e => toolProfile(e.item)), defenses: defenses(char), recovery: recoveryOptions(char), inventory: inventorySummary(char), potions: char.equipment.map(e => potionProfile(e.item)), skills: Object.keys(SKILL_ABILITIES), ability: situation(char).check, actions: featureActions(char), spells: castingOptions(char, loader), forms: formOptions(char), attunement: char.equipment.map(e => attunement(char, e.item)), stats: breakdown(char), effects: effects(char), conditions, damageTypes, manualKinds, triggers };
+export function inspect(char, loader, { combat = true } = {}) {
+  const rules = {
+    ...evaluate(char), life: syncLife(char), masteries: masteryOptions(char, loader),
+    artifice: artificeOptions(char, loader), study: studyOptions(char, loader),
+    preparations: preparationOptions(char, loader), runes: runeOptions(char), rest: restInfo(char),
+    training: trainingOptions(char), containers: containerSummary(char).containers, purse: purseValue(char.currency),
+    goods: char.equipment.map(e => exchangeable(e.item)), tools: char.equipment.map(e => toolProfile(e.item)),
+    inventory: inventorySummary(char), potions: char.equipment.map(e => potionProfile(e.item)),
+    skills: Object.keys(SKILL_ABILITIES), forms: formOptions(char),
+    attunement: char.equipment.map(e => attunement(char, e.item)), stats: breakdown(char),
+    conditions, damageTypes, manualKinds, triggers,
+  };
+  if (!combat) return rules;
+  return {
+    ...rules, superiority: superiorityOptions(char), metamagic: metamagicTraining(char), board: boardInfo(char, loader),
+    itemOptions: itemOptions(char), itemReactions: itemReactions(char), defenses: defenses(char),
+    recovery: recoveryOptions(char), ability: situation(char).check, actions: featureActions(char),
+    spells: castingOptions(char, loader), effects: effects(char),
+  };
 }
 
 export function act(char, action, loader, options) {
@@ -162,6 +191,12 @@ function applyAction(char, action, loader, roll = randomDie) {
   const restBefore = char.encounter.lastRest;
   const hpBefore = char.currentHitPoints + char.tempHitPoints;
   const state = char.encounter;
+  if (state.board && type !== "board") {
+    delete state.board.brace;
+    delete state.board.maneuverMove;
+  }
+  if (state.board?.active === "self" && !(type === "board" && action.op === "attack"))
+    delete state.board.actors[0].budget.approach;
   checkSheetAction(char, action);
   switch (type) {
     case "artifice":
@@ -178,9 +213,13 @@ function applyAction(char, action, loader, roll = randomDie) {
     case "store": case "storeCoins": case "retrieve": case "retrieveCoins": case "splitStack":
       containerActions(char, action); break;
     case "sell": sell(char, action, loader); break;
-    case "toolCheck": state.lastTest = toolCheck(char, action); break;
-    case "claimBonus": claimBonus(char); break;
-    case "rollTest": state.lastTest = strengthTest(char, action, roll); break;
+    case "toolCheck": state.lastTest = toolCheck(char, action, roll); break;
+    case "claimBonus": claimBonus(char, roll); break;
+    case "rollTest": {
+      const { roll: kind, skill, check: ability } = situation(char);
+      state.lastTest = maneuverCheck(char, strengthTest(char, action, roll), { kind, skill, ability }, action, roll);
+      break;
+    }
     case "useFeature": useFeature(char, action); break;
     case "cast": castSpell(char, action, loader, roll); break;
     case "story": changeStory(char, action, loader); break;
@@ -199,7 +238,7 @@ function applyAction(char, action, loader, roll = randomDie) {
       const roll = bounded(action.amount, 1, 10);
       if (situation(char).incapable) invalid("Incapacitated");
       spend(char, "Second Wind");
-      char.currentHitPoints = Math.min(evaluate(char).effectiveHP, char.currentHitPoints + roll + char.getClassLevel("Fighter"));
+      char.currentHitPoints = Math.min(evaluate(char).effectiveHP, char.currentHitPoints + roll + (char.getClassLevel("Fighter") || char.getClassLevel("Warrior Sidekick")));
       break;
     }
     case "extendRage": {
@@ -209,7 +248,7 @@ function applyAction(char, action, loader, roll = randomDie) {
       rage.extensions = (rage.extensions || 0) + 1;
       break;
     }
-    case "damage": takeDamage(char, action); break;
+    case "damage": takeDamage(char, action, roll); break;
     case "project": case "wardSlot": wardAction(char, action); break;
     case "recover": recover(char, action); break;
     case "concentration": resolveConcentration(char, action, roll); break;
@@ -277,11 +316,17 @@ function applyAction(char, action, loader, roll = randomDie) {
         state.round++;
         advanceClock(char, 1);
         recharge(char, "round");
+        for (const e of state.effects) advanceInfection(state,e,1);
         state.effects = state.effects.filter(e => --e.remaining > 0);
       } else if (!char.revised) state.effects = state.effects.filter(e => e.key !== "Reckless Attack");
       tickLife(char);
       startLifeTurn(char);
       startTurn(char);
+      if (char.sidekick && !situation(char).form) {
+        state.lastRegeneration = regenerate(state,sidekickBlock(char.sidekick).traits,char.currentHitPoints,
+          evaluate(char).effectiveHP,n => lifeAction(char,{ type:"heal",amount:n }));
+      }
+      rechargeSidekick(char, roll);
       break;
     case "override": {
       custom(char, action);
@@ -361,5 +406,10 @@ function applyAction(char, action, loader, roll = randomDie) {
   if (type === "damage" && char.currentHitPoints + char.tempHitPoints < hpBefore) interruptRest(char, "damage");
   if (type === "rollTest" || type === "toolCheck" || type === "concentration" && action.roll === true) consumeRollBenefits(char, state.lastTest);
   if (type === "context" && state.board) state.board.actors[0].light = state.light;
+  const bursts = deathBursts(char,loader,roll);
+  if (bursts.length) {
+    if (type === "board") (state.lastAction.result.events ??= []).push(...bursts);
+    else state.lastAction = { op:"deathBurst", result:{ events:bursts } };
+  }
   refresh(char, loader, roll);
 }

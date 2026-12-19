@@ -3,12 +3,16 @@ import { randomUUID } from "node:crypto";
 import { hitPointLimit, syncHitPointBonus } from "./HitPoints.js";
 import { elementalAdept, invocation } from "./SpellModifiers.js";
 import { signatureName } from "./WizardSpells.js";
+import { checkMetamagicTargets, empowerDamage, metamagicOptions, metamagicTraining, payMetamagic, prepareMetamagic, spellType } from "./Metamagic.js";
+import { mendItem } from "./Corrosion.js";
+import { distance } from "./Areas.js";
 import { payCast } from "./Budget.js";
 import { applySpellPlan } from "./SpellEffects.js";
 import { planCast, targetRules } from "./SpellTargets.js";
 import { evaluate } from "./ModifierEngine.js";
 import { bounded, damageTypes, invalid, situation, SKILL_ABILITIES } from "./ConditionEngine.js";
 import { randomDie, rollDice, rollExpressions } from "./CatalogEngine.js";
+import { payCreatureSpell } from "./SidekickSpells.js";
 import { grantPayment } from "./GrantedSpells.js";
 import { checkComponents, consumeComponents } from "./Components.js";
 import { wardCast } from "./DefenseEngine.js";
@@ -48,7 +52,18 @@ function cantripRolls(spell, level) {
   return rolls;
 }
 
-function castDamage(char, spell, option, profile, modifier, rollDie, useMinimum, agonizing) {
+function sidekickBonus(char, spell, payment, requested) {
+  if (requested === false) return;
+  const ability = char.spellbooks["Spellcaster Sidekick"]?.spellcastingAbility;
+  if (!ability) return;
+  const name = spell.level === 0 ? "Potent Cantrips" :
+    payment.book && char.sidekick?.school === spell.school ? "Empowered Spells" : null;
+  if (!name || !situation(char).feature(name)) return;
+  const value = char.abilityScores.getModifier(ability);
+  if (value > 0 || requested) return { name, value };
+}
+
+function castDamage(char, spell, option, profile, modifier, rollDie, useMinimum, agonizing, sidekick, meta) {
   const rolls = profile.cantripRolls.length ? profile.cantripRolls :
     profile.damage ? [{ label: "Base damage", expression: profile.damage }] : [];
   const potent = !spell.level && char.features.some(f => f.name === "Potent Spellcasting" && f.isActive() &&
@@ -56,8 +71,10 @@ function castDamage(char, spell, option, profile, modifier, rollDie, useMinimum,
   const empowered = option.book === "Wizard" && spell.school === "V" && char.getFeature("Empowered Evocation");
   return rolls.map(({ label, expression, modifier: addModifier }, i) => {
     const base = expression ? rollDice(expression, rollDie) : { expression: "Fixed", total: 0, dice: [] };
-    const roll = elementalAdept(char, { ...base, type: spell.damageInflict?.length === 1 ? spell.damageInflict[0] : undefined }, useMinimum);
-    const bonuses = [];
+    const type = spell.damageInflict?.length === 1 ? spellType(meta, spell.damageInflict[0]) : undefined;
+    const [damage] = empowerDamage(meta, [{ ...base, type }], rollDie);
+    const roll = elementalAdept(char, damage, useMinimum);
+    const bonuses = sidekick && (!i || sidekick.name === "Potent Cantrips") ? [sidekick] : [];
     if (addModifier) bonuses.push({ name: "Spellcasting ability", value: modifier });
     if (agonizing !== false && !spell.level && invocation(char, "Agonizing Blast", spell))
       bonuses.push({ name: "Agonizing Blast", value: char.abilityScores.getModifier("charisma") });
@@ -129,7 +146,7 @@ export function castingOptions(char, loader, details = true) {
       const payments = [];
       const grant = entry.grant || {};
       const prepared = book !== "Wizard" || sb.prepared.some(s => s.name === entry.name);
-      if (!spell.level) payments.push({ label: "Cantrip" });
+      if (!spell.level && !grant.pool) payments.push({ label: "Cantrip" });
       else if (entry.arcanum) {
         const pool = "Mystic Arcanum (" + spell.level + "th level)";
         if (char.resources[pool]?.currentUses) payments.push({ pool, label: pool });
@@ -150,6 +167,7 @@ export function castingOptions(char, loader, details = true) {
         if (grant.slots !== false && spell.meta?.ritual && (book === "Wizard" || prepared && (char.revised || ["Druid","Cleric","Bard"].includes(book))))
           payments.push({ ritual: true, label: "Ritual · extra 10 minutes" });
       }
+      if (grant.time) for (const payment of payments) payment.time = grant.time;
       if (grant.rune) {
         if (!hasRune(char, grant.rune)) payments.length = 0;
         else for (const payment of payments) if (payment.pool === grant.pool) payment.noMaterial = true;
@@ -167,10 +185,24 @@ export function castingOptions(char, loader, details = true) {
     if (spell.name === "Polymorph") option.forms = polymorphForms(char, spell.source === "XPHB").map(m => m.name);
     list.push(option);
   }
+  const training = details && metamagicTraining(char);
   if (details) for (const option of list) {
     const spell = loader.getSpell(option.name, option.source);
-    if (char.encounter.board) {
-      option.targets = option.payments.map(p => targetRules(spell, p.level ?? spell.level, char.getTotalLevel(), char));
+    if (char.encounter.board || training) {
+      const targets = option.payments.map(p => targetRules(spell, p.level ?? spell.level, char.getTotalLevel(), char));
+      if (char.encounter.board) option.targets = targets.map((rules, i) =>
+        rules && (option.grant?.self || option.payments[i].self) ? { ...rules, kind: "self", count: 1 } : rules);
+      if (training) {
+        option.metamagic = option.payments.map((p, i) => {
+          const profile = (p.level ?? spell.level) === spell.level ? option.profile : spellProfile(spell, p.level, char.getTotalLevel());
+          const rows = metamagicOptions(training, spell, p, profile, targets[i], option.grant?.self || p.self);
+          const subtle = rows.find(row => row.name === "Subtle Spell");
+          if (subtle) subtle.reasons = checkComponents(char, spell, {
+            book: option.book, grant: p.noMaterial ? { ...option.grant, noMaterial: true } : option.grant, subtle: subtle.source,
+          }).reasons;
+          return rows;
+        });
+      }
     }
     const decision = checkComponents(char, spell, { book: option.book, grant: option.grant, fromItem: option.payments[0]?.index != null });
     if (option.grant?.rune && !hasRune(char, option.grant.rune))
@@ -178,7 +210,8 @@ export function castingOptions(char, loader, details = true) {
     if (option.grant?.pendingAbility) decision.reasons.push("Choose the spellcasting ability in the creator.");
     const { verbal, somatic, material } = decision.components;
     option.requirements = {
-      verbal, somatic, material,
+      verbal, somatic, material, ritualGP: option.grant?.ritualGP, requirement: option.grant?.requirement,
+      intrinsic: option.grant?.intrinsicMaterial, self: option.grant?.self,
       waived: option.payments.map(p => p.noMaterial ? checkComponents(char, spell, {
         book: option.book, grant: { ...option.grant, noMaterial: true },
       }).reasons : null),
@@ -201,10 +234,19 @@ export function castSpell(char, action, loader, rollDie = randomDie) {
   const option = options[0];
   if (!option) invalid("The spell is not in this spellbook");
   const payment = option.payments[bounded(action.payment, 0, option.payments.length - 1)];
-  const slot = payment.level ?? option.level;
+  const paidLevel = payment.level ?? option.level;
   const spell = loader.getSpell(option.name, option.source);
-  const profile = spellProfile(spell, slot, char.getTotalLevel());
-  payCast(char, spell, payment);
+  const forceSelf = option.grant?.self === true || payment.self === true;
+  const base = spellProfile(spell, paidLevel, char.getTotalLevel());
+  const training = action.metamagic && metamagicTraining(char);
+  const choices = training && metamagicOptions(training, spell, payment, base,
+    targetRules(spell, paidLevel, char.getTotalLevel(), char), forceSelf);
+  const meta = prepareMetamagic(char, action, choices, training);
+  const slot = paidLevel + Number(meta?.twin === "level");
+  const profile = slot === paidLevel ? base : spellProfile(spell, slot, char.getTotalLevel());
+  if (meta?.rounds) profile.remaining = meta.rounds;
+  if (meta?.range) profile.range = { type: "feet", amount: meta.range };
+  payCast(char, spell, payment, meta?.quickened);
   if (s.incapable || s.active("Rage")) invalid("Cannot cast in the current state");
   if (s.polymorphed) invalid("Cannot cast in Polymorph");
   const material = spell.components?.m;
@@ -215,14 +257,22 @@ export function castSpell(char, action, loader, rollDie = randomDie) {
   const decision = checkComponents(char, spell, {
     book: option.book, grant: payment.noMaterial ? { ...option.grant, noMaterial: true } : option.grant, ritual: payment.ritual, fromItem: payment.index != null,
     materialAvailable: action.materialAvailable === true, materialItemIndex: action.materialItemIndex,
-    consumeOptional: action.consumeOptional === true,
+    consumeOptional: action.consumeOptional === true, subtle: meta?.subtle,
   });
   if (!decision.ok) invalid(decision.reasons.join(" "));
   const levels = recoveryChoices(char, spell, payment);
   const restore = action.restoreSlot ?? levels[0];
   if (restore !== undefined && restore !== 0 && !levels.includes(restore)) invalid("Choose an expended lower-level slot");
-  const forceSelf = option.grant?.self === true || payment.self === true;
-  const plan = planCast(char, spell, slot, action, forceSelf);
+  const plan = planCast(char, spell, slot, action, forceSelf, meta);
+  if (plan?.name === "Ice Knife") {
+    const center = plan.targets[0].position;
+    plan.secondary = state.board.actors.filter(a => a.cover !== 99 && distance(a.position, center) <= 5);
+  }
+  checkMetamagicTargets(meta, plan, plan?.secondary);
+  if (action.maneuver) {
+    if (plan?.kind !== "attack" || !spell.spellAttack?.length) invalid("Choose a spell with an attack roll.");
+    bounded(action.maneuverAt ?? 0, 0, plan.targets.length - 1);
+  }
   const self = plan ? !!plan.self : action.self === true || forceSelf;
   if (payment.noConcentration) profile.concentration = false;
   const choice = (self || plan) && (profile.choices.length || plan?.choices) ? action.choice : undefined;
@@ -247,6 +297,7 @@ export function castSpell(char, action, loader, rollDie = randomDie) {
   const item = payment.index != null ? payItem(char, payment) : undefined;
   if (payment.pool) spend(char, payment.pool, payment.amount ?? 1);
   if (payment.book && !char.spellbooks[payment.book].slots.use(payment.level)) invalid("Slot unavailable");
+  if (state.effects.some(e => e.breakOnCast)) state.effects = state.effects.filter(e => !e.breakOnCast);
   if (profile.concentration || payment.ritual || spell.time?.some(t => ["minute","hour"].includes(t.unit))) {
     state.effects = state.effects.filter(e => !e.concentration);
     delete state.concentrationDC;
@@ -254,9 +305,14 @@ export function castSpell(char, action, loader, rollDie = randomDie) {
   if (action.createWard !== false || state.ward != null) wardCast(char, spell, payment);
   const origin = { name: spell.name, source: spell.source, book: option.book, level: slot };
   const result = { ...origin, ...profile, item, dc: payment.dc, travel, choice: option.grant?.mode ?? choice, self, payment: payment.label };
+  if (meta) {
+    result.metamagic = meta;
+    result.paidLevel = paidLevel;
+  }
   if (action.useElementMinimum === false) result.useElementMinimum = false;
   result.components = { ...decision.components, source: decision.material.source,
     item: decision.material.matched?.name, ...consumeComponents(char, decision) };
+  payCreatureSpell(char, option.grant, action, result);
   if (restore) {
     const book = char.spellbooks[char.spellbooks.Wizard.sharedSlots || "Wizard"];
     book.slots.slots[restore].used--;
@@ -268,6 +324,7 @@ export function castSpell(char, action, loader, rollDie = randomDie) {
     parent = { ...origin, dependsOn: payment.dependsOn, instance, key, choice,
       name: spell.name + (self ? "" : " (other target)"), remaining: profile.remaining, concentration: profile.concentration, spell: true };
     if ((plan || spell.name === "Aid") && state.effects.some(e => e.key === key)) parent.key += "|" + instance;
+    if (meta?.focus && parent.concentration) parent.extendedFocus = true;
     state.effects.push(parent);
     if (!plan && self && spell.name === "Aid") {
       parent.hpBonus = 5 * (slot - 1);
@@ -284,6 +341,8 @@ export function castSpell(char, action, loader, rollDie = randomDie) {
   }
   const ability = option.ability || char.spellbooks[option.book]?.spellcastingAbility;
   const modifier = ability ? char.abilityScores.getModifier(ability) : 0;
+  if (heals.has(spell.name) || profile.damage || profile.cantripRolls.length || plan && ["blast","save","attack"].includes(plan.kind))
+    result.sidekickBonus = sidekickBonus(char, spell, payment, action.sidekickBonus);
   if (plan) {
     const stats = evaluate(char);
     const base = modifier + char.calculateProficiencyBonus();
@@ -301,13 +360,13 @@ export function castSpell(char, action, loader, rollDie = randomDie) {
     const sides = heals.get(spell.name);
     const roll = s.feature("Supreme Healing") ? { expression: count + "d" + sides, dice: Array(count).fill(sides), total: count * sides } :
       rollDice(count + "d" + sides, rollDie);
-    result.healing = Math.max(0, roll.total + modifier);
+    result.healing = Math.max(0, roll.total + modifier + (result.sidekickBonus?.value || 0));
     state.lastRoll = { ...roll, title: spell.name + " before ability modifier" };
   } else if (spell.name === "Heal") result.healing = 70 + 10 * (slot - 6);
   else if (spell.name === "False Life") result.temporary = rollDice((revised ? 2 : 1) + "d4+4", rollDie).total + 5 * (slot - 1);
   else if (spell.name === "Armor of Agathys") result.temporary = 5 * slot;
   else if (!plan) {
-    result.damageRolls = castDamage(char, spell, option, profile, modifier, rollDie, result.useElementMinimum, action.agonizing);
+    result.damageRolls = castDamage(char, spell, option, profile, modifier, rollDie, result.useElementMinimum, action.agonizing, result.sidekickBonus, meta);
     const first = result.damageRolls[0];
     if (first) state.lastRoll = { ...first, title: spell.name + " · " + first.label };
   }
@@ -322,6 +381,9 @@ export function castSpell(char, action, loader, rollDie = randomDie) {
     if (result.temporary) char.tempHitPoints = Math.max(char.tempHitPoints, result.temporary);
     if (result.healing && !plan) char.currentHitPoints = Math.min(hitPointLimit(char), char.currentHitPoints + result.healing);
   }
+  if (spell.name === "Mending" && action.repair != null) result.repaired = mendItem(char,action.repair);
   if (plan) applySpellPlan(char, plan, result, spell, parent, action, rollDie);
+  if (meta?.transmute) result.damageTypes = result.damageTypes.map(type => spellType(meta, type));
+  payMetamagic(char, meta);
   state.lastCast = result;
 }

@@ -134,6 +134,23 @@ const rest = hero => run(hero, { type: "longRest" });
   rest(upgraded);
   make(upgraded, bag, 3);
   assert.equal(upgraded.equipment[3].item.name, bag);
+  // A container's contents are distinct from the base object's snapshot.
+  const packed = reload(upgraded);
+  packed.equipment.push(item("Dagger"));
+  run(packed, { type: "store", index: 4, containerIndex: 3, volume: 0.1 });
+  for (const ground of [true,false]) {
+    const prior = reload(packed);
+    if (ground) prior.encounter.ground = [prior.equipment.pop().toJSON()];
+    const advanced = create("TCE", 11, [...infusions, "Helm of Awareness", "Returning Weapon"], "Goggles of Night");
+    carryProgress(advanced, reload(prior));
+    refresh(advanced, loader);
+    const saved = reload(advanced);
+    refresh(saved, loader);
+    const location = ground ? saved.encounter.ground : saved.equipment.slice(3);
+    assert.deepEqual(location.map(e => e.item.name), ["Sack","Dagger"]);
+    assert.equal(location[0].storage?.[0]?.items?.length || 0, 0);
+    assert.equal(ground ? saved.equipment.length : saved.encounter.ground?.length || 0, ground ? 3 : 0);
+  }
   const dropped = reload(upgraded);
   dropped.encounter.ground = [dropped.equipment.pop().toJSON()];
   refresh(dropped, loader);

@@ -1,3 +1,4 @@
+import { advanceInfection } from "./CreatureTraits.js";
 import { advanceArtifice } from "./Artifice.js";
 import { bounded, invalid, situation } from "./ConditionEngine.js";
 import { equipmentLocations } from "./EquipmentLocations.js";
@@ -36,7 +37,9 @@ export function elapse(char, rounds) {
   if (!rounds) return;
   tickLife(char, rounds);
   advanceClock(char, rounds);
+  for (const e of char.encounter.effects) advanceInfection(char.encounter,e,rounds);
   char.encounter.effects = char.encounter.effects.filter(e => (e.remaining -= rounds) > 0);
+  syncLife(char);
 }
 
 export function longRestHours(char) {
@@ -82,6 +85,11 @@ export function completeRest(char, action, elapsed = false) {
     invalid("Start the rest with at least 1 HP.");
   }
   if (long && action.dice) invalid("Spend Hit Dice during a short rest.");
+  if (state.effects.some(e => e.spores && e.remaining <= rounds)) {
+    elapse(char,rounds);
+    state.lastRest = { type, benefits:false, minutes:rounds/10 };
+    return;
+  }
   const report = { type, benefits: true, minutes: (long ? info.long : 1) * 60 };
   if (long) {
     const conscious = info.long < 8 || char.getFeature("Sentry's Rest") || char.getFeature("Aspect of the Moon");
@@ -135,6 +143,11 @@ export function restAction(char, action) {
     const minutes = bounded(action.minutes, 1, 43200);
     if (rest && !rest.paused && minutes > rest.required - rest.minutes) invalid("Finish this rest before advancing further.");
     elapse(char, minutes * 10);
+    if (syncLife(char).dead && rest) {
+      delete clock.rest;
+      state.lastRest = { type:rest.type, minutes:rest.minutes + minutes, benefits:false };
+      return;
+    }
     if (rest && !rest.paused) {
       rest.minutes += minutes;
       rest.segment += minutes;

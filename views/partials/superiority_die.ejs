@@ -1,0 +1,8 @@
+<label>Superiority die
+  <select data-param="maneuverPool">
+    <option value="">First available</option>
+    <% for (const p of rules.superiority.dice) { %>
+      <option value="<%= p.pool %>" <%= p.left ? "" : "disabled" %>><%= p.pool %> · d<%= p.sides %> · <%= p.left %> / <%= p.max %> left</option>
+    <% } %>
+  </select>
+</label>

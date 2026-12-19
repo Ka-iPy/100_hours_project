@@ -264,7 +264,7 @@ export class TracedValue {
   }
 
   getAllSources() {
-    const sources = [];
+    const sources = this.baseSource ? [this.baseSource] : [];
     for (const mod of this.modifiers) {
       sources.push(...mod.sources);
     }
@@ -277,7 +277,7 @@ export class TracedValue {
     if (this.baseValue !== 0) {
       breakdown.push({
         value: this.baseValue,
-        sources: [new SourceReference({
+        sources: [this.baseSource || new SourceReference({
           category: SOURCE_CATEGORIES.SPECIAL,
           sourceName: 'Base Value',
           sourceId: 'base',
@@ -301,6 +301,7 @@ export class TracedValue {
   toJSON() {
     return {
       baseValue: this.baseValue,
+      ...(this.baseSource && { baseSource: this.baseSource.toJSON() }),
       modifiers: this.modifiers.map(m => m.toJSON()),
     };
   }
@@ -313,6 +314,7 @@ export class TracedValue {
       return new TracedValue(json);
     }
     const tv = new TracedValue(json.baseValue ?? 0);
+    if (json.baseSource) tv.baseSource = SourceReference.fromJSON(json.baseSource);
     tv.modifiers = (json.modifiers || []).map(m => TracedModifier.fromJSON(m));
     return tv;
   }

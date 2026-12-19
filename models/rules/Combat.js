@@ -1,9 +1,11 @@
 import { applyStrikes, extraDamage, hostile, masteryEffect, validateStrikes } from "./AttackBenefits.js";
 import { pay, requireTurn } from "./Budget.js";
 import { invalid, situation } from "./ConditionEngine.js";
-import { damageRoll, hitParticipant } from "./EncounterDamage.js";
+import { rustOnHit } from "./Corrosion.js";
+import { damageRoll, helpedDamage, hitParticipant } from "./EncounterDamage.js";
 import { attackTest, within } from "./EncounterRolls.js";
 import { canWield, handsUsed, property } from "./Hands.js";
+import { finishManeuver, prepareManeuver, resolveManeuver } from "./ManeuverAttacks.js";
 import { masteryFor, trained } from "./Mastery.js";
 import { actorData, checkTarget, modifier, participant, self } from "./Participants.js";
 
@@ -19,7 +21,7 @@ function martialArts(char, s) {
   return (char.revised ? 6 : 4) + 2 * (Number(level >= 5) + Number(level >= 11) + Number(level >= 17));
 }
 
-export function attacksAvailable(char, loader) {
+export function attacksAvailable(char, loader, drawThrown = false) {
   const s = situation(char);
   if (s.form) return [];
   const monk = martialArts(char, s);
@@ -32,7 +34,8 @@ export function attacksAvailable(char, loader) {
       options.push({ index, name: "Propulsion Gauntlet", dice: "1d8", type: "force", ability: ["strength"],
         bonus: 0, proficient: true, ranged: false, thrown: true, range: 20, long: 60, reach: 5, magical: true });
     }
-    if (!entry.equipped || !entry.wielded || !entry.quantity || !canWield(item) || !damageCodes[item.dmgType]) continue;
+    const draw = drawThrown && property(item, "T") && handsUsed(s.items) < 2;
+    if ((!entry.equipped || !entry.wielded) && !draw || !entry.quantity || !canWield(item) || !damageCodes[item.dmgType]) continue;
     const ranged = item.type.split("|")[0] === "R";
     const [range, long] = String(item.range || "").split("/").map(Number);
     const finesse = property(item, "F");
@@ -42,8 +45,8 @@ export function attacksAvailable(char, loader) {
     const versatile = handsUsed(char.equipment) === 1 && property(item,"V") ? item.dmg2 : undefined;
     const bonus = !item.reqAttune || entry.attuned ? Number(item.bonusWeapon || 0) : 0;
     const mastery = masteryFor(char, item, loader);
-    options.push({ name: item.name, index, type: damageCodes[item.dmgType], dice, versatile, ability,
-      bonus: Number.isFinite(bonus) ? bonus : 0, proficient: trained(char, item), ranged, range, long: long || range,
+    options.push({ name: item.name, index, draw: !entry.wielded || !entry.equipped, type: damageCodes[item.dmgType], dice, versatile, ability,
+      rust:entry.rust, bonus: Number.isFinite(bonus) ? bonus : 0, proficient: trained(char, item), ranged, range, long: long || range,
       thrown: property(item, "T"), reach: property(item, "R") ? 10 : 5, light: property(item, "L"), mastery,
       heavy: property(item, "H"), loading: property(item, "LD") && !(item.variant === "Repeating Shot" && entry.attuned), eligible: ranged || finesse, monk: !!monk,
       magical: !!(item.bonusWeapon || item.rarity && item.rarity !== "none"), silvered: /Silvered/.test(item.name),
@@ -55,12 +58,13 @@ export function attacksAvailable(char, loader) {
 export function attacksPerAction(char) {
   const s = situation(char);
   if (s.feature("Three Extra Attacks") || s.feature("Extra Attack (3)")) return 4;
+  if (s.feature("Extra Attack Improvement") && char.getClassLevel("Warrior Sidekick")) return 3;
   if (s.feature("Two Extra Attacks") || s.feature("Extra Attack (2)")) return 3;
   if (s.feature("Extra Attack")) return 2;
   return 1;
 }
 
-function payAttack(char, actor, target, attack, action, reaction) {
+export function payAttack(char, actor, target, attack, action, reaction) {
   const b = actor.budget;
   const mode = action.mode || "normal";
   if (reaction) {
@@ -84,6 +88,7 @@ function payAttack(char, actor, target, attack, action, reaction) {
     pay(char, actor, "bonus");
   } else if (mode === "haste") pay(char, actor, "haste", "attack");
   else if (mode === "normal") {
+    if (b.multiattack) invalid("Multiattack and Extra Attack cannot be combined.");
     if (!b.attacks) {
       pay(char, actor);
       b.attacks = actorData(char, actor).active("Slow") ? 1 : attacksPerAction(char);
@@ -103,10 +108,11 @@ export function heroAttack(char, actor, target, action, loader, roll, reaction) 
   const data = actorData(char, actor);
   if (data.unable) invalid("Cannot attack.");
   const victim = actorData(char, target);
-  const attack = attacksAvailable(char, loader).find(o => o.index === action.index);
+  const attack = attacksAvailable(char, loader, action.maneuver === "Quick Toss").find(o => o.index === action.index);
   if (!attack) invalid("Choose an available attack.");
   if (action.throw === true && !attack.thrown) invalid("This attack has no thrown option.");
-  attack.ranged ||= action.throw === true;
+  attack.ranged ||= action.throw === true || action.maneuver === "Quick Toss";
+  const maneuver = prepareManeuver(char, actor, target, attack, action, reaction);
   const s = situation(char);
   const feet = checkTarget(data, victim, attack.ranged ? attack.long : attack.reach);
   if (attack.ranged && !attack.long) invalid("No range available.");
@@ -121,6 +127,7 @@ export function heroAttack(char, actor, target, action, loader, roll, reaction) 
   attack.mod = modifier(data, attack.ability);
   const weaponBonus = attack.bonus || 0;
   if (attack.ranged && !attack.thrown && s.feature("Archery")) attack.bonus = weaponBonus + 2;
+  if (attack.rust?.XMM) attack.bonus = (attack.bonus || 0) - attack.rust.XMM;
   if (action.versatile && !attack.versatile) invalid("This grip is unavailable.");
   if (action.versatile) attack.dice = attack.versatile;
   if (action.mastery && typeof action.mastery === "string" && action.mastery !== attack.mastery) {
@@ -129,11 +136,13 @@ export function heroAttack(char, actor, target, action, loader, roll, reaction) 
     attack.mastery = action.mastery;
   }
   const strikes = validateStrikes(char, action);
-  payAttack(char, actor, target, attack, action, reaction);
+  if (maneuver?.name === "Quick Toss") pay(char, actor, "bonus");
+  else payAttack(char, actor, target, attack, action, reaction);
   hostile(char, actor, target);
   const test = attackTest(char, actor, target, attack, roll);
   const result = { name: attack.name, target: target.id, test };
-  const options = { source: actor, attack: true, magical: attack.magical, silvered: attack.silvered, adamantine: attack.adamantine,
+  const maneuverDamage = resolveManeuver(char, actor, target, attack, result, maneuver, roll);
+  const options = { source: actor, attack: true, ranged:attack.ranged, magical: attack.magical, silvered: attack.silvered, adamantine: attack.adamantine,
     critical: test.critical };
   if (!test.success) {
     if (attack.mastery === "Graze" && attack.mod > 0 && action.mastery !== false) {
@@ -146,11 +155,15 @@ export function heroAttack(char, actor, target, action, loader, roll, reaction) 
   if (s.feature("Dueling") && !attack.unarmed && !attack.ranged && !action.versatile &&
       s.items.filter(e => e.wielded).length === 1 && !property(char.equipment[attack.index].item, "2H")) mod += 2;
   const extra = extraDamage(char, actor, target, attack, test, action, roll);
-  result.rolls = [damageRoll(attack.dice, attack.type, test.critical, roll, mod + weaponBonus), ...extra];
+  if (maneuverDamage) extra.push(maneuverDamage);
+  extra.push(...helpedDamage(char, actor, target, test, attack.type, roll));
+  result.rolls = [damageRoll(attack.dice, attack.type, test.critical, roll, mod + weaponBonus - (attack.rust?.MM || 0)), ...extra];
   result.damage = hitParticipant(char, target, result.rolls, options, roll);
-  actor.budget.hits.push(target.id);
+  (actor.budget.hits ??= []).push(target.id);
+  finishManeuver(char, actor, target, result, roll);
   if (strikes.length) result.strikes = applyStrikes(char, actor, target, strikes, roll);
   result.mastery = masteryEffect(char, actor, target, attack, action, result.damage, roll);
+  result.rust = rustOnHit(char,actor,victim,attack,loader,roll);
   return result;
 }
 

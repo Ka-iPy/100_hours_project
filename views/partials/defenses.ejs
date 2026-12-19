@@ -24,6 +24,9 @@
 <% if (state.lastDefense) { %><p>Last damage · <%= state.lastDefense %></p><% } %>
 <div class="rule-line">
   <label>Incoming <%= state.damage %> damage <input type="number" id="damage-amount" min="1" placeholder="Before modifiers"></label>
+  <% for (const key of ["attack","silvered","adamantine"]) { %>
+    <label><input type="checkbox" id="damage-<%= key %>"> <%= key === "attack" ? "Weapon attack" : key[0].toUpperCase() + key.slice(1) %></label>
+  <% } %>
   <label><input type="checkbox" id="damage-critical"> Critical hit</label>
   <label>Dexterity save for half damage
     <select id="damage-save">

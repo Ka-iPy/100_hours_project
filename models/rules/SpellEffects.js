@@ -1,3 +1,4 @@
+import { metamagicSave, spellType } from "./Metamagic.js";
 import { syncHitPointBonus } from "./HitPoints.js";
 import { distance } from "./Areas.js";
 import { invalid } from "./ConditionEngine.js";
@@ -61,7 +62,12 @@ function createZone(char, plan, cast, parent, save, roll) {
   if (revised && name !== "Insect Plague") triggers.push("moved");
   if (first || name === "Cloudkill" && revised) triggers.push("cast");
   parent.zone = { point, area, aim, triggers, exclude, follow, skipSelf: follow, spell: true, name,
-    hostile: name === "Conjure Animals", useElementMinimum: cast.useElementMinimum, damage: spellFormula(plan, cast), save };
+    hostile: name === "Conjure Animals", useElementMinimum: cast.useElementMinimum,
+    damage: spellFormula(plan, cast).map(d => ({ ...d, type: spellType(cast.metamagic, d.type) })), save };
+  if (cast.metamagic) {
+    const { careful, prevent, heightened, repeat } = cast.metamagic;
+    parent.zone.metamagic = { careful, prevent, heightened, repeat };
+  }
   parent.boardOnly = true;
   return plan.targets.flatMap(actor => zoneEvents(char, actor, "cast", roll, undefined, parent));
 }
@@ -81,12 +87,12 @@ function controlEffect(char, target, plan, cast, save, roll) {
   if (forced) {
     if (target.role === "enemy") participant(char, self).budget.forcedSave = true;
     result.save = testParticipant(char, target,
-      { ...save, advantage: combatCharm, context: { spellSource: true, against: condition || "none" } }, roll);
+      { ...save, ...metamagicSave(cast.metamagic, target.id), advantage: combatCharm, context: { spellSource: true, against: condition || "none" } }, roll);
     if (result.save.success) return { ...result, blocked: "Saved" };
   }
   const fields = result.fields = { conditions: condition ? [condition] : [] };
   if (["Hold Person","Hold Monster","Cause Fear","Blindness/Deafness","Slow","Tasha's Hideous Laughter"].includes(name))
-    fields.repeat = { phase: "end", save };
+    fields.repeat = { phase: "end", save: { ...save, ...metamagicSave(cast.metamagic, target.id, true) } };
   if (name === "Tasha's Hideous Laughter") fields.conditions.push("prone");
   if (name === "Hypnotic Pattern") {
     fields.conditions.push("incapacitated");

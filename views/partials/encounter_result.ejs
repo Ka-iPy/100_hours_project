@@ -4,13 +4,31 @@
   const test = r.test || r.deathSave || (r.mode ? r : null);
   const describe = t => [t.mode, t.total != null && "rolled " + t.total, t.target != null && "against " + t.target,
     t.critical ? "critical" : t.success == null ? "" : t.success ? "success" : "failure"].filter(Boolean).join(" · ");
-  const parts = [test && describe(test), r.save && "Save " + describe(r.save),
-    r.damage?.amount != null && r.damage.amount + " damage", r.secondary?.amount && r.secondary.amount + " additional damage",
+  const m = r.maneuver || test?.maneuver;
+  const parts = [
+    m && [m.name, m.pool, m.die && "rolled " + m.die, m.reduction != null && m.reduction + " prevented",
+      m.save && "Save " + describe(m.save), m.dropped && "dropped " + m.dropped,
+      m.condition?.applied && m.condition.name, m.prevented, m.damage && m.damage.amount + " damage to " + nameOf(m.other),
+      m.movement && "moved to " + Object.values(m.movement.after).join(", ")].filter(Boolean).join(" · "),
+    r.defenses && Object.entries(r.defenses).map(([key, values]) => key + " · " + (values.join(", ") || "none")).join(" / "),
+    r.comparisons && Object.entries(r.comparisons).map(([key, value]) => key + " · " + value).join(" / "),
+    r.supply && "Rolled " + r.supply.die + (r.supply.depleted ? " · out of bombs" : " · bombs remaining"),
+    ...[r.fortitude,r.damage?.fortitude,r.secondary?.fortitude].filter(Boolean).map(f => f.name + " · " + describe(f)),
+    ...[r.reaction,r.damage?.reaction,r.secondary?.reaction,test?.reaction,test?.protection,r.save?.encouragement,
+       r.save?.reaction].filter(v => v?.name).map(v => [v.name,v.by && nameOf(v.by), v.bonus && "+" + v.bonus + " AC",
+         v.prevented && v.prevented + " prevented",v.damage && v.damage + " damage"].filter(Boolean).join(" · ")),
+    r.charge && "Charge",
+    r.rust && r.rust.name + (r.rust.save?.success ? " · saved against corrosion" : r.rust.broken ? " destroyed" : " · −" + r.rust.penalty + " " + r.rust.affects),
+    r.recovered && "recovered " + r.name,
+    test && describe(test), r.save && "Save " + describe(r.save),
+    r.damage?.amount != null && r.damage.amount + " damage", r.secondary?.amount != null && r.secondary.amount + (r.damage ? " additional damage" : " damage"),
     r.healed != null && "+" + r.healed + " HP", r.temporary && "+" + r.temporary + " temporary HP",
+    r.conditions?.filter?.(e => e?.applied || e?.immune || e?.tooLarge).map(e =>
+      e.name + (e.immune ? " · immune" : e.tooLarge ? " · too large" : "")).join(", "),
     r.expired && r.expired + " ended", r.applied && r.applied, r.prevented,
     r.condition?.applied && r.condition.name, r.mastery?.name, r.recharge && r.recharge + (r.ready ? " ready" : " recharging")].filter(Boolean);
   const self = parts.length ? [[title, ...parts].filter(Boolean).join(" · ")] : [];
-  return [...self, ...[...(r.attacks || []), ...(r.events || []), ...(r.strikes || []), r.result, r.movement]
+  return [...self, ...[...(r.attacks || []), ...(r.events || []), ...(r.strikes || []), r.result, r.counter, r.movement]
     .flatMap(entry => show(entry, depth + 1))];
 }; %>
 <% for (const line of show(result)) { %><div><%= line %></div><% } %>

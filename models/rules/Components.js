@@ -58,31 +58,37 @@ export function checkComponents(char, spell, options = {}) {
   const reasons = [];
   const book = options.book ?? char.classes[0]?.className;
   const required = spell.components || {};
-  const material = materialFor(spell);
+  const original = materialFor(spell);
+  const material = options.subtle === "XPHB" && !original?.specific ? null : original;
   const fromItem = options.fromItem === true;
   const ritual = options.ritual === true;
   const archdruid = !char.revised && book === "Druid" && s.feature("Archdruid");
-  const waive = fromItem || !!archdruid || !!options.grant?.noComponents;
+  const waive = !!options.subtle || fromItem || !!archdruid || !!options.grant?.noComponents;
   const needMaterial = !fromItem && !options.grant?.noMaterial && !options.grant?.noComponents && material && (material.specific || !archdruid && !s.form);
-  const verbal = !!required.v && !waive;
+  const verbal = !!required.v && !waive && !options.grant?.noVerbal;
   const somatic = !!required.s && !waive;
-  const focus = focusKinds[book];
+  const role = char.sidekick?.role ?? ({ intelligence: "Mage", wisdom: "Healer", charisma: "Prodigy" })[char.spellbooks[book]?.spellcastingAbility];
+  const focus = book === "Spellcaster Sidekick" ? role === "Healer" ? "holy" : "arcane" : focusKinds[book];
+  const suitable = item => {
+    const kind = focusType(char, item, book);
+    return kind === focus || book === "Spellcaster Sidekick" && role === "Prodigy" && kind === "instrument";
+  };
   const available = char.equipment.flatMap((e, index) =>
     e.quantity > 0 && !hasContents(e) ? [{ index, name: e.item.name, item: e.item, entry: e }] : []);
-  const tool = book === "Artificer" && !fromItem;
+  const tool = book === "Artificer" && !fromItem && options.subtle !== "XPHB";
   const hasFocus = !!focus && available.some(({ item, entry }) => entry.equipped &&
-    (!item.reqAttune || entry.attuned) && focusType(char, item, book) === focus);
+    (!item.reqAttune || entry.attuned) && suitable(item));
   const hasPouch = available.some(({ name }) => normalize(name) === "component pouch");
   const canSpeak = !s.silenced && options.canSpeak !== false;
   const heldFocus = available.some(({ item, entry }) => entry.equipped &&
-    (!item.reqAttune || entry.attuned) && focusType(char, item, book) === focus && !!focus &&
+    (!item.reqAttune || entry.attuned) && suitable(item) && !!focus &&
     (entry.wielded || item.type?.split("|")[0] === "S"));
   const freeHand = !s.handsBound && options.freeHand !== false &&
     (handsUsed(s.items) < 2 || needMaterial && !material.specific && heldFocus);
   if (s.incapable) reasons.push("Incapacitated creatures cannot cast spells.");
   if (s.active("Rage")) reasons.push("Cannot cast spells while raging.");
   if (s.polymorphed || s.active("Polymorph")) reasons.push("Cannot cast spells while polymorphed.");
-  if (ritual && !spell.meta?.ritual && !fromItem) reasons.push("This spell cannot be cast as a ritual.");
+  if (ritual && !spell.meta?.ritual && !fromItem && !options.grant?.ritual) reasons.push("This spell cannot be cast as a ritual.");
   if (verbal && !canSpeak) reasons.push("Verbal component requires speech.");
   if (somatic && !freeHand && !s.feature("War Caster")) reasons.push("Somatic component requires a free hand.");
   if (tool && !hasFocus) reasons.push("Artificer spells require an equipped tool focus.");
@@ -107,7 +113,7 @@ export function checkComponents(char, spell, options = {}) {
   const consume = material?.consumed || material?.optional && options.consumeOptional;
   return {
     ok: !reasons.length, reasons, components: { verbal, somatic, material },
-    ritual: { requested: ritual, allowed: !!spell.meta?.ritual },
+    ritual: { requested: ritual, allowed: !!(spell.meta?.ritual || options.grant?.ritual) },
     material: { source, matched, eligible, focusType: focus, focus: hasFocus, pouch: hasPouch },
     consumes: consume && matched ? [matched] : [],
   };

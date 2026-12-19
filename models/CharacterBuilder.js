@@ -1,6 +1,7 @@
 import { extraSpellOption } from "./rules/SpellCatalog.js";
 import { featLimit } from "./rules/FeatRules.js";
-import { classHitPoints } from "./rules/HitPoints.js";
+import { initializeSidekick } from "./rules/Sidekicks.js";
+import { classHitPoints, sidekickHP } from "./rules/HitPoints.js";
 import { restoreBooks } from "./rules/SheetEdits.js";
 import { resolveRuleset, casterLevels } from "./rules/RulesetResolver.js";
 import { campaignEligible, setStory } from "./rules/PrerequisiteEngine.js";
@@ -69,11 +70,14 @@ export class CharacterBuilder {
 
     character.revised = resolveRuleset(options).id === "2024";
     character.levelOrder = advancementOrder(classes, options.levelOrder);
-    const { raceData, subraceData } = speciesFor(this.loader, options, character.revised);
-    this.applyRace(character, raceData, raceSource, subraceData, subraceData?.source);
-    this.applyBackgrounds(character, backgrounds);
-    this.applyAbilityScores(character, abilityScores);
-    this.applyFeats(character, feats);
+    const block = initializeSidekick(character, this.loader, options);
+    const { raceData, subraceData } = block ? {} : speciesFor(this.loader, options, character.revised);
+    if (!block) {
+      this.applyRace(character, raceData, raceSource, subraceData, subraceData?.source);
+      this.applyBackgrounds(character, backgrounds);
+      this.applyAbilityScores(character, abilityScores);
+      this.applyFeats(character, feats);
+    }
     this.applyClasses(character, classes);
     if (classes.length > 1) {
       for (const cls of character.classes) {
@@ -87,7 +91,7 @@ export class CharacterBuilder {
     optionPiety(character, charCreationOptions, options.piety);
     this.applyCharCreationOptions(character, charCreationOptions);
 
-    new FeatureResolver(character, this, options.featureSelections, options.preview || options.reconsider).resolve(options, raceData, subraceData);
+    new FeatureResolver(character, this, options.featureSelections, options.preview || options.reconsider).resolve(options, raceData, subraceData, block);
 
     character.gear = grantStartingGear(this, character, options);
     this.applyExtraEquipment(character, startingEquipment);
@@ -330,7 +334,7 @@ export class CharacterBuilder {
       character.features.push(feature);
     });
 
-    const die = "d" + (classData.hd?.faces || 8);
+    const die = "d" + (character.sidekick?.faces || classData.hd?.faces || 8);
     character.hitDice[die] = (character.hitDice[die] || 0) + level;
     const starting = (character.classes.length ? classData.multiclassing?.proficienciesGained : classData.startingProficiencies) || {};
     for (const armor of starting.armor || []) character.proficiencies.addArmorProficiency(armor.proficiency || armor.full || armor, classLevel.source);
@@ -476,7 +480,7 @@ export class CharacterBuilder {
     const totalLevel = character.getTotalLevel();
     character.recalculateDerivedStats();
     character.armorClass.baseValue = 10 + character.initiative.baseValue;
-    character.maxHitPoints = character.classes.reduce((sum, cls, index) => sum +
+    character.maxHitPoints = character.sidekick ? sidekickHP(character) : character.classes.reduce((sum, cls, index) => sum +
       this.calculateHitPointsFromClass(character, this.loader.getClass(cls.className, cls.classSource), cls.level, index === 0), 0);
     for (const { name, source } of character.features) {
       const bonus = value => new TracedModifier({ value }).addSource(source);

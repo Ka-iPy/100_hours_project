@@ -8,6 +8,7 @@ router.get("/spells/context/:className/:level", apiController.getSpellContext);
 router.get("/spellbook", apiController.getSpellbook);
 router.get("/equipment/class/:className", apiController.getStartingEquipment);
 
+router.get("/sidekicks", apiController.getSidekicks);
 router.get("/lookup", apiController.lookupEntity);
 router.get("/:collection", apiController.getCollection);
 router.get("/relationships/feat-origin/:name", apiController.getFeatOrigin);

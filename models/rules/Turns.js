@@ -1,10 +1,15 @@
+import { maneuverCheck } from "./Superiority.js";
 import { wornItem } from "./ItemBenefits.js";
 import { inCombat, requireTurn, resetBudget, startInitiative } from "./Budget.js";
 import { bounded, invalid, situation } from "./ConditionEngine.js";
+import { stench } from "./CreatureTriggers.js";
+import { regenerate } from "./CreatureTraits.js";
+import { healParticipant } from "./EncounterDamage.js";
 import { testParticipant } from "./EncounterRolls.js";
 import { lifeAction, startLifeTurn, syncLife, tickLife } from "./Life.js";
 import { phaseEffects } from "./Ongoing.js";
 import { actorData, participant, self } from "./Participants.js";
+import { rechargeSidekick } from "./SidekickSpells.js";
 import { startTurn } from "./RecoveryEngine.js";
 import { recharge } from "./ResourceEngine.js";
 import { advanceClock, interruptRest } from "./Rest.js";
@@ -18,12 +23,20 @@ function startActor(char, actor, roll) {
   delete actor.dodge;
   delete actor.ready;
   delete actor.disengaged;
-  for (const other of board.actors) if (other.help?.by === actor.id) delete other.help;
+  for (const other of board.actors) {
+    if (other.help?.by === actor.id) delete other.help;
+    if (other.checkHelp?.by === actor.id) delete other.checkHelp;
+  }
   const events = phaseEffects(char, actor, "start", roll);
   resetBudget(char, actor);
+  const data = actorData(char,actor);
+  const regen = regenerate(data.hero ? state : actor,data.traits,data.hp,data.maxHP,n => healParticipant(char,actor,n));
+  if (regen) events.push(regen);
+  events.push(...stench(char,actor,roll));
   if (actor.id === self) {
     startLifeTurn(char);
     startTurn(char);
+    events.push(...rechargeSidekick(char, roll));
     if (syncLife(char).canRoll) {
       lifeAction(char, "death-save", roll);
       state.life.saveTurn = state.turn;
@@ -58,11 +71,12 @@ export function beginCombat(char, action, roll) {
   const results = [];
   for (const actor of board.actors) {
     const data = actorData(char, actor);
-    actor.budget = { reaction: 1 };
+    actor.budget = { reaction: 1, hits: [], used: [] };
     if (actor.id === self && !data.unable && wornItem(char, "Helm of Awareness")?.item.infusion) actor.surprised = false;
     const surprised = actor.surprised && char.revised;
     const test = Object.hasOwn(totals, actor.id) ? { total: totals[actor.id], manual: true } :
       testParticipant(char, actor, { kind: "initiative", ability: "dexterity", disadvantage: surprised }, roll);
+    if (actor.id === self) maneuverCheck(char, test, { kind: "initiative" }, action, roll);
     if (char.revised) actor.surprised = false;
     actor.initiative = test.total;
     results.push({ id: actor.id, name: data.name, dexterity: data.dexterity, test });

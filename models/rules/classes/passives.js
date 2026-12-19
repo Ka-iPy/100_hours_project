@@ -11,6 +11,12 @@ export function addPassives(char, s, feature) {
   const init = s.roll === "initiative";
   const death = save && s.check === "death";
 
+  if (char.getClassLevel("Warrior Sidekick")) {
+    if (char.sidekick?.martialRole === "Attacker" || s.feature("Martial Role")?.selectedOption?.[0] === "Attacker")
+      feature("Martial Role", "attack", 2, s.roll === "attack", "Only on attack rolls");
+    feature("Battle Readiness", "advantage", "Initiative", init, "Only on initiative");
+    feature("Improved Defense", "armorClass", 1);
+  }
   if (from(s, "Observant", "PHB")) {
     feature("Observant", "passivePerception", 5);
     feature("Observant", "passiveInvestigation", 5);

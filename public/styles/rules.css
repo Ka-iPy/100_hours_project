@@ -64,3 +64,18 @@
 .artifice label { min-width: 0; }
 .artifice select { max-width: min(100%, 18rem); }
 .artifice progress { accent-color: var(--accent-color); }
+
+#cast-metamagic [data-options] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: .45rem;
+}
+#cast-metamagic [data-options] label {
+  border: 1px solid var(--panel-border);
+  border-radius: .5rem;
+  cursor: pointer;
+  padding: .5rem;
+}
+#cast-metamagic [data-options] small { display: block; padding-left: 1.55rem; }
+#cast-metamagic [data-options] label:has(:checked) { border-color: var(--accent-color); background: var(--tab-active-bg); }
+#cast-metamagic [data-options] label:has(:disabled) { cursor: default; opacity: .6; }

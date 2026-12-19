@@ -564,7 +564,7 @@ export class Equipment {
     attuned = false,
     equipped = false,
     wielded = false,
-    charges, spellUses, storage, volume, wornInForm, runes, artifice, lit,
+    charges, spellUses, storage, volume, wornInForm, runes, artifice, lit, rust,
   }) {
     this.item = instanceItem(item);
     this.quantity = quantity;
@@ -576,6 +576,7 @@ export class Equipment {
     this.runes = runes;
     this.artifice = artifice;
     this.lit = lit;
+    this.rust = rust;
     this.charges = charges;
     this.spellUses = spellUses;
     this.storage = storage;
@@ -590,7 +591,7 @@ export class Equipment {
       attuned: this.attuned,
       equipped: this.equipped,
       wielded: this.wielded, wornInForm: this.wornInForm,
-      artifice: this.artifice, lit: this.lit, runes: this.runes, charges: this.charges, spellUses: this.spellUses, volume: this.volume,
+      artifice: this.artifice, lit: this.lit, rust: this.rust, runes: this.runes, charges: this.charges, spellUses: this.spellUses, volume: this.volume,
       storage: this.storage?.map(s => ({ coins: s.coins, items: s.items.map(e => e.toJSON()) })),
     };
   }
@@ -603,7 +604,7 @@ export class Equipment {
       attuned: json.attuned,
       equipped: json.equipped,
       wielded: json.wielded, wornInForm: json.wornInForm,
-      artifice: json.artifice, lit: json.lit, runes: json.runes, charges: json.charges, spellUses: json.spellUses, volume: json.volume,
+      artifice: json.artifice, lit: json.lit, rust: json.rust, runes: json.runes, charges: json.charges, spellUses: json.spellUses, volume: json.volume,
       storage: json.storage?.map(s => ({ coins: s.coins, items: s.items.map(Equipment.fromJSON) })),
     });
   }
@@ -823,13 +824,14 @@ export class Character {
       const dancer = defense?.source.sourceId.includes("|Bard|");
       const draconic = feature("Draconic Resilience");
       const options = [];
+      if (this.sidekick?.naturalArmor) options.push([this.sidekick.naturalArmor, this.race]);
       if (defense && !((monk || dancer) && shield)) options.push([this.abilityScores.getModifier(monk ? "wisdom" : dancer ? "charisma" : "constitution"), defense.source]);
       if (draconic) options.push([draconic.source.sourceId.endsWith("|XPHB") ? this.abilityScores.getModifier("charisma") : 3, draconic.source]);
       if (this.encounter.effects.some(e => e.key === "Mage Armor")) options.push([3, new SourceReference({
         category: SOURCE_CATEGORIES.SPECIAL, sourceName: "Mage Armor", sourceId: "Mage Armor|spell",
       })]);
       const best = options.sort(([a],[b]) => b - a)[0];
-      if (best?.[0] > 0) add(this.armorClass, ...best);
+      if (best && (best[0] > 0 || this.sidekick && best[1] === this.race)) add(this.armorClass, ...best);
       const movement = feature("Unarmored Movement");
       if (!shield && movement) {
         const level = this.getClassLevel("Monk");
@@ -837,6 +839,11 @@ export class Character {
       }
     }
     if (shield) add(this.armorClass, 2, SourceReference.item(shield.name, shield.source));
+    for (const { item, rust } of this.equipment) {
+      if (!rust || item !== armor && item !== shield) continue;
+      for (const source of ["MM","XMM"]) if (rust[source])
+        add(this.armorClass, -rust[source], SourceReference.item(item.name + " · Rust Monster",source));
+    }
     if (kind !== "HA") {
       for (const name of ["Fast Movement", "Roving", "Speedy"]) {
         const grant = feature(name);
@@ -854,10 +861,16 @@ export class Character {
     return { jack: jack?.source, order: order?.source };
   }
 
+  saveBonus(ability) {
+    if (!this.proficiencies.savingThrows[ability]) return 0;
+    return this.calculateProficiencyBonus() + (this.sidekick?.saves?.[ability] || 0);
+  }
+
   skillModifier(skill, ability) {
     const pb = this.calculateProficiencyBonus();
     const { jack, order } = this.skillBenefits(skill);
-    return this.proficiencies.getSkillModifier(skill, this.abilityScores.getModifier(ability), pb) +
+    const extra = this.proficiencies.skills[skill]?.proficient ? this.sidekick?.skills?.[skill] || 0 : 0;
+    return extra + this.proficiencies.getSkillModifier(skill, this.abilityScores.getModifier(ability), pb) +
       (jack && !this.proficiencies.skills[skill]?.proficient ? Math.floor(pb / 2) : 0) +
       (order ? Math.max(1, this.abilityScores.getModifier("wisdom")) : 0);
   }
@@ -950,6 +963,7 @@ export class Character {
       name: this.name,
       alignment: this.alignment,
       experience: this.experience,
+      ...(this.sidekick && { sidekick: this.sidekick }),
       race: this.race?.toJSON() ?? null,
       subrace: this.subrace?.toJSON() ?? null,
       backgrounds: this.backgrounds.map((b) => b.toJSON()),
@@ -1026,6 +1040,7 @@ export class Character {
     char.name = json.name || "";
     char.alignment = json.alignment || "";
     char.experience = json.experience || 0;
+    if (json.sidekick) char.sidekick = json.sidekick;
     char.race = json.race ? SourceReference.fromJSON(json.race) : null;
     char.subrace = json.subrace ? SourceReference.fromJSON(json.subrace) : null;
     char.backgrounds = (json.backgrounds || []).map((b) =>

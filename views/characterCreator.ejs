@@ -72,7 +72,7 @@
             <span class="step-num-badge">8</span>
             <div class="step-label-container">
               <span class="step-label-title">Review</span>
-              <span class="step-label-desc">Cerberus summary</span>
+              <span class="step-label-desc">Choices and modifiers</span>
             </div>
           </button>
         </nav>
@@ -115,10 +115,24 @@
                 <option value="2024">2024 classes and rules · older origins allowed</option>
               </select>
             </div>
+            <div id="sidekick-mode" class="choice-group">
+              <label><input type="checkbox" id="use-sidekick"> Create a sidekick · Tasha’s Cauldron of Everything</label>
+              <small>Choose a creature of CR ½ or lower. Use the party’s average level and confirm its friendship with the group.</small>
+            </div>
           </div>
 
           <!-- STEP 2: Race & Subrace -->
           <div id="step-panel-2" class="wizard-step-panel hidden">
+            <div class="choice-group hidden" id="creature-picker">
+              <label for="creature-filter">Search by creature, book, type or CR</label>
+              <input class="choice-search" id="creature-filter" type="search" placeholder="Wolf, goblin, MM…">
+              <small id="creature-count" role="status"></small>
+              <button id="creature-retry" type="button" hidden>Retry</button>
+              <label for="sidekick-creature">Base creature</label>
+              <select id="sidekick-creature"></select>
+              <div id="creature-profile" aria-live="polite"></div>
+            </div>
+            <div id="origin-picker">
             <!-- Subrace Container at Top (Sticky) -->
             <div id="subraceContainer" class="sticky -top-5 z-20 mb-3 p-3 bg-slate-900/95 backdrop-blur-md rounded-xl border border-yellow-500/50 shadow-xl hidden">
               <label for="subrace" class="font-bold block mb-1 text-yellow-500 text-xs uppercase tracking-wider">Select Subrace / Heritage Choice</label>
@@ -132,6 +146,7 @@
             </div>
             <div id="race-cards-grid" class="creator-cards-grid pr-1">
               <!-- Dynamically rendered race cards -->
+            </div>
             </div>
           </div>
 
@@ -151,6 +166,11 @@
                   </select>
                 </div>
               </div>
+            </div>
+            <div id="sidekick-summary" class="choice-group hidden">
+              <strong id="creature-summary"></strong>
+              <button type="button" class="rpg-btn rpg-btn-secondary text-xs" onclick="goToStep(2)">View creature</button>
+              <small>Each new level adds one Hit Die and at least 1 HP. Rolls are saved with your character.</small>
             </div>
             <label id="role-label" class="hidden">Spellcaster role
               <select id="sidekick-role" onchange="onLevelChange()"><option>Mage</option><option>Healer</option><option>Prodigy</option></select>
@@ -176,9 +196,10 @@
               <label>Campaign <select id="campaign"><option value="">Unspecified</option>
                 <% for(const campaign of ["Eberron","Dragonlance","Planescape"]) { %><option><%= campaign %></option><% } %>
               </select></label>
-              <label id="piety-field" hidden>Theros piety <input type="number" id="piety" min="0" max="1000000" placeholder="Starting score"></label>
               <label>Dragonmarked House renown <input type="number" id="renown" min="0" placeholder="Unknown"></label>
             </div>
+            <p id="sidekick-background" class="choice-group hidden">Your creature provides the starting proficiencies and traits. Choose additional training on the next step.</p>
+            <div id="background-picker">
             <input type="hidden" id="background" name="background" required>
             <div id="background-cards-grid" class="creator-cards-grid max-h-[300px] overflow-y-auto pr-1 mb-4">
               <!-- Dynamically rendered background cards -->
@@ -187,6 +208,7 @@
             <details class="choice-group">
               <summary id="option-summary">Campaign options · none</summary>
               <p>Choose the secrets, gifts or replacement features granted by your campaign. Check their prerequisites in the next step.</p>
+              <label id="piety-field" hidden>Theros piety <input type="number" id="piety" min="0" max="1000000" placeholder="Starting score"></label>
               <div id="campaign-options"></div>
             </details>
             <p id="feat-guide" hidden>Origin feats and class feat slots appear in Scores &amp; Features.</p>
@@ -202,17 +224,20 @@
                 <!-- Dynamically rendered feat cards -->
               </div>
             </div>
+            </div>
           </div>
 
           <!-- STEP 5: Ability Scores (Point Buy, Standard Array, Manual) -->
           <div id="step-panel-5" class="wizard-step-panel hidden">
-            <div class="flex gap-2 mb-4">
+            <p id="sidekick-stats" class="choice-group hidden">Base scores come from your creature. Level improvements are included in the bonuses below.</p>
+            <div id="score-modes" class="flex gap-2 mb-4">
               <button type="button" class="rpg-btn rpg-btn-secondary text-xs active" id="btn-mode-pointbuy" onclick="setAbilityMode('pointbuy')">Point Buy (27 pts)</button>
               <button type="button" class="rpg-btn rpg-btn-secondary text-xs" id="btn-mode-array" onclick="setAbilityMode('array')">Standard Array</button>
               <button type="button" class="rpg-btn rpg-btn-secondary text-xs" id="btn-mode-manual" onclick="setAbilityMode('manual')">Manual Roll</button>
             </div>
+            <p id="array-guide" hidden>Assign each score once. Choosing a score swaps it with the ability that has it.</p>
             <div id="pointbuy-tracker" class="p-3 bg-slate-900/60 rounded border border-slate-800 mb-4 flex justify-between items-center text-sm font-bold text-yellow-400">
-              <span>Points Remaining: <span id="points-left">27</span> / 27</span>
+              <span>Points Remaining: <span id="points-left" aria-live="polite">27</span> / 27</span>
               <progress id="point-meter" max="27" value="0" aria-label="Point buy spent"></progress>
               <span class="text-xs text-gray-400 font-normal">Costs: 8=0, 9=1, 10=2, 11=3, 12=4, 13=5, 14=7, 15=9</span>
             </div>
@@ -222,7 +247,8 @@
                 <div class="creator-ability-card p-3 bg-slate-900/50 rounded-xl border border-slate-800">
                   <label for="stat_<%= ability %>" class="font-bold text-sm text-gray-200 block mb-1"><%= displayName %></label>
                   <div class="flex items-center gap-2">
-                    <input type="number" id="stat_<%= ability %>" name="stats[<%= ability %>]" min="1" max="20" value="10"
+                    <select id="array_<%= ability %>" hidden aria-label="<%= displayName %> standard array score"></select>
+                    <input type="number" id="stat_<%= ability %>" name="stats[<%= ability %>]" min="1" max="20" value="10" required
                       class="w-16 text-center bg-slate-800 border border-slate-700 text-white rounded p-1 font-bold text-lg"
                       oninput="updatePointBuy()" onchange="onStatChange('<%= ability %>')">
                     <div class="text-xs text-gray-400">
@@ -325,6 +351,7 @@
 </script>
 
 <script src="/js/advancement.js"></script>
+<script src="/js/sidekick.js"></script>
 <script src="/js/spell_limits.js"></script>
 <script src="/js/wizard_spells.js"></script>
 <script src="/js/starting_gear.js"></script>
@@ -370,6 +397,70 @@
   const ABILITIES = ['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma'];
   const ABIL_MAP = { str: 'strength', dex: 'dexterity', con: 'constitution', int: 'intelligence', wis: 'wisdom', cha: 'charisma' };
 
+  let legacySidekick = false;
+  let savedScores;
+  const useSidekick = document.getElementById("use-sidekick");
+  const sidekickPicker = createSidekickPicker(creatureChanged);
+  function creatureChanged(creature) {
+    featureSelections = {};
+    drafts.clear();
+    selectedSpells = [];
+    selectedCantrips = [];
+    const speech = creature && !creature.canSpeak;
+    document.getElementById("creature-summary").textContent = creature
+      ? creature.name + " · " + creature.source + " · " + creature.dice + "d" + creature.faces + " base" +
+        (speech ? " · Warrior only" : "") : "Choose a creature in step 2.";
+    if (!sidekickPicker.active) return;
+    for (const ability of ABILITIES) {
+      const score = creature?.scores[ability] || 10;
+      document.getElementById("stat_" + ability).value = score;
+      document.getElementById("base_" + ability).textContent = score;
+    }
+    renderClassCards();
+  }
+  function sidekickMode(active) {
+    useSidekick.checked = active;
+    document.getElementById('piety').disabled = active || document.getElementById('piety-field').hidden;
+    for (const id of ["creature-picker","sidekick-summary","sidekick-background","sidekick-stats"])
+      document.getElementById(id).classList.toggle("hidden", !active);
+    for (const id of ["origin-picker","background-picker","score-modes"])
+      document.getElementById(id).classList.toggle("hidden", active);
+    const step = (n, title, hint) => {
+      const btn = document.querySelector('[data-step="' + n + '"]');
+      btn.querySelector(".step-label-title").textContent = title;
+      btn.querySelector(".step-label-desc").textContent = hint;
+    };
+    if (active) {
+      step(2, "Creature", "Stat block and traits");
+      step(4, "Campaign", "Alignment and setting");
+      savedScores ??= { mode: abilityMode, values: ABILITIES.map(a => document.getElementById("stat_" + a).value) };
+      setAbilityMode("manual");
+      creatureChanged(sidekickPicker.selected);
+    } else {
+      step(2, "Race", "Species & heritage");
+      step(4, "Background", "Origin & alignment");
+      if (savedScores) {
+        setAbilityMode(savedScores.mode, savedScores.values);
+        savedScores = null;
+      }
+    }
+    for (const a of ABILITIES) document.getElementById("stat_" + a).disabled = active;
+    if (selectedClassObj && !!selectedClassObj.isSidekick !== active) {
+      selectedClassObj = selectedSubclassObj = null;
+      advancement.reset();
+      selectedSpells = [];
+      selectedCantrips = [];
+      document.getElementById("className").value = "";
+      document.getElementById("subclassContainer").classList.add("hidden");
+      document.getElementById("role-label").classList.add("hidden");
+    }
+    sidekickPicker.forClass(selectedClassObj?.name);
+    featureSelections = {};
+    drafts.clear();
+    renderClassCards();
+  }
+  useSidekick.addEventListener("change", () => sidekickMode(useSidekick.checked));
+
   function safeParse(val) {
     if (!val) return null;
     if (typeof val === 'object') return val;
@@ -378,16 +469,23 @@
 
   // Exposed Navigation Methods
   window.updateWizardUI = function() {
+    // Navigation invalidates any response still in flight for the previous step.
+    ++previewRequest;
+    activePreview?.abort();
+    ++spellRequest;
+    ++equipmentRequest;
     document.querySelectorAll('.stepper-step-btn').forEach(btn => {
       const step = parseInt(btn.dataset.step);
       btn.classList.remove('active');
+      btn.removeAttribute('aria-current');
+      btn.removeAttribute('data-remaining');
+      btn.removeAttribute('aria-label');
       if (step === window.currentStep) {
         btn.classList.add('active');
+        btn.setAttribute('aria-current', 'step');
       }
       btn.classList.remove("completed");
-      if (step < window.currentStep) {
-        btn.classList.add('completed');
-      }
+
     });
 
     const isRevised = selectedClassObj?.edition === "one" || document.getElementById("ruleset").value === "2024";
@@ -412,13 +510,13 @@
 
     const stepTitles = {
       1: '1. Ruleset & Basic Info',
-      2: '2. Select Race & Heritage',
+      2: sidekickPicker.active ? '2. Choose a creature' : '2. Select Race & Heritage',
       3: '3. Select Class & Level',
-      4: '4. Select Background & Alignment',
+      4: sidekickPicker.active ? '4. Campaign & Alignment' : '4. Select Background & Alignment',
       5: '5. Ability Scores & Features',
       6: '6. Starting Equipment',
       7: '7. Spellcasting Selection',
-      8: '8. Review & Cerberus Inspection'
+      8: '8. Review your character'
     };
     document.getElementById('wizard-step-title').textContent = stepTitles[window.currentStep] || '';
     document.getElementById('wizard-step-indicator').textContent = `Step ${window.currentStep} / ${maxSteps}`;
@@ -433,10 +531,11 @@
       document.getElementById('wizard-btn-submit').classList.add('hidden');
     }
 
-    if (currentStep === 2 && !document.querySelector("#race-cards-grid > *")) renderRaceCards();
+    if (currentStep === 2 && sidekickPicker.active) sidekickPicker.show();
+    if (currentStep === 2 && !sidekickPicker.active && !document.querySelector("#race-cards-grid > *")) renderRaceCards();
     if (currentStep === 3 && !document.querySelector("#class-cards-grid > *")) renderClassCards();
-    if (currentStep === 4 && !document.querySelector("#background-cards-grid > *")) renderBackgroundCards();
-    if (currentStep === 4 && !isRevised && !document.querySelector("#feat-cards-grid > *")) renderFeatCards();
+    if (currentStep === 4 && !sidekickPicker.active && !document.querySelector("#background-cards-grid > *")) renderBackgroundCards();
+    if (currentStep === 4 && !sidekickPicker.active && !isRevised && !document.querySelector("#feat-cards-grid > *")) renderFeatCards();
     if (window.currentStep === 5) refreshChoices();
     if (window.currentStep === 6) loadEquipmentStep();
     if (window.currentStep === 7) loadSpellsStep();
@@ -464,6 +563,22 @@
   };
 
   // Card Renderers & Selections
+  function optionCard(grid, data, selected, choose) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'creator-option-card';
+    card.classList.toggle('selected', !!selected);
+    card.setAttribute('aria-pressed', String(!!selected));
+    card.setAttribute('aria-label', data.name + ' · ' + data.source);
+    card.onclick = () => {
+      const index = Array.prototype.indexOf.call(grid.children, card);
+      choose(data);
+      // Selecting an option can rebuild its entire grid.
+      if (!card.isConnected) grid.children[index]?.focus({ preventScroll: true });
+    };
+    return card;
+  }
+
   function renderRaceCards() {
     const grid = document.getElementById('race-cards-grid');
     if (!grid) return;
@@ -471,12 +586,8 @@
 
     rawRaces.forEach(r => {
       if (document.getElementById("ruleset").value === "2014" && r.source === "XPHB") return;
-      const card = document.createElement('div');
-      card.className = 'creator-option-card';
-      if (selectedRaceObj && selectedRaceObj.name === r.name && selectedRaceObj.source === r.source) {
-        card.classList.add('selected');
-      }
-      card.onclick = () => selectRace(r);
+      const card = optionCard(grid, r, selectedRaceObj === r, selectRace);
+
 
       const snippet = r.entries ? flattenEntries(r.entries) : 'Racial traits & heritage choices.';
       card.innerHTML = `
@@ -503,6 +614,7 @@
   };
 
   function selectRace(rData) {
+    if (selectedRaceObj === rData) return inspectEntity(rData, 'Race');
     selectedSubraceObj = null;
     selectedRaceObj = rData;
     document.getElementById('race').value = JSON.stringify(rData);
@@ -551,14 +663,19 @@
     grid.innerHTML = '';
 
     rawClasses.forEach(c => {
+      if (sidekickPicker.active && !c.isSidekick) return;
+      if (sidekickPicker.locked && selectedClassObj && c.name !== selectedClassObj.name) return;
+      if (advanceId && !sidekickPicker.active && c.isSidekick && !legacySidekick) return;
       const ruleset = document.getElementById("ruleset").value;
       if (ruleset === "2024" && c.edition !== "one" || ruleset === "2014" && c.edition === "one") return;
-      const card = document.createElement('div');
-      card.className = 'creator-option-card';
-      if (selectedClassObj && selectedClassObj.name === c.name && selectedClassObj.source === c.source) {
-        card.classList.add('selected');
+      const card = optionCard(grid, c, selectedClassObj === c, selectClass);
+      const blocked = c.isSidekick && sidekickPicker.selected && !sidekickPicker.selected.canSpeak && c.name !== "Warrior Sidekick";
+      if (blocked) {
+        card.setAttribute("aria-disabled", "true");
+        card.disabled = true;
       }
-      card.onclick = () => selectClass(c);
+      const primary = c.primaryAbility?.map(set => Object.keys(set).map(key => key.toUpperCase()).join(" and ")).join(" or ");
+      const saves = c.proficiency?.join(", ").toUpperCase();
 
       card.innerHTML = `
         <div class="card-title-row">
@@ -566,13 +683,23 @@
           <span class="source-tag">${c.source}</span>
         </div>
         <div class="text-xs text-indigo-400 font-bold mt-1">Hit Die: d${c.hd?.faces || 8}</div>
-        <div class="card-snippet">Primary Ability: ${c.proficiency ? c.proficiency.join(', ') : 'Various'}</div>
+        <div class="card-snippet">${primary ? 'Primary · ' + primary + '<br>' : ''}${saves ? 'Saving throws · ' + saves : ''}</div>
       `;
+      if (c.isSidekick) {
+        const creature = sidekickPicker.selected;
+        card.children[1].textContent = creature ? "Hit Die · d" + creature.faces : "Hit Die from creature";
+        card.children[2].textContent = blocked ? "Requires a spoken language" :
+          c.name === "Warrior Sidekick" ? "Attacker or defender" :
+          c.name === "Expert Sidekick" ? "Skills and assistance" : "Mage, healer or prodigy";
+      }
       grid.appendChild(card);
     });
   }
 
   function selectClass(cData) {
+    if (selectedClassObj === cData) return inspectEntity(cData, 'Class');
+    if (cData.isSidekick && !sidekickPicker.active && !legacySidekick) sidekickMode(true);
+    if (sidekickPicker.active) sidekickPicker.forClass(cData.name);
     variants = [];
     selectedSubclassObj = null;
     selectedSpells = [];
@@ -653,12 +780,8 @@
 
     rawBackgrounds.forEach(b => {
       if (document.getElementById("ruleset").value === "2014" && b.source === "XPHB") return;
-      const card = document.createElement('div');
-      card.className = 'creator-option-card';
-      if (selectedBackgroundObj && selectedBackgroundObj.name === b.name && selectedBackgroundObj.source === b.source) {
-        card.classList.add('selected');
-      }
-      card.onclick = () => selectBackground(b);
+      const card = optionCard(grid, b, selectedBackgroundObj === b, selectBackground);
+
 
       const snippet = b.entries ? flattenEntries(b.entries) : 'Background feature and proficiencies.';
       card.innerHTML = `
@@ -675,41 +798,77 @@
   function renderCampaignOptions() {
     const container = document.getElementById('campaign-options');
     const groups = { CS: 'Secrets', DG: 'Dark gifts', SG: 'Supernatural gifts', 'RF:B': 'Background features' };
-    const summary = () => {
-      document.getElementById('piety-field').hidden = !charCreationOptions.some(o => o.source === 'MOT' && ['Oracle','Pious'].includes(o.name));
-      document.getElementById('option-summary').textContent = 'Campaign options · ' + charCreationOptions.length + ' selected';
-    };
-    summary();
+    const categories = new Map();
+    for (const option of creationOptions) {
+      // Catalog optionType is a list, including on single-category records.
+      const type = [option.optionType].flat().find(key => Object.hasOwn(groups, key)) || 'other';
+      if (!categories.has(type)) categories.set(type, []);
+      categories.get(type).push(option);
+    }
     container.replaceChildren();
-    for (const [key, title] of Object.entries(groups)) {
+    const controls = [];
+    const headings = [];
+    function summary() {
+      const gifts = charCreationOptions.filter(o => o.source === 'MOT').map(o => o.name);
+      const piety = gifts.includes('Oracle') || gifts.includes('Pious');
+      document.getElementById('piety-field').hidden = !piety;
+      document.getElementById('piety').disabled = sidekickPicker.active || !piety;
+      document.getElementById('piety').placeholder = gifts.includes('Pious') ? 'Default 3' : 'Default 0';
+      document.getElementById('option-summary').textContent = 'Campaign options · ' + charCreationOptions.length + ' selected';
+      for (const { option, input, note } of controls) {
+        const conflict = option.name === 'Iconoclast' ? piety :
+          ['Oracle','Pious'].includes(option.name) && gifts.includes('Iconoclast');
+        input.disabled = !input.checked && option.source === 'MOT' && conflict;
+        note.textContent = input.disabled ? ' · Iconoclast excludes piety gifts' : '';
+      }
+      for (const { group, heading, title, count } of headings) {
+        const used = group.querySelectorAll('input:checked').length;
+        heading.textContent = title + ' · ' + count + ' available' + (used ? ' · ' + used + ' selected' : '');
+      }
+    }
+    for (const [key, options] of categories) {
+      const title = groups[key] || 'Other options';
       const group = document.createElement('details');
       const heading = document.createElement('summary');
-      heading.textContent = title;
+      headings.push({ group, heading, title, count: options.length });
       group.append(heading);
-      for (const option of creationOptions.filter(o => o.optionType === key)) {
+      for (const option of options) {
         const label = document.createElement('label');
         const input = document.createElement('input');
         input.type = 'checkbox';
         const same = o => o.name === option.name && o.source === option.source;
         input.checked = charCreationOptions.some(same);
+        const note = document.createElement('small');
+        controls.push({ option, input, note });
         input.onchange = () => {
           if (input.checked) charCreationOptions.push({ name: option.name, source: option.source });
           else charCreationOptions = charCreationOptions.filter(o => !same(o));
           summary();
           inspectEntity(option, title);
         };
-        label.append(input, option.name + ' · ' + option.source);
+        label.append(input, ' ' + option.name + ' · ' + option.source, note);
         const info = document.createElement('button');
         info.type = 'button';
         info.textContent = 'Read';
         info.setAttribute('aria-label', 'Read ' + option.name);
-        info.onclick = () => inspectEntity(option, title);
+        info.setAttribute('aria-expanded', 'false');
+        const description = document.createElement('section');
+        description.className = 'choice-description';
+        description.hidden = true;
+        info.onclick = () => {
+          if (!description.hasChildNodes()) description.innerHTML = flattenEntries(option.entries);
+          description.hidden = !description.hidden;
+          info.setAttribute('aria-expanded', String(!description.hidden));
+          info.textContent = description.hidden ? 'Read' : 'Close';
+          info.setAttribute('aria-label', info.textContent + ' ' + option.name);
+        };
         const row = document.createElement('div');
         row.append(label, info);
-        group.append(row);
+        group.append(row, description);
       }
       container.append(group);
     }
+    summary();
   }
 
   function selectBackground(bData) {
@@ -882,12 +1041,8 @@
     grid.innerHTML = '';
 
     allFeats.forEach(f => {
-      const card = document.createElement('div');
-      card.className = 'creator-option-card';
-      const isSelected = selectedFeats.some(sf => sf.name === f.name && sf.source === f.source);
-      if (isSelected) card.classList.add('selected');
+      const card = optionCard(grid, f, selectedFeats.includes(f), toggleFeat);
 
-      card.onclick = () => toggleFeat(f);
 
       const snippet = f.entries ? flattenEntries(f.entries) : (f.category ? `Category: ${f.category}` : 'Feat choice');
       card.innerHTML = `
@@ -946,7 +1101,7 @@
       }
     };
 
-    if (selectedClassObj?.edition !== 'one' && document.getElementById('ruleset').value !== '2024') {
+    if (!sidekickPicker.active && selectedClassObj?.edition !== 'one' && document.getElementById('ruleset').value !== '2024') {
       applyAbilities(selectedRaceObj);
       applyAbilities(selectedSubraceObj);
     }
@@ -958,40 +1113,52 @@
     });
   }
 
-  window.setAbilityMode = function(mode) {
-    abilityMode = mode;
-    document.querySelectorAll('#step-panel-5 .rpg-btn').forEach(btn => btn.classList.remove('active'));
-    const targetBtn = document.getElementById(`btn-mode-${mode}`);
-    if (targetBtn) targetBtn.classList.add('active');
-
-    const tracker = document.getElementById('pointbuy-tracker');
-    if (mode === 'pointbuy') {
-      if (tracker) tracker.classList.remove('hidden');
-      resetPointBuy();
-    } else if (mode === 'array') {
-      if (tracker) tracker.classList.add('hidden');
-      ABILITIES.forEach((st, i) => {
-        const el = document.getElementById(`stat_${st}`);
-        const baseEl = document.getElementById(`base_${st}`);
-        if (el) el.value = standardArray[i];
-        if (baseEl) baseEl.textContent = standardArray[i];
-      });
-    } else {
-      if (tracker) tracker.classList.add('hidden');
-    }
-    for (const key of ABILITIES) document.getElementById('price_' + key).hidden = mode !== 'pointbuy';
-    if (window.currentStep === 5) refreshChoices();
-  };
-
-  function resetPointBuy() {
-    ABILITIES.forEach(st => {
-      const el = document.getElementById(`stat_${st}`);
-      const baseEl = document.getElementById(`base_${st}`);
-      if (el) el.value = 8;
-      if (baseEl) baseEl.textContent = 8;
+  // Keep the numeric fields as the single input for previews and saving.
+  const modeScores = new Map();
+  const readScores = () => ABILITIES.map(key => document.getElementById('stat_' + key).value);
+  function displayScores(values) {
+    ABILITIES.forEach((key, i) => {
+      const input = document.getElementById('stat_' + key);
+      const select = document.getElementById('array_' + key);
+      const array = abilityMode === 'array';
+      input.value = values[i];
+      input.hidden = array;
+      select.hidden = !array;
+      input.closest('.creator-ability-card').querySelector('label').htmlFor = array ? select.id : input.id;
+      if (array) select.value = values[i];
+      document.getElementById('base_' + key).textContent = values[i];
+      document.getElementById('price_' + key).hidden = abilityMode !== 'pointbuy';
     });
     updatePointBuy();
   }
+
+  for (const [index, key] of ABILITIES.entries()) {
+    const select = document.getElementById('array_' + key);
+    for (const score of standardArray) select.add(new Option(score, score));
+    select.onchange = () => {
+      const values = readScores();
+      const other = values.indexOf(select.value);
+      if (other < 0) return;
+      [values[index], values[other]] = [values[other], values[index]];
+      displayScores(values);
+      refreshChoices();
+    };
+  }
+
+  window.setAbilityMode = function(mode, restored) {
+    if (!restored && !sidekickPicker.active) modeScores.set(abilityMode, readScores());
+    abilityMode = mode;
+    for (const button of document.querySelectorAll('#score-modes button')) {
+      const active = button.id === 'btn-mode-' + mode;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+    document.getElementById('pointbuy-tracker').classList.toggle('hidden', mode !== 'pointbuy');
+    document.getElementById('array-guide').hidden = mode !== 'array';
+    displayScores(restored || modeScores.get(mode) ||
+      (mode === 'array' ? standardArray : mode === 'pointbuy' ? ABILITIES.map(() => 8) : readScores()));
+    if (window.currentStep === 5) refreshChoices();
+  };
 
   function updatePointBuy() {
     if (abilityMode !== 'pointbuy') return;
@@ -1056,6 +1223,20 @@
       return;
     }
     try {
+      if (sidekickPicker.active) {
+        if (!sidekickPicker.selected) {
+          container.textContent = "Choose a creature in step 2 first.";
+          return;
+        }
+        const result = await fetch("/createCharacter/preview", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(getFormPayload())
+        });
+        const preview = await result.json();
+        if (request !== equipmentRequest) return;
+        container.textContent = result.ok ? (advanceId ? "Current inventory · " : "Creature equipment · ") +
+          (preview.creatureGear.join(", ") || "None") : preview.error;
+        return;
+      }
       let data = { choices: [] };
       if (!advanceId) {
         const query = new URLSearchParams({ classSource: selectedClassObj.source || 'PHB' });
@@ -1193,9 +1374,9 @@
         info.append(granted);
       }
       // Render Cantrips
-      if (spellContextData.cantripList && spellContextData.cantripList.length > 0) {
+      if (spellContextData.cantripList?.length || row.selectedCantrips.length) {
         if (cantripSec) cantripSec.style.display = 'block';
-        renderCantripPickGrid(spellContextData.cantripList, spellContextData.maxCantrips || 0);
+        renderCantripPickGrid(spellContextData.cantripList || [], spellContextData.maxCantrips || 0);
       } else {
         if (cantripSec) cantripSec.style.display = 'none';
       }
@@ -1207,7 +1388,7 @@
         .sort((a, b) => a - b);
       const totalSpells = levelKeys.reduce((sum, k) => sum + (spellContextData.spellList[k] || []).length, 0);
 
-      if (totalSpells > 0) {
+      if (totalSpells || row.selectedSpells.length) {
         if (spellPickSec) spellPickSec.style.display = 'block';
         renderSpellPickGrid(spellContextData.spellList, numSelectable);
       } else if (gainsSpellcastingLater) {
@@ -1224,7 +1405,13 @@
     } catch (err) {
       if (request !== spellRequest) return;
       console.error(err);
-      info.innerHTML = '<div class="p-4 bg-slate-900/60 rounded-xl border border-slate-800 text-sm text-gray-400">Standard spellcasting will be initialized automatically.</div>';
+      info.textContent = 'Spell choices could not load. Your selections are still saved in this form. ';
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "spell-reminder";
+      retry.textContent = "Retry spells";
+      retry.onclick = loadSpellsStep;
+      info.append(retry);
     }
   }
 
@@ -1308,6 +1495,10 @@
 
   let spellFilterQuery = '';
 
+  function spellCount(used, maximum) {
+    return used + ' / ' + maximum + ' · ' + (used > maximum ? 'Remove ' + (used - maximum) : (maximum - used) + ' left');
+  }
+
   function renderSpellSummary(spellListByLevel, maxSpells) {
     const { selectedSpells, selectedCantrips } = advancement.current();
     const container = document.getElementById('spellSummary');
@@ -1315,7 +1506,7 @@
     container.innerHTML = '';
 
     const counter = document.getElementById('spellCounter');
-    if (counter) counter.textContent = selectedSpells.length + ' / ' + maxSpells + ' · ' + (maxSpells - selectedSpells.length) + ' left';
+    if (counter) counter.textContent = spellCount(selectedSpells.length, maxSpells);
 
     if (selectedSpells.length === 0) return;
 
@@ -1347,7 +1538,7 @@
     const counter = document.getElementById('cantripCounter');
     if (!container) return;
 
-    if (counter) counter.textContent = selectedCantrips.length + ' / ' + maxCantrips + ' · ' + (maxCantrips - selectedCantrips.length) + ' left';
+    if (counter) counter.textContent = spellCount(selectedCantrips.length, maxCantrips);
 
     container.innerHTML = '';
     const applyLimit = spellLimits(advancement.current(), spellContextData);
@@ -1474,19 +1665,42 @@
   }), loadSpellsStep);
   let spellPreview;
   async function spellDetails(row) {
-    if (!selectedRaceObj || !selectedBackgroundObj) return;
+    if (sidekickPicker.active ? !sidekickPicker.selected : !selectedRaceObj || !selectedBackgroundObj) return;
     const body = JSON.stringify(getFormPayload());
     if (spellPreview?.body !== body) {
       const res = await fetch('/createCharacter/preview', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body
       });
-      if (!res.ok) return;
+      if (!res.ok) throw new Error((await res.json()).error || "Spell preview failed");
       spellPreview = { body, books: (await res.json()).classSpells };
     }
     return spellPreview.books.find(book => book.name === row.name);
   }
   let previewRequest = 0;
   const drafts = new Map();
+
+  function creatorIssue(step) {
+    const field = id => document.getElementById(id);
+    if (step === 8 && !field("name").value.trim()) return [1, "Enter a character name."];
+    if (sidekickPicker.active ? !sidekickPicker.selected : !selectedRaceObj)
+      return [2, sidekickPicker.active ? "Choose a creature." : "Choose a species."];
+    if (!selectedClassObj || sidekickPicker.active && !selectedClassObj.isSidekick)
+      return [3, "Choose a class."];
+    if (!field("level").validity.valid || advancement.rows().reduce((n, c) => n + c.level, 0) > 20)
+      return [3, "Choose whole class levels with a total from 1 to 20."];
+    if (!sidekickPicker.active && !selectedBackgroundObj) return [4, "Choose a background."];
+    if (!field("renown").validity.valid || !sidekickPicker.active && !field("piety-field").hidden && !field("piety").validity.valid)
+      return [4, "Use whole, nonnegative values for renown and piety."];
+    if (sidekickPicker.active) return;
+    const scores = ABILITIES.map(key => field("stat_" + key).valueAsNumber);
+    if (abilityMode === "pointbuy" && (scores.some(n => !Object.hasOwn(pointCosts, n)) ||
+        scores.reduce((sum, n) => sum + pointCosts[n], 0) > 27))
+      return [5, "Use scores from 8 to 15 and spend at most 27 points."];
+    if (abilityMode === "array" && scores.sort((a,b) => b-a).join() !== standardArray.join())
+      return [5, "Use each standard array value once."];
+    if (scores.some(n => !Number.isInteger(n) || n < 1 || n > 20))
+      return [5, "Enter six whole ability scores from 1 to 20."];
+  }
 
   let activePreview;
   async function refreshChoices() {
@@ -1498,8 +1712,15 @@
     activePreview = new AbortController();
     button.disabled = true;
     box.setAttribute('aria-busy', 'true');
-    const payload = getFormPayload();
+    box.inert = true;
+    const issue = creatorIssue(step);
+    const budgetPanel = document.getElementById('choice-budget');
+    budgetPanel.hidden = true;
+    button.title = 'Checking choices';
+    button.querySelector('.nav-btn-label').textContent = 'CHECKING';
     try {
+      if (issue) throw new Error(issue[1]);
+      const payload = getFormPayload();
       const response = await fetch('/createCharacter/preview', {
         signal: activePreview.signal,
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1509,6 +1730,8 @@
       if (request !== previewRequest) return;
       if (!response.ok) throw new Error(result.error);
       featureSelections = result.selections;
+      const invalidBooks = result.classSpells.filter(book => !book.ok);
+      const blockers = result.warnings.filter(w => !w.manual).length + invalidBooks.length;
       const pending = result.completion.pending;
       const unfinished = result.completion.status === 'draft';
       button.title = unfinished ? 'Save draft and finish choices later' : advanceId ? 'Update character' : 'Create character';
@@ -1518,7 +1741,7 @@
       for (const key of drafts.keys()) {
         if (!result.choices.some(c => c.id === key)) drafts.delete(key);
       }
-      document.getElementById('choice-budget').hidden = ![5, 8].includes(window.currentStep);
+      budgetPanel.hidden = false;
       box.replaceChildren();
       const line = text => {
         const p = document.createElement('p');
@@ -1555,11 +1778,14 @@
         box.append(panel);
       }
       line(Object.entries(result.scores).map(([k,v]) => k.slice(0,3).toUpperCase() + ' ' + v).join(' · '));
-      line('HP ' + result.hp + ' · AC ' + result.ac + ' · Initiative ' + result.initiative +
+      line((result.sidekick?.estimated ? 'Estimated HP ' : 'HP ') + result.hp + ' · AC ' + result.ac + ' · Initiative ' + result.initiative +
         ' · Speed ' + result.speed + ' ft · Passive Perception ' + result.passive);
+      if (result.sidekick) line(result.sidekick.estimated ?
+        "New levels use a d" + result.sidekick.faces + " estimate. Each new Hit Die is rolled once when you save." :
+        "Saved level rolls · " + result.sidekick.rolls.join(", "));
       if (step === 8) document.getElementById('review-feats').textContent = result.feats.join(', ') || 'None';
       else if (result.feats.length) line('Feats — ' + result.feats.join(', '));
-      if (charCreationOptions.length) line('Campaign options · ' + charCreationOptions.map(o => o.name).join(', '));
+      if (!sidekickPicker.active && charCreationOptions.length) line('Campaign options · ' + charCreationOptions.map(o => o.name).join(', '));
       if (result.languages.length) line('Languages — ' + result.languages.join(', '));
       if (result.traits.length) line(result.traits.join(' · '));
       const summaryList = (title, entries) => {
@@ -1601,7 +1827,8 @@
           link.onclick = () => goToStep(pick.step);
           box.append(link);
         }
-        if (unfinished) line('Save a draft to keep your progress. Resume from the character sheet.');
+        if (blockers) line('Resolve required choices and invalid spells before saving.');
+        else if (unfinished) line('Save a draft to keep your progress. Resume from the character sheet.');
         if (advanceId) line('Updating recalculates class grants and derived stats. Your inventory, notes, conditions and spent uses carry over.');
       }
       let rendering = true;
@@ -1646,21 +1873,25 @@
       function updateBudget() {
         if (rendering) return;
         const tracked = step === 8 ? rows.concat(originPicks, spellSlots) : rows;
+        if (step === 8 && result.chosenItems) tracked.push({
+          category: 'Starting items', step: 6, filled: result.chosenItems, count: result.chosenItems,
+        });
         const total = tracked.reduce((n, row) => n + row.count, 0);
         const filled = tracked.reduce((n, row) => n + row.filled, 0);
         const left = total - filled;
-        const problems = result.warnings.filter(w => !w.manual).length + tracked.filter(row => row.excess || row.invalid).length;
-        const text = problems ? problems + ' to review' : left ? left + (left === 1 ? ' pick left' : ' picks left') : 'All choices complete';
+        const problems = blockers;
+        const text = problems ? problems + ' to review' : left ? left + (left === 1 ? ' pick left' : ' picks left') :
+          result.warnings.length ? 'Check table rulings' : step === 5 ? 'Feature choices complete' : 'All choices complete';
         dashboard.replaceChildren();
         for (const category of new Set(tracked.map(row => row.category))) {
           const matches = tracked.filter(row => row.category === category);
           const needed = matches.reduce((total, row) => total + row.count, 0);
           const done = matches.reduce((total, row) => total + row.filled, 0);
-          const target = matches.find(row => row.filled < row.count) || matches[0];
+          const target = matches.find(row => row.filled < row.count || row.invalid || row.excess) || matches[0];
           const badge = document.createElement('button');
           badge.type = 'button';
           badge.textContent = category + ' · ' + done + '/' + needed;
-          badge.dataset.complete = String(done === needed && !target.excess);
+          badge.dataset.complete = String(done === needed && !target.excess && !target.invalid);
           badge.onclick = () => {
             if (target.step) return goToStep(target.step);
             if (!target.group) return openBook(target.book);
@@ -1677,11 +1908,26 @@
         const remaining = rows.reduce((n, row) => n + row.count - row.filled, 0);
         document.getElementById('step-choice-count').textContent = remaining ? remaining + ' picks left' : 'Features complete';
         const spellsLeft = spellSlots.reduce((n, row) => n + row.count - row.filled, 0);
-        document.querySelector('[data-step="7"] .step-label-desc').textContent = spellsLeft ? spellsLeft + ' picks left' :
+        document.querySelector('[data-step="7"] .step-label-desc').textContent = invalidBooks.length ? 'Review spells' : spellsLeft ? spellsLeft + ' picks left' :
           (spellSlots.length ? 'Spells complete' : 'No spell picks');
-        jump.hidden = !left;
+        if (step === 8) {
+          for (const btn of document.querySelectorAll('.stepper-step-btn')) {
+            const n = Number(btn.dataset.step);
+            if (n === 8) continue;
+            const count = n === 5 ? remaining : n === 7 ? spellsLeft :
+              originPicks.filter(p => p.step === n).reduce((sum, p) => sum + p.count, 0);
+            const review = n === 7 && invalidBooks.length || n === 5 && result.warnings.length;
+            const status = review ? 'Review' : count ? count + ' left' : 'Complete';
+            btn.classList.toggle('completed', !count && !review);
+            if (review || count) btn.dataset.remaining = review ? '!' : String(count);
+            else delete btn.dataset.remaining;
+            btn.setAttribute('aria-label', btn.querySelector('.step-label-title').textContent + ' · ' + status);
+          }
+        }
+        jump.hidden = !left && !invalidBooks.length;
       }
       jump.onclick = () => {
+        if (invalidBooks.length) return openBook(invalidBooks[0].name);
         const row = rows.find(r => r.filled < r.count && r.ready) || rows.find(r => r.filled < r.count);
         if (!row && originPicks.length) return goToStep(originPicks[0].step);
         if (!row) return openBook(spellSlots.find(r => r.filled < r.count || r.invalid)?.book);
@@ -1689,7 +1935,7 @@
         row.selects.find(s => !s.value)?.focus({ preventScroll: true });
       };
       for (const [key, item] of [['wearArmor', result.armor], ['wearShield', result.shield]]) {
-        if (!item) continue;
+        if (!item || advanceId) continue;
         const label = document.createElement('label');
         label.className = 'wear-option';
         const check = document.createElement('input');
@@ -1824,18 +2070,35 @@
         box.append(group);
       }
       rendering = false;
+      if (blockers) {
+        button.title = 'Resolve required choices before saving';
+        button.querySelector('.nav-btn-label').textContent = 'REVIEW';
+      } else button.disabled = false;
       updateBudget();
       const json = document.getElementById('characterJson');
       if (json) json.textContent = JSON.stringify(getFormPayload(), null, 2);
     } catch (error) {
       if (request === previewRequest) {
+        for (const key of ABILITIES) document.getElementById('asi_' + key).textContent = '—';
         document.getElementById('choice-budget').hidden = true;
-        box.textContent = error.message + ' Check the previous steps and try again.';
+        button.disabled = true;
+        button.title = error.message;
+        button.querySelector('.nav-btn-label').textContent = 'REVIEW';
+        box.textContent = error.message + ' ';
+        if (step === 8) document.getElementById('review-feats').textContent = 'Awaiting review';
+        if (!issue || issue[0] !== step) {
+          const retry = document.createElement('button');
+          retry.type = 'button';
+          retry.className = 'spell-reminder';
+          retry.textContent = issue ? 'Go to step ' + issue[0] : 'Retry preview';
+          retry.onclick = () => issue ? goToStep(issue[0]) : refreshChoices();
+          box.append(retry);
+        }
       }
     } finally {
-      if (request === previewRequest) {
+      if (request === previewRequest || window.currentStep !== step) {
+        box.inert = false;
         box.removeAttribute('aria-busy');
-        button.disabled = false;
       }
     }
   }
@@ -1851,11 +2114,11 @@
       ruleset: document.getElementById("ruleset").value,
       campaign: document.getElementById("campaign").value,
       renown: document.getElementById("renown").valueAsNumber,
-      piety: document.getElementById("piety").valueAsNumber,
+      piety: document.getElementById("piety-field").hidden ? null : document.getElementById("piety").valueAsNumber,
       variants,
       ...advancement.payload(),
       featureSelections,
-      saveDraft: !!document.querySelector('.choice-group[data-complete="false"]') || drafts.size > 0,
+      saveDraft: !!document.querySelector('#step-panel-' + window.currentStep + ' .choice-group[data-complete="false"]') || drafts.size > 0,
       role: document.getElementById("sidekick-role").value,
       className: selectedClassObj ? selectedClassObj.name : '',
       classSource: selectedClassObj ? (selectedClassObj.source || 'PHB') : 'PHB',
@@ -1878,7 +2141,13 @@
       startingGold, equipmentChoices: startingGold ? [] : selectedEquipmentChoices
     };
 
-    if (selectedSubraceObj) {
+    if (sidekickPicker.active) {
+      const creature = sidekickPicker.selected;
+      if (creature) payload.sidekick = { name: creature.name, source: creature.source };
+      Object.assign(payload, { race: "", background: "", raceSource: undefined, backgroundSource: undefined,
+        charCreationOptions: [], piety: null, feats: [], startingGold: false, equipmentChoices: [] });
+    }
+    if (!sidekickPicker.active && selectedSubraceObj) {
       payload.subrace = selectedSubraceObj.name;
       payload.subraceSource = selectedSubraceObj.source || selectedRaceObj?.source;
     }
@@ -1894,14 +2163,14 @@
   // Step 8: Dynamic Review Step
   function renderReviewStep() {
     const name = document.getElementById('name')?.value || 'Unnamed Hero';
-    const raceName = selectedRaceObj ? selectedRaceObj.name : 'Unselected Race';
-    const subraceName = selectedSubraceObj ? ` (${selectedSubraceObj.name})` : '';
+    const raceName = sidekickPicker.active ? sidekickPicker.selected?.name || 'Select a creature' : selectedRaceObj ? selectedRaceObj.name : 'Unselected Race';
+    const subraceName = !sidekickPicker.active && selectedSubraceObj ? ` (${selectedSubraceObj.name})` : '';
     const classes = advancement.rows();
     const classSummary = classes.map(c => (c.name || 'Unselected Class') +
       (c.subclass ? ' (' + c.subclass + ')' : '') + ' Lvl ' + c.level).join(' / ');
     const selectedCantrips = classes.flatMap(row => row.selectedCantrips);
     const selectedSpells = classes.flatMap(row => row.selectedSpells);
-    const bgName = selectedBackgroundObj ? selectedBackgroundObj.name : 'Unselected Background';
+    const bgName = sidekickPicker.active ? sidekickPicker.selected?.source || "—" : selectedBackgroundObj ? selectedBackgroundObj.name : 'Unselected Background';
 
     const escaped = document.createElement("span");
     escaped.textContent = name;
@@ -1909,13 +2178,13 @@
     if (summaryGrid) {
       summaryGrid.innerHTML = `
         <div><span class="text-gray-500 block text-xs">Name:</span> <strong>${escaped.innerHTML}</strong></div>
-        <div><span class="text-gray-500 block text-xs">Race:</span> <strong>${raceName}${subraceName}</strong></div>
+        <div><span class="text-gray-500 block text-xs">${sidekickPicker.active ? "Creature" : "Race"}</span> <strong>${raceName}${subraceName}</strong></div>
         <div><span class="text-gray-500 block text-xs">Class:</span> <strong>${classSummary}</strong></div>
-        <div><span class="text-gray-500 block text-xs">Background:</span> <strong>${bgName}</strong></div>
+        <div><span class="text-gray-500 block text-xs">${sidekickPicker.active ? "Source" : "Background"}</span> <strong>${bgName}</strong></div>
         <div><span class="text-gray-500 block text-xs">Feats:</span> <strong id="review-feats">Checking…</strong></div>
         <div><span class="text-gray-500 block text-xs">Cantrips Selected:</span> <strong>${selectedCantrips.length > 0 ? selectedCantrips.map(c => c.name).join(', ') : 'None'}</strong></div>
         <div><span class="text-gray-500 block text-xs">Spells Selected:</span> <strong>${selectedSpells.length > 0 ? selectedSpells.map(s => s.name).join(', ') : 'None'}</strong></div>
-        <div><span class="text-gray-500 block text-xs">Ability Mode:</span> <strong class="capitalize">${abilityMode}</strong></div>
+        <div><span class="text-gray-500 block text-xs">Ability Mode:</span> <strong class="capitalize">${sidekickPicker.active ? "Creature" : abilityMode}</strong></div>
       `;
     }
 
@@ -1932,21 +2201,8 @@
   document.getElementById('characterForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
 
-    if (!selectedRaceObj || !selectedClassObj || !selectedBackgroundObj) {
-      alert('Please complete Race, Class, and Background selections before creating your hero.');
-      return;
-    }
-
-    const scores = ABILITIES.map(key => Number(document.getElementById("stat_" + key).value));
-    if (abilityMode === "pointbuy" && (scores.some(score => !Object.hasOwn(pointCosts, score)) ||
-        scores.reduce((sum, score) => sum + pointCosts[score], 0) > 27)) {
-      goToStep(5);
-      return alert("Use scores from 8 to 15 and spend at most 27 points.");
-    }
-    if (abilityMode === "array" && scores.sort((a,b) => b-a).join() !== standardArray.join()) {
-      goToStep(5);
-      return alert("Use each standard array value once.");
-    }
+    const issue = creatorIssue(8);
+    if (issue) return goToStep(issue[0]);
     const button = document.getElementById("wizard-btn-submit");
     if (window.currentStep !== 8) return goToStep(8);
     if (button.disabled) return;
@@ -1998,9 +2254,18 @@
       alignment.value = inputs.alignment;
       if (!alignment.value) alignment.add(new Option(inputs.alignment, inputs.alignment, true, true));
       const lookup = (list, name, source) => list.find(c => c.name === name && c.source === source);
-      selectRace(lookup(rawRaces, inputs.race, inputs.raceSource));
-      selectClass(lookup(rawClasses, inputs.className, inputs.classSource));
-      selectBackground(lookup(rawBackgrounds, inputs.background, inputs.backgroundSource));
+      const classData = lookup(rawClasses, inputs.className, inputs.classSource);
+      legacySidekick = classData.isSidekick && !inputs.sidekick;
+      useSidekick.disabled = true;
+      if (inputs.sidekick) {
+        sidekickMode(true);
+        await sidekickPicker.show(inputs.sidekick);
+        field("sidekick-role").disabled = field("ruleset").disabled = true;
+      } else {
+        selectRace(lookup(rawRaces, inputs.race, inputs.raceSource));
+        selectBackground(lookup(rawBackgrounds, inputs.background, inputs.backgroundSource));
+      }
+      selectClass(classData);
       for (const key of ['subrace', 'subclass']) {
         if (!inputs[key]) continue;
         const opt = [...field(key).options].find(o => {
@@ -2012,9 +2277,7 @@
           field(key).dispatchEvent(new Event('change'));
         } else notes.push('Review your ' + key + ' selection.');
       }
-      setAbilityMode(inputs.abilityMode);
-      for (const name of ABILITIES) field('stat_' + name).value = inputs.stats[name];
-      updatePointBuy();
+      setAbilityMode(inputs.abilityMode, ABILITIES.map(key => inputs.stats[key]));
       featureSelections = inputs.featureSelections;
       variants = inputs.variants;
       selectedFeats = inputs.feats.map(f => lookup(allFeats, f.name, f.source)).filter(Boolean);
@@ -2042,8 +2305,25 @@
 
   // Initialization
   document.addEventListener('DOMContentLoaded', () => {
+    // Hidden wizard steps cannot receive the browser's validation focus.
+    document.getElementById("characterForm").addEventListener("invalid", event => {
+      const panel = event.target.closest(".wizard-step-panel");
+      if (panel?.classList.contains("hidden")) {
+        event.preventDefault();
+        const first = document.querySelector(".wizard-step-panel :invalid");
+        if (event.target === first) {
+          goToStep(Number(panel.id.split("-").pop()));
+          event.target.focus();
+        }
+      }
+    }, true);
     document.getElementById("ruleset").addEventListener("change", (event) => {
-      if (event.target.value !== "5e") selectedFeats.length = 0;
+      if (event.target.value === "2024" && sidekickPicker.active) sidekickMode(false);
+      document.getElementById("sidekick-mode").classList.toggle("hidden", event.target.value === "2024");
+      if (event.target.value !== "5e") {
+        selectedFeats.length = 0;
+        document.getElementById('feat-counter').textContent = '0 selected';
+      }
       if (event.target.value === "2014") {
         if (selectedRaceObj?.source === "XPHB" || selectedSubraceObj?.source === "XPHB") {
           selectedRaceObj = selectedSubraceObj = null;
@@ -2072,7 +2352,7 @@
       }
       for (const grid of document.querySelectorAll(".creator-cards-grid")) grid.replaceChildren();
     });
-    updatePointBuy();
+    setAbilityMode(abilityMode, readScores());
     window.updateWizardUI();
     renderCampaignOptions();
     if (advanceId) resumeCreator();

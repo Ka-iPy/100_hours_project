@@ -2,6 +2,8 @@ import { hitPointLimit } from "./HitPoints.js";
 import { isPotion } from "./Potions.js";
 import { SourceReference, TracedModifier } from "../TracedModifier.js";
 import { addPassives } from "./classes/passives.js";
+import { conditionalDefense, creatureRollTraits } from "./CreatureTraits.js";
+import { sidekickBlock } from "./SidekickCatalog.js";
 import { situation } from "./ConditionEngine.js";
 
 export const manualKinds = ["armorClass", "initiative", "speed", "check", "save", "attack", "advantage",
@@ -76,9 +78,11 @@ export function evaluate(char) {
   }
   const superior = !!s.feature("Superior Critical");
   feature(superior ? "Superior Critical" : "Improved Critical", "criticalThreshold", superior ? 18 : 19,
-    attack && !s.spellAttack, "Requires an eligible non-spell attack");
+    attack && (!s.spellAttack || !!char.getClassLevel("Warrior Sidekick")), "Requires an eligible attack");
   feature("Witch Sight", "truesight", 30, char.revised, "2024 version only");
   feature("Gift of the Depths", "swim", "Walking speed");
+  if (s.effects.some(e => e.concentration && e.extendedFocus))
+    feature("Extended Spell", "advantage", "concentration", save && s.check === "constitution" && !!s.concentrationDC, "Requires a concentration save");
   feature("Eldritch Mind", "advantage", "concentration", save && s.check === "constitution" && !!s.concentrationDC, "Requires a concentration save");
   feature("War Caster", "advantage", "concentration", save && s.check === "constitution" && !!s.concentrationDC, "Requires a concentration save");
   feature("Dread Ambusher", "initiative", mod("wisdom"));
@@ -165,7 +169,7 @@ export function evaluate(char) {
     attack && s.check === "strength" && (char.revised || s.melee), "Requires an eligible Strength attack");
   if (s.active("Innate Sorcery")) {
     feature("Innate Sorcery", "spellDC", 1);
-    feature("Innate Sorcery", "advantage", "Sorcerer spell attack", attack && s.spellAttack, "Requires a Sorcerer spell attack");
+    feature("Innate Sorcery", "advantage", "Sorcerer spell attack", attack && s.spellAttack && s.spellBook === "Sorcerer", "Requires a Sorcerer spell attack");
   }
   if (s.form) {
     const origin = ref(s.polymorphed ? "Polymorph" : "Wild Shape");
@@ -176,12 +180,28 @@ export function evaluate(char) {
     for (const key of ["resist", "immune", "vulnerable", "conditionImmune"]) {
       for (const value of s.form[key] || []) add(origin, key, value);
     }
-    const traits = s.form.traits?.map(t => t.name) || [];
-    if (traits.includes("Pack Tactics")) add(origin, "advantage", "Pack Tactics", attack && s.adjacentAlly, "Requires an ally adjacent to the target");
-    if (traits.some(t => t.startsWith("Keen "))) add(origin, "advantage", "Keen senses", s.skill === "perception" &&
-      traits.some(t => t.startsWith("Keen ") && t.toLowerCase().includes(s.sense || "none")), "Choose an applicable sense for Perception");
-    if (traits.includes("Sure-Footed")) add(origin, "advantage", "Sure-Footed", save && ["strength", "dexterity"].includes(s.check) && s.against === "prone", "Only against being knocked prone");
     for (const [mode, value] of Object.entries(s.form.speed)) if (mode !== "walk") add(origin, mode, value.number ?? value);
+  }
+  if (s.form || char.sidekick) {
+    const origin = s.form ? ref(s.polymorphed ? "Polymorph" : "Wild Shape") : char.race;
+    const block = s.form || sidekickBlock(char.sidekick);
+    for (const row of creatureRollTraits(block.traits,s)) add(origin,row.kind,row.name,row.active,row.reason);
+    for (const kind of ["resist","immune","vulnerable"]) {
+      if (conditionalDefense(block,kind,s.damage,s)) add(origin,kind,s.damage);
+    }
+  }
+  if (s.active("Shell Defense")) add(ref("Shell Defense"),"armorClass",4);
+  if (s.effects.some(e => e.shell)) {
+    if (save && ["strength","constitution"].includes(s.check)) add(ref("Shell Defense"),"advantage",s.check);
+    if (save && s.check === "dexterity") add(ref("Shell Defense"),"disadvantage",s.check);
+  }
+  if (s.active("Squirming Dodge") && save) add(ref("Squirming Dodge"),"advantage","saves");
+  if (s.effects.some(e => e.taunted) && attack) add(ref("Taunt"),"disadvantage","attack");
+  const fractal = s.effects.find(e => e.fractal)?.fractal;
+  if (fractal) {
+    add(ref("Fractal size"),"size",fractal);
+    if (fractal === "T" ? attack || s.check === "dexterity" : ["M","L","H"].includes(fractal) && !attack && s.check === "strength")
+      add(ref("Fractal size"),"advantage",s.roll);
   }
   if (s.active("Wild Shape") && char.revised) feature("Circle Forms", "minimumAC", 13 + mod("wisdom"));
   const marked = s.active("Hunter's Mark") || s.active("external|Hunter's Mark");
@@ -214,6 +234,7 @@ export function evaluate(char) {
     if (key === "Blade Ward" && effect.source === "XPHB") add(ref(key), "incoming attacks", "Subtract 1d4");
   }
   if (s.active("Bless")) add(ref("Bless"), "dice", "1d4", save || attack, "Attacks and saves only");
+  for (const effect of s.effects) if (effect.maneuverAC) feature(effect.key, "armorClass", effect.maneuverAC);
   if (s.active("Shield of Faith")) add(ref("Shield of Faith"), "armorClass", 2);
   if (s.active("Haste")) {
     add(ref("Haste"), "armorClass", 2);
@@ -394,6 +415,7 @@ export function breakdown(char) {
   if (adjustment) bonuses.push({ value: adjustment, sources: [ref("Sheet adjustment")] });
   const hp = char.maxHitPoints - bonuses.reduce((sum, t) => sum + t.value, 0);
   const origins = char.classes.map(c => c.source);
+  if (char.sidekick) origins.unshift(char.race);
   rows.push({ name: "maximum HP", total: char.maxHitPoints,
     entries: [{ value: hp, sources: [...origins, ref("Constitution")] }, ...bonuses] });
   for (const [ability, proficient] of Object.entries(char.proficiencies.savingThrows)) {
@@ -401,7 +423,9 @@ export function breakdown(char) {
     const entries = [{ value: base, sources: [ref(ability)] }];
     const bonus = proficient ? char.calculateProficiencyBonus() : 0;
     if (proficient) entries.push({ value: bonus, sources: [char.proficiencies.saveSources[ability] || ref("Sheet proficiency")] });
-    rows.push({ name: ability + " save", total: base + bonus, entries });
+    const adjustment = char.saveBonus(ability) - bonus;
+    if (adjustment) entries.push({ value: adjustment, sources: [char.race] });
+    rows.push({ name: ability + " save", total: base + bonus + adjustment, entries });
   }
   return rows;
 }

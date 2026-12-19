@@ -19,9 +19,9 @@ export function recoveryOptions(char) {
   add("Tireless");
   add("Adrenaline Rush");
   add("Lay on Hands", 100, "HP");
-  const cures = ["poisoned"];
+  const cures = char.revised ? ["poisoned"] : ["poisoned","disease"];
   if (s.feature("Restoring Touch")) cures.push("blinded", "charmed", "deafened", "frightened", "paralyzed", "stunned");
-  for (const condition of char.conditions) {
+  for (const condition of new Set([...char.conditions,...s.effects.flatMap(e => e.conditions || [])])) {
     if (cures.includes(condition)) add("Lay on Hands", 1, "use", condition, 5);
     if (s.feature("Self-Restoration") && s.restoreTurn !== s.turn && ["charmed","frightened","poisoned"].includes(condition))
       options.push({ name: "Self-Restoration", max: 1, condition, cost: 0 });
@@ -39,6 +39,7 @@ export function recover(char, action) {
   if (option.cost) spend(char, name, option.cost * amount);
   if (condition) {
     char.conditions = char.conditions.filter(c => c !== condition);
+    state.effects = state.effects.filter(e => !e.conditions?.includes(condition));
     if (name === "Self-Restoration") state.restoreTurn = state.turn;
     state.lastRecovery = name + " removed " + condition;
     return;

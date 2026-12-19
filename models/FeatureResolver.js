@@ -1,3 +1,4 @@
+import { chooseSidekickFeature, chooseSidekickOrigin } from "./rules/Sidekicks.js";
 import { choosePlans } from "./rules/ArtificerPlans.js";
 import { checkReplacements, checkUnlocks } from "./rules/AdvancementLimits.js";
 import { chooseElement, featChoices, featLimit, importAdvancements } from "./rules/FeatRules.js";
@@ -492,7 +493,7 @@ export class FeatureResolver {
     }
   }
 
-  resolve(options, race, subrace) {
+  resolve(options, race, subrace, block) {
     const char = this.character;
     this.previous = options.previous;
     this.allowPartial = options.saveDraft === true;
@@ -510,6 +511,7 @@ export class FeatureResolver {
       this.choose(origin, "Languages", 2, standard.filter(l => !char.proficiencies.languages.includes(l)),
         lang => char.proficiencies.addLanguage(lang, origin));
     }
+    chooseSidekickOrigin(this, block);
     for (const bg of char.backgrounds) {
       if (char.encounter.blockedOrigins?.includes(bg.sourceId)) continue;
       let data = this.loader.getBackground(...bg.sourceId.split("|"));
@@ -618,18 +620,8 @@ export class FeatureResolver {
           }
         }
       }
-      // Sidekick classes encode their starting choices only in Bonus Proficiencies.
-      if (name === "Bonus Proficiencies" && cls?.className.endsWith(" Sidekick")) {
-        const text = feature.description;
-        const saves = text.match(/one saving throw of your choice: ([^.]+)/i)?.[1].toLowerCase();
-        if (saves) this.choose(source, "Saving Throw", 1, Object.keys(ABILITY_ABBREVS).filter(a => saves.includes(a)),
-          a => char.proficiencies.addSavingThrowProficiency(a, source));
-        const skillCount = text.match(/proficiency in (two|five) skills of your choice/i)?.[1];
-        const tagged = [...text.matchAll(/{@skill ([^|}]+)/gi)].map(m => m[1].toLowerCase());
-        if (skillCount) this.proficiencies({
-          skillProficiencies: [{ choose: { from: tagged.length ? tagged : skills, count: skillCount === "five" ? 5 : 2 } }],
-        }, source);
-      }
+      if (cls?.classSource === "TCE" && cls.className.endsWith(" Sidekick"))
+        chooseSidekickFeature(this, feature, cls.className);
       if (cls && !data.subclassShortName) this.classBenefits(feature, cls, owner);
       if (cls && data.subclassShortName) this.subclassTraining(feature, data);
       const explorer = name === "Deft Explorer" && ["XPHB","TCE"].includes(data.source);

@@ -42,6 +42,10 @@ export function syncResources(char, loader) {
   const pb = char.calculateProficiencyBonus();
   for (const f of char.features) {
     if (!f.source) continue;
+    if (char.sidekick && f.name.startsWith("Creature · ")) {
+      const limit = f.effects.find(e => e.type === "creaturePower");
+      if (limit) register(f.name, limit.uses, limit.rest, f, 0, limit.die ? "Recharge d6 · " + limit.die + "+" : "");
+    }
     optionPool(char, f, register);
     if (!resources[f.name]) subclassPool(char, f, register);
     const feat = f.source.category === "feat";

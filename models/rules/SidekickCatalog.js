@@ -1,16 +1,19 @@
 import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 
 import { applyCopyChanges, resolveCopies } from "../../utils/catalog_copies.js";
 import { invalid, SKILL_ABILITIES } from "./ConditionEngine.js";
 import { abilities, creatureRecord, sizes } from "./Creatures.js";
 
-const read = file => JSON.parse(readFileSync(new URL("../../data/bestiary/" + file, import.meta.url), "utf8"));
+const url = file => new URL("../../data/bestiary/" + file, import.meta.url);
+const read = file => JSON.parse(readFileSync(url(file), "utf8"));
 const key = row => row.name + "|" + row.source;
 const modifier = (stats, ability) => Math.floor((stats[ability.slice(0, 3)] - 10) / 2);
 const fields = ["trait","action","bonus","reaction","legendary","variant","spellcasting"];
-function transform(base, prop, change) {
+function transform(base, prop, change, keepNames = false) {
   if (!base[prop]) return;
-  base[prop] = JSON.parse(JSON.stringify(base[prop]), (_, v) => typeof v === "string" ? change(v) : v);
+  base[prop] = JSON.parse(JSON.stringify(base[prop]), (k, v) =>
+    typeof v === "string" && !(keepNames && k === "name") ? change(v) : v);
 }
 
 // Only the catalog supplies these operations. No client-provided regular
@@ -27,7 +30,8 @@ function modify(base, key, op) {
     }
     case "replaceTxt": {
       const pattern = new RegExp(op.replace, "g" + (op.flags || "").replace("g",""));
-      for (const prop of key === "*" ? fields : [key]) transform(base, prop, s => s.replace(pattern, op.with));
+      // Heading names are identifiers for later replaceArr/removeArr operations.
+      for (const prop of key === "*" ? fields : [key]) transform(base, prop, s => s.replace(pattern, op.with), true);
       break;
     }
     case "addSenses":
@@ -71,11 +75,9 @@ function modify(base, key, op) {
   return true;
 }
 
-function resolveMonsters() {
-  const index = read("index.json");
+function resolveMonsters(books) {
   const monsters = new Map();
-  for (const file of new Set(Object.values(index)))
-    for (const m of read(file).monster || []) monsters.set(key(m), m);
+  for (const book of books) for (const m of book.monster || []) monsters.set(key(m), m);
   const templates = read("template.json").monsterTemplate;
   const included = new Set();
   function include(rows, m) {
@@ -116,7 +118,7 @@ function languages(m) {
   // A single "understands A, B and C" list is sometimes split at commas.
   const clauses = (m.languages || []).join(", ").split(/;\s*/);
   for (const clause of clauses) {
-    const before = clause.split(/\bunderstands\b/i)[0].replace(/telepathy.*/i, "");
+    const before = clause.replace(/\([^()]*\)/g, "").split(/\b(?:understands|can understand|telepathy)\b/i)[0];
     const words = before.split(/,\s*| (?:plus|and) /i);
     for (const word of words) {
       const name = word.split(" (")[0].trim().toLowerCase();
@@ -124,11 +126,20 @@ function languages(m) {
       if (/\blanguages?\b/.test(name)) extra += /\bfour\b/.test(name) ? 4 : /\btwo\b/.test(name) ? 2 : 1;
       else spoken.push(name);
     }
-    const known = clause.match(/\bunderstands (.*?)(?: but |$)/i)?.[1];
+    const known = clause.match(/\b(?:understands|can understand) (.*?)(?: but |$)/i)?.[1];
     if (known && !/languages?/.test(known)) understood.push(...known.toLowerCase().split(/,\s*(?:and )?| and /));
-    if (/speaks only through.*mimicry/i.test(clause)) spoken.push("mimicry");
+    if (/speaks only through.*mimicry/i.test(clause) && known) spoken.push(...known.toLowerCase().split(/, | and /));
   }
-  return { spoken, understood, extra, canSpeak: !!(spoken.length || extra) };
+  return { spoken: [...new Set(spoken)], understood: understood.filter(s => !spoken.includes(s)), extra,
+    canSpeak: !!(spoken.length || extra) };
+}
+
+function spellSummary(row) {
+  const values = [...(row.will || []), ...(row.ritual || []), ...Object.values(row.daily || {}).flat(),
+    ...Object.values(row.recharge || {}).flat(), ...Object.values(row.spells || {}).flatMap(group => group.spells)];
+  const names = values.map(value => (value.entry || value).match(/\{@spell ([^|}]+)/i)?.[1]).filter(Boolean);
+  return { name: row.name.replace(/\{@recharge (\d)\}/, "(Recharge $1–6)"), names,
+    replaced: /^Spellcasting\b/.test(row.name) };
 }
 
 function profile(m) {
@@ -139,21 +150,55 @@ function profile(m) {
     .replace(/<\$(?:title_)?short_name\$>/g, m.shortName || m.name)
     .replace(/<\$spell_dc__(\w+)\$>/g, (_, a) => 10 + modifier(m, a)));
   const data = creatureRecord(m);
+  const magic = (m.spellcasting || []).map(spellSummary);
+  // An alternate attack description of a spell uses its spellbook payment.
+  const listed = new Set(magic.flatMap(r => r.names.map(n => n.toLowerCase())));
+  data.actions = data.actions.filter(a => !listed.has(a.name.replace(/ \((?:cantrip|[^)]*spell[^)]*)\)$/i, "").toLowerCase()));
   const armor = (m.ac[0].from || []).map(s => s.replace(/\{@item ([^|}]+).*/, "$1").toLowerCase());
-  return { ...data, ...languages(m), languages: m.languages || [], armor, sizes: m.size, spellcasting: m.spellcasting || [],
+  return { ...data, ...languages(m), languages: m.languages || [], armor, sizes: m.size, magic, spellcasting: m.spellcasting || [],
     dice: Number(dice[1]), faces: Number(dice[2]), gear: m.gear || [] };
 }
 
-let catalog;
-export function sidekickCatalog() {
-  if (catalog) return catalog;
+let catalog, loading, options;
+const files = () => [...new Set(Object.values(read("index.json")))];
+function prepareCatalog(books) {
   const records = new Map();
-  for (const m of resolveMonsters()) {
+  for (const m of resolveMonsters(books)) {
     const row = profile(m);
     if (row && row.rating <= 0.5) records.set(key(row), row);
   }
-  catalog = records;
-  return catalog;
+  return records;
+}
+
+export function sidekickCatalog() {
+  return catalog ??= prepareCatalog(files().map(read));
+}
+
+// The normal creator pays no bestiary cost. Share one load between concurrent
+// sidekick requests and keep file handles bounded on small servers.
+export async function loadSidekicks() {
+  if (catalog) return;
+  loading ??= (async () => {
+    const books = [];
+    const paths = files();
+    while (paths.length) {
+      const group = paths.splice(0, 12);
+      const batch = await Promise.all(group.map(file => readFile(url(file), "utf8")));
+      books.push(...batch.map(text => JSON.parse(text)));
+    }
+    catalog ??= prepareCatalog(books);
+  })().finally(() => { loading = null; });
+  await loading;
+}
+
+export async function sidekickOptions() {
+  await loadSidekicks();
+  return options ??= [...catalog.values()].map(b => ({
+    name: b.name, source: b.source, type: b.type, sizes: b.sizes, cr: b.cr, ac: b.ac, hp: b.hp, faces: b.faces,
+    dice: b.dice, speed: b.speed, canSpeak: b.canSpeak, languages: b.languages, actions: b.actions.map(a => a.name),
+    magic: b.magic.length ? b.magic : undefined,
+    scores: Object.fromEntries(abilities.map(k => [k, b[k]])),
+  })).sort((a, b) => a.name.localeCompare(b.name) || a.source.localeCompare(b.source));
 }
 
 export function sidekickBlock(input) {

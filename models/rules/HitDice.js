@@ -18,7 +18,7 @@ export function restoreHitDice(char, order = []) {
   const keys = Object.keys(char.hitDice);
   if (!Array.isArray(order) || order.length !== new Set(order).size || !order.every(k => keys.includes(k)))
     invalid("Choose the order of Hit Dice to recover");
-  let budget = Math.max(1, Math.floor(char.getTotalLevel() * rulesFor(char).hitDiceRecovery));
+  let budget = Math.max(1, Math.floor((char.getTotalLevel() + (char.sidekick?.dice || 0)) * rulesFor(char).hitDiceRecovery));
   const refill = {};
   for (const key of new Set([...order, ...keys])) {
     const spent = char.usedHitDice[key] || 0;

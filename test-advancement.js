@@ -107,6 +107,34 @@ try {
   assert.ok(inferred.notes.length);
   assert.deepEqual(inferred.inputs.levelOrder, ["Fighter", "Fighter", "Fighter", "Wizard", "Wizard"]);
   assert.deepEqual(creatorInput(Character.fromJSON(converted.toJSON()), loader), inferred);
+  const wolf = { name: "Cobalt", className: "Warrior Sidekick", classSource: "TCE", level: 3,
+    sidekick: { name: "Wolf", source: "MM", rolls: [8,8,8], hp: 9001 }, stats: { strength: 30 } };
+  await request("previewCharacter", { ...wolf, sidekick: undefined }, 400);
+  await request("previewCharacter", { ...wolf, sidekick: { name: "Ogre", source: "MM" } }, 400);
+  await request("previewCharacter", { ...wolf, className: "Expert Sidekick" }, 400);
+  await request("previewCharacter", { ...wolf, className: "Fighter", classSource: "PHB" }, 400);
+  await request("previewCharacter", { ...wolf, ruleset: "2024" }, 400);
+  await request("previewCharacter", { ...wolf, additionalClasses: [{ name: "Rogue", source: "PHB", level: 1 }] }, 400);
+  const sidePreview = await request("previewCharacter", wolf);
+  assert.equal(sidePreview.scores.strength, 12);
+  assert.equal(sidePreview.hp, 29);
+  assert.equal(sidePreview.sidekick.estimated, true);
+  const sidePicks = Object.fromEntries(sidePreview.choices.map(c => [c.id, c.availableOptions.slice(0,c.count).map(o => o.name)]));
+  const companion = await request("createCharacter", { ...wolf, featureSelections: sidePicks }, 201);
+  assert.equal(companion.creation.status, "ready");
+  assert.equal(companion.maxHitPoints, 14 + companion.sidekick.rolls.reduce((sum, n) => sum + n, 0));
+  assert.equal(companion.backgrounds.length, 0);
+  id = companion.id;
+  const fromSheet = await request("getCharacterSources");
+  const sideInput = { ...fromSheet.inputs, revision: fromSheet.revision, advanceId: id };
+  const repeated = await request("previewCharacter", sideInput);
+  assert.equal(repeated.hp, companion.maxHitPoints);
+  assert.equal(repeated.sidekick.estimated, false);
+  await request("advanceCharacter", { ...sideInput, sidekick: { name: "Black Bear", source: "MM" } }, 400);
+  const gained = await request("advanceCharacter", { ...sideInput, levelOrder: undefined, level: 4 });
+  assert.equal(gained.sidekick.rolls.length, 4);
+  assert.deepEqual(gained.sidekick.rolls.slice(0, 3), companion.sidekick.rolls);
+  assert.equal(gained.maxHitPoints, companion.maxHitPoints + gained.sidekick.rolls.at(-1) + 1);
   console.log("Draft recovery, progression, ownership, revision and play state passed.");
 } finally {
   rmSync(directory, { recursive: true, force: true });
