@@ -36,7 +36,7 @@ See the [full automation backlog](AUTOMATION_BACKLOG.md) for remaining work and 
 | Storage | JSON files in `data/users.json` and `data/generated/characters/` |
 | Sessions | `express-session` + `better-sqlite3` (session DB lives in `~/.dndvault-sessions.db`) |
 | Auth | `bcrypt` |
-| Extras | `pdf-lib` (PDF generation), `morgan` (logging), `multer`, `validator` |
+| Extras | `morgan` (logging) |
 
 ## Getting Started
 
@@ -101,8 +101,7 @@ Then open http://localhost:3000. Create an account on `/signup`, then build a ch
 │   ├── loader.js          # Singleton data loader + relationship maps
 │   └── generated/         # Generated characters (do not edit)
 ├── views/                 # EJS templates (+ partials)
-├── public/                # Static assets (CSS/JS)
-└── templates/             # PDF templates
+└── public/                # Static assets (CSS/JS)
 ```
 
 ## API

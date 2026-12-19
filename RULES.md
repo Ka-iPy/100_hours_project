@@ -55,7 +55,7 @@ The catalog audit counts named records and nested entries, including reference m
 
 The runtime sweep tests payment, duration and persistence across the loaded spells, forms and supported item actions. It does not verify every effect described by each entry. For example, a spell can have working slot and concentration tracking while requiring the table to resolve movement or conditions on other creatures.
 
-The app tracks one character. Players supply target state, timing, attack eligibility and narrative facts. Some subclass riders, beast actions, special item activation requirements and spell outcomes still require a ruling. Use a linked modifier for numeric effects. The builder can share multiclass slots while the creator still selects one class. Existing saves gain encounter defaults on load. Features missing from an old save are not reconstructed from prose.
+The app tracks one character. Players supply target state, timing, attack eligibility and narrative facts. Some subclass riders, beast actions, special item activation requirements and spell outcomes still require a ruling. Use a linked modifier for numeric effects. Both the builder and the creator (`public/js/advancement.js`) support multiclassing, level order and shared multiclass slots. Existing saves gain encounter defaults on load. Features missing from an old save are not reconstructed from prose.
 
 ## Engineering checks
 

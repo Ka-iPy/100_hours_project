@@ -54,6 +54,15 @@ export const definitions = {
     summary: "Repeated saves and damage when the area or a creature moves." },
   polymorph: { ...spells, handler: "models/rules/SpellEffects.js", target: "one creature",
     duration: "concentration, up to 1 hour", summary: "Beast eligibility, transformed HP and reversion." },
+  metamagic: { ...combat, handler: "models/rules/Metamagic.js", test: "test-metamagic.js",
+    cost: "Sorcery Points or Metamagic Adept", restriction: "known option and supported cast",
+    summary: "Edition-specific Metamagic costs, point pools, Sorcery Incarnate, Arcane Apotheosis and cast modifiers." },
+  maneuver: { ...combat, target: "self, ally or chosen creature", trigger: "attack, check, reaction or action",
+    cost: "one Superiority Die", handler: "models/rules/Superiority.js", test: "test-maneuvers.js",
+    summary: "Battle Master maneuver dice, saves, movement, conditions and reaction triggers across PHB, TCE and XPHB." },
+  sidekick: { ...passive, handler: "models/rules/Sidekicks.js", test: "test-sidekicks.js",
+    selection: "CR 1/2 or lower creature stat block",
+    summary: "Sidekick base stats, speech eligibility, Hit Dice rolls, advancement and encounter actions." },
 };
 
 const registry = new Map(pins.map(([id, hash, key]) => [id, { hash, key }]));

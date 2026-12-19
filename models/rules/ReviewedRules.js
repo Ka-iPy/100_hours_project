@@ -66,4 +66,69 @@ export const pins = [
   ["433363910111916696e3f9a8", "5cacceacac37a4fefa6fb2e99b490bde", "moonbeam"], // Moonbeam XPHB L2
   ["62d541b20cc8664785456bf5", "a7fd46633a891c98afd1b126c4ed0af8", "polymorph"], // Polymorph XPHB L4
   ["6708ca66549bf6c5d413824f", "cfe5e1803d303a6f25f267fee5832edd", "guardians"], // Spirit Guardians XPHB L3
+  ["126ce24a1dcb6f6cda5552c5", "842482983b90b155358ab6dc32cee660", "metamagic"], // Extended Spell XPHB
+  ["19555e797b5766df96e997ac", "c67f483fd54c41130243294d465bb9f0", "metamagic"], // Careful Spell XPHB
+  ["3f3c6267c89e760807473507", "751f542f63ff484adda221994a27381c", "metamagic"], // Transmuted Spell TCE
+  ["517cb4adf4ac38dd5e05bfd3", "1e171bee202c1264de0353dd2fcec3c5", "metamagic"], // Empowered Spell XPHB
+  ["6b11d802a43904dd13252560", "11430f5fd537e9a6bc411c4b75d46f68", "metamagic"], // Heightened Spell PHB
+  ["7c2437727f2bbac3ff7508c9", "115393aaa33d58926750749ec1e906ea", "metamagic"], // Subtle Spell XPHB
+  ["8b63523dc0b4d5904070732c", "fcc6fff93574c4d9454c8765130001ed", "metamagic"], // Transmuted Spell XPHB
+  ["8c9b6fb4407e79cca40ed6c4", "03c17c5a17cdcc7c37b2bf07323ce2fd", "metamagic"], // Empowered Spell PHB
+  ["a33573d5e61592360fe58404", "68c20933ce98f2f1bddbc9ee56490f98", "metamagic"], // Heightened Spell XPHB
+  ["a52d18ae69077a82fbf4a0ac", "90351bc0ee524a2a96520343e8b1b341", "metamagic"], // Distant Spell XPHB
+  ["acea898d4f0525072ef7a291", "0893183a42ea3c5f05eb6b2b46cf675c", "metamagic"], // Seeking Spell XPHB
+  ["b5baecba3d7322a655b9a7a0", "401edc3e9782f04a4e6a7c10d35ba7fc", "metamagic"], // Distant Spell PHB
+  ["bfbfc735decdbee5cbb1b233", "03be4db7029d3bf6b68cd3e991610644", "metamagic"], // Twinned Spell PHB
+  ["c180b969f2f17556dc159707", "43359ebb82a017ece05d725fe61e09d4", "metamagic"], // Twinned Spell XPHB
+  ["d959a98892c45052ba02ce56", "104c7c90643880c6a72dc0a44daa135b", "metamagic"], // Extended Spell PHB
+  ["d9b1137ef0d96c9ff51d0ef1", "b0670884a02ed8c1f9b93a2c7007bb04", "metamagic"], // Quickened Spell XPHB
+  ["e64680be094ed87d6840fbdf", "8db5e9486953769f8bda37d512e517b8", "metamagic"], // Seeking Spell TCE
+  ["e6b06f416c9c77c0338cd641", "7798a20dbcb4d9949adf144ce35d9c29", "metamagic"], // Quickened Spell PHB
+  ["ebba825354ad2479fd81808f", "4cbddd57d902d6bfa809fdcc3212b31f", "metamagic"], // Subtle Spell PHB
+  ["efd40b039cb1546b777510fc", "f3056b8ff21a4c4ec704eb5294c7e233", "metamagic"], // Careful Spell PHB
+  ["0719a48bf9f34ada582c2555", "ab7a60c4d5165bc097ff70aeb586785e", "maneuver"], // Commanding Presence TCE
+  ["0dd91bf90c9dae084403924a", "dc612d180351db7eee52c678cafc4fca", "maneuver"], // Rally PHB
+  ["0eee8165ebce233c1c6c583c", "fa4d373ae1be7364061325ffc4e8b1b4", "maneuver"], // Riposte PHB
+  ["1ae942c041a1f880d40bf952", "90e0080f2c476115ed0b1f7787d15924", "maneuver"], // Ambush XPHB
+  ["1d3e4bda1b3dcffce7f0291f", "04d93be58b74d192bd8270a30c963a23", "maneuver"], // Lunging Attack XPHB
+  ["1e8e1b47efd65f77e823b705", "03c506db8c6b24fe7d697b1606b9d2ed", "maneuver"], // Precision Attack PHB
+  ["2000ef691fd0950e63880b12", "1482cca783153a7725501a862165001c", "maneuver"], // Maneuvering Attack PHB
+  ["2dad793d6577a026f7ef86cd", "d1d954be939abd438cbc4ceb4bf8c81a", "maneuver"], // Evasive Footwork XPHB
+  ["301b99b43a1f9afa8328c30c", "562140472340b31517b4bc8a97d01bfa", "maneuver"], // Trip Attack PHB
+  ["3d54c9807acd69ffe345dd6c", "af6028bcdd8039d89fc65b6a838eaf54", "maneuver"], // Distracting Strike PHB
+  ["415453ffc227188a36719195", "b4fd01e2bc6ce69e294542f5f932cd0f", "maneuver"], // Disarming Attack XPHB
+  ["490558bcb5609791a505bb6f", "7ef1ec8bc978fc1fe8beea693a742983", "maneuver"], // Goading Attack XPHB
+  ["53e08974d2c7c8ca7932e125", "4b32719ed618754494c41c8136092906", "maneuver"], // Precision Attack XPHB
+  ["5b93eac5b2d9886a68839383", "5ede6de1f1fc45a903552187634cd6ea", "maneuver"], // Feinting Attack PHB
+  ["5f725f4b7c5bc84c2ffe7647", "6dfa836c72ea8294c6a4648ff8a173ca", "maneuver"], // Goading Attack PHB
+  ["6378252c87209c5ee4e3942d", "a9d4a49b2862a293512336722ee5d989", "maneuver"], // Sweeping Attack XPHB
+  ["6df6c1861285d1861ed63132", "a433d111a9042e9e4a0ab1120511400d", "maneuver"], // Pushing Attack XPHB
+  ["6ea41368ed631596c0a6c154", "722098d39ae98a6ac2977f3990c787a0", "maneuver"], // Grappling Strike TCE
+  ["7321d0467a01c0fc1687aabf", "2b862d4374f39322b330da413990620e", "maneuver"], // Trip Attack XPHB
+  ["74a7342b2ac3b9540fafabcf", "8217276e18aa3843c6f00ddd2266c841", "maneuver"], // Ambush TCE
+  ["7a31cb56ebda1cf6cfef0ab6", "1c9d75d8d85bc16f3bf0dc4f90ce42fa", "maneuver"], // Evasive Footwork PHB
+  ["7e17823caa26207f33797753", "68a3d537788d1d0122fa4774af4dc05c", "maneuver"], // Bait and Switch TCE
+  ["879c20a30f547727d58190e0", "55a78826a7b0b98c2069750990116f06", "maneuver"], // Distracting Strike XPHB
+  ["8b08a4c4e2c442c4fbc4e908", "a7a067646179f9251be090e09edfab74", "maneuver"], // Riposte XPHB
+  ["8f6c8a531dcc45bfce79aa38", "86912f29e02e68c291a06720ba9c40f8", "maneuver"], // Parry XPHB
+  ["91e2f1887dce17944c520ae6", "a8ced3176708df3a8f6edf4ed438ef9d", "maneuver"], // Menacing Attack PHB
+  ["a45fe90f637bbcf8326da882", "3e4a193d184fec483cf4ac7de2e2515c", "maneuver"], // Sweeping Attack PHB
+  ["a620140ef5b9182f59a6f8ee", "69da3ba3c19b0390f934ed52e28ab2f2", "maneuver"], // Tactical Assessment TCE
+  ["abd40700f3aa2f4ac1e2adfa", "e11684e0c6543b38c4d7fcd900ea6cfb", "maneuver"], // Brace TCE
+  ["b61bd8b436710e5b1e66adea", "3c1ed269a0d3ae80a1b5471b3e8f78ee", "maneuver"], // Parry PHB
+  ["bd925c89c19019ef6a742440", "cc998cb6f5e2ab8aaf2574a992102c22", "maneuver"], // Rally XPHB
+  ["c1903a75950808b630b412df", "8668f37f62b4906d1ef71b762ae1e67b", "maneuver"], // Commanding Presence XPHB
+  ["c25162166c1d9175d94fbdc7", "707306a905c0e8a3ccf554cba5b7b4d6", "maneuver"], // Quick Toss TCE
+  ["c4ded1d71ecb436e7025d817", "da2bf6767d16d7d15af4f9e936549102", "maneuver"], // Commander's Strike XPHB
+  ["ca406483f5cd2eeeb8886539", "5720e3a41bc6b9539653422d0c4fdcf8", "maneuver"], // Pushing Attack PHB
+  ["d1706058ef024fb9ee9ebf10", "3adf9f5e9d90f2038b5c28f9e35b1d34", "maneuver"], // Feinting Attack XPHB
+  ["d5b1e3c445574a3f27b7a1c8", "c28cfb5c3d0efcdb627bb7e7fb7cb85a", "maneuver"], // Menacing Attack XPHB
+  ["dcd05bd0178afb34f8a4e122", "6bb25e3939c9b9ec52613ebf5006fa8e", "maneuver"], // Bait and Switch XPHB
+  ["e9982e83fa22b2b5d102b772", "f8cc42d72441f8a7fb986bf65e1dce2d", "maneuver"], // Disarming Attack PHB
+  ["edc64978cf09736de421d817", "c55ea6aa30d9597d4b1dd9b3109763d9", "maneuver"], // Lunging Attack PHB
+  ["ee29b4ce1f21c9aa5d1a6287", "35e49c98328125ff1f63f4e0a943a3fb", "maneuver"], // Commander's Strike PHB
+  ["fc9f38ebbc415ada267c8323", "af02725c69c3b36814aed108d63dd81e", "maneuver"], // Maneuvering Attack XPHB
+  ["fdb9da7c22bb76b1be9f98a9", "e1ce05c0ceafeb9c32590700f7cc984d", "maneuver"], // Tactical Assessment XPHB
+  ["403f7eba07ecee4db3f4c099", "05d41e86a0492a8cee1887750f560f8a", "sidekick"], // Warrior Sidekick TCE
+  ["8ed1241be702ba66d28b3467", "7e4eebb2b1d9e87de0cbe213d308f56b", "sidekick"], // Expert Sidekick TCE
 ];

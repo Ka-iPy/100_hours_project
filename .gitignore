@@ -1,4 +1,6 @@
 data/generated/characters/
+data/users.json
+config/.env
 # Dependencies
 node_modules/
 

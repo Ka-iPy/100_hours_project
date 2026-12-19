@@ -69,31 +69,34 @@ Run `npm test`, then the [engineering checks](RULES.md#engineering-checks). Use 
 
 ## Catalog inventory
 
-**13,201 records to review** across 13,447 named entries. The audit excludes 3 verified grants and 243 reference entries from this list.
+**13,619 records to review** across 13,875 named entries. The audit excludes 13 verified grants and 243 reference entries from this list.
 
 | Status | Top level | Nested | Total | Next step |
 | --- | ---: | ---: | ---: | --- |
-| unsupported | 3203 | 5772 | 8975 | Find a handler or implement the missing effects. Check the parent before duplicating work. |
-| partial | 3538 | 357 | 3895 | Compare all clauses with the working grant, counter, payment or other structured behavior. |
-| situational | 181 | 101 | 282 | Verify the trigger, target, timing, stacking, expiry and inactive case. |
+| unsupported | 3298 | 5849 | 9147 | Find a handler or implement the missing effects. Check the parent before duplicating work. |
+| partial | 3783 | 361 | 4144 | Compare all clauses with the working grant, counter, payment or other structured behavior. |
+| situational | 179 | 100 | 279 | Verify the trigger, target, timing, stacking, expiry and inactive case. |
 | choice | 34 | 15 | 49 | Test every branch, selection limit, dependency, replacement and resulting grant. |
 
 Each line gives the catalog ID, book, status and name. Class and subclass names and levels appear where available. Indented lines belong to the preceding parent. Use the ID to look up the exact row in the JSON audit, including repeated names. Search the sheet’s rule library by name and book to read the text.
 
 | Collection | Unsupported | Partial | Situational | Choice |
 | --- | ---: | ---: | ---: | ---: |
-| [classes](#classes) | 11 | 19 | 0 | 0 |
+| [classes](#classes) | 9 | 21 | 0 | 0 |
 | [subclasses](#subclasses) | 124 | 191 | 0 | 0 |
-| [classFeatures](#classfeatures) | 556 | 379 | 72 | 8 |
+| [classFeatures](#classfeatures) | 552 | 381 | 72 | 8 |
 | [subclassFeatures](#subclassfeatures) | 2126 | 458 | 121 | 41 |
-| [races](#races) | 860 | 179 | 46 | 0 |
-| [subraces](#subraces) | 236 | 93 | 3 | 0 |
+| [races](#races) | 859 | 179 | 42 | 0 |
+| [subraces](#subraces) | 235 | 98 | 3 | 0 |
 | [backgrounds](#backgrounds) | 1092 | 175 | 0 | 0 |
-| [feats](#feats) | 445 | 217 | 4 | 0 |
+| [feats](#feats) | 440 | 220 | 4 | 0 |
 | [optionalFeatures](#optionalfeatures) | 92 | 123 | 9 | 0 |
 | [charoptions](#charoptions) | 96 | 0 | 0 | 0 |
 | [items](#items) | 3058 | 1147 | 0 | 0 |
-| [spells](#spells) | 279 | 914 | 27 | 0 |
+| [itemGroups](#itemgroups) | 121 | 20 | 1 | 0 |
+| [itemEntries](#itementries) | 13 | 0 | 0 | 0 |
+| [magicVariants](#magicvariants) | 51 | 215 | 2 | 0 |
+| [spells](#spells) | 279 | 916 | 25 | 0 |
 
 ### classes
 
@@ -119,9 +122,9 @@ a84a90da4e8a12ebd7b16df9 PHB unsupported Fighter
 c5c393242868c1d378eb1e04 XPHB partial Ranger
 1df098b814a7f6f39fe1b68f PHB unsupported Rogue
 031bac5e1ecb787200249882 XPHB unsupported Rogue
-8ed1241be702ba66d28b3467 TCE unsupported Expert Sidekick
+8ed1241be702ba66d28b3467 TCE partial Expert Sidekick
 7c1864ee333eff9f97fbd5cf TCE partial Spellcaster Sidekick
-403f7eba07ecee4db3f4c099 TCE unsupported Warrior Sidekick
+403f7eba07ecee4db3f4c099 TCE partial Warrior Sidekick
 f344f0e73dd918c203336d13 PHB partial Sorcerer
 eac41425151752f5dc6e6cfc XPHB partial Sorcerer
 8e8a495589508bfd699d3f76 PHB partial Warlock
@@ -531,7 +534,6 @@ d8bf03172680d0544ff4cdb2 PHB situational Barbarian L2 / Reckless Attack
 e19ccf2c9e22a7b5df0983b1 PHB unsupported Barbarian L3 / Primal Path
 dbddb64a3985cff83bb54efc PHB partial Barbarian L4 / Ability Score Improvement
 87f80726b7367240451fd81c PHB situational Barbarian L5 / Extra Attack
-3aaa695b44fac52995095d3d PHB partial Barbarian L5 / Fast Movement
 e27c0f14c1f0f20c2b2c1fdd PHB unsupported Barbarian L6 / Path Feature
 fa43f4f9c171b6d3085d5281 PHB situational Barbarian L7 / Feral Instinct
 e806f442fdbf4de94df4879a TCE unsupported Barbarian L7 / Instinctive Pounce
@@ -562,7 +564,6 @@ ccc0582b5b031b8ae9a0f60d PHB partial Barbarian L19 / Ability Score Improvement
 7995e57f06cfe7b76617ab8d XPHB situational Barbarian L3 / Primal Knowledge
 ccfef7950e5666d966d8455b XPHB partial Barbarian L4 / Ability Score Improvement
 ced02bc7d1b1c2502f8381b9 XPHB situational Barbarian L5 / Extra Attack
-3186aa2e37a30cf3cef59de8 XPHB partial Barbarian L5 / Fast Movement
 69e7c256d1129f00dc082251 XPHB unsupported Barbarian L6 / Subclass Feature
 ad6f3162ae47fbe0f7e12612 XPHB situational Barbarian L7 / Feral Instinct
 b8e955a6a7fd9bee0e983c17 XPHB unsupported Barbarian L7 / Instinctive Pounce
@@ -1439,9 +1440,9 @@ caa8778f1eb942dfb399cc7b PHB unsupported Wizard L10 / Arcane Tradition feature
 846409b9460f2788045b60c9 PHB partial Wizard L12 / Ability Score Improvement
 b5f717128dd92967c69cc0ba PHB unsupported Wizard L14 / Arcane Tradition feature
 18f8bf7463cc85f889ab20b4 PHB partial Wizard L16 / Ability Score Improvement
-1df07250cbecf4d644fdff89 PHB unsupported Wizard L18 / Spell Mastery
+1df07250cbecf4d644fdff89 PHB partial Wizard L18 / Spell Mastery
 a0f1fa20dce668b4918987ea PHB partial Wizard L19 / Ability Score Improvement
-5bf3b66e4a0dd02d27e29fa1 PHB unsupported Wizard L20 / Signature Spells
+5bf3b66e4a0dd02d27e29fa1 PHB partial Wizard L20 / Signature Spells
 9f5825a1cceb8c6c82abc8af XPHB partial Wizard L1 / Arcane Recovery
 0481dc03f7837e0f6d8ebb44 XPHB unsupported Wizard L1 / Ritual Adept
 c1db2d8accc73f2d2d8ed6e1 XPHB partial Wizard L1 / Spellcasting
@@ -1465,9 +1466,9 @@ f7cd4d99b6d94c7cdb981a19 XPHB partial Wizard L8 / Ability Score Improvement
 9e0764ede7db07df89c0e5cf XPHB partial Wizard L12 / Ability Score Improvement
 ae3c39fa7f7aa9a9de1ad6ce XPHB unsupported Wizard L14 / Subclass Feature
 797e33958fcb6f616cb5ec4f XPHB partial Wizard L16 / Ability Score Improvement
-3b25eeb953fed366f0c0d493 XPHB unsupported Wizard L18 / Spell Mastery
+3b25eeb953fed366f0c0d493 XPHB partial Wizard L18 / Spell Mastery
 e9e1ab01b2ae4e67a1482443 XPHB partial Wizard L19 / Epic Boon
-68e9f764ab645de1a8391baf XPHB unsupported Wizard L20 / Signature Spells
+68e9f764ab645de1a8391baf XPHB partial Wizard L20 / Signature Spells
 ~~~~
 
 ### subclassFeatures
@@ -4475,7 +4476,6 @@ bb995cea7324d195b0dd84b7 PSK partial Dwarf (Kaladesh)
   10afa5ca56f075dc819b9112 PSK unsupported Speed
   4b393b7663c135e8ad2aa449 PSK unsupported Darkvision
   08ffef2eca9e50b16306fd13 PSK situational Dwarven Resilience
-  25a93ad7a58e83da3188e29f PSK unsupported Dwarven Toughness
   c8f212f36b5b62acd7475bf9 PSK unsupported Artisan's Expertise
   9f8e17fdebc20907e556dadd PSK unsupported Languages
 0f5ca4996621d8ce5cd3d61e MPMM partial Eladrin
@@ -4719,11 +4719,9 @@ ab0b85c628f62e370bf16903 OGA partial Grung
   462623cce89d85718c2dc663 PHB unsupported Age
   dd80572e54d3dd7742abf363 PHB unsupported Size
   0d7256d5b53e1d599c75f2be PHB partial Lucky
-  c812ccad0160a7a042bdfcfe PHB situational Brave
   cdcb5263ff1c8d1aaae83b1d PHB unsupported Halfling Nimbleness
   4620823154ae5e9ad3d28a5a PHB unsupported Languages
 4861e1d56491b8f4730b925f XPHB partial Halfling
-  2981251127b8eeb8de65d4cf XPHB situational Brave
   a6103eeb35dcb07df8b11083 XPHB unsupported Halfling Nimbleness
   be0d4ad6f00026bf721c40db XPHB situational Luck
   991ee97a8ad0ead4c7b3ba6e XPHB unsupported Naturally Stealthy
@@ -4854,7 +4852,6 @@ d0c77cf6faf2a0619df7b4ce PSA partial Khenra
   fb0070e6f0449b12441eb6f1 EFA unsupported Lethargy Resilience
   7d4beca5eaf346110c7e0344 EFA unsupported Skill Versatility
 9cde36a37999ceaefac0996c LFL partial Kithkin
-  d0bbc4cb6294a3fb783115ef LFL situational Brave
   7795d6ce205ff4b38d9263bd LFL unsupported Halfling Nimbleness
   1f24977d54355693440228db LFL situational Luck
   a798616761115b2c72e5bbe5 LFL unsupported Naturally Stealthy
@@ -4885,7 +4882,6 @@ f6e4a5924ad1e7b47d85e148 PSZ partial Kor
   e33d297e14819d8dbcccd318 PSZ unsupported Age
   c88f77cab32ae2327e0f0797 PSZ unsupported Alignment
   73632ec9db7ebfaa642abd8a PSZ unsupported Size
-  8cc4876de6fbc936df71cd71 PSZ situational Brave
   1441fdf93d91155fc6a235f9 PSZ unsupported Climbing
   da3e385ec19d4acc1f06c1c5 PSZ unsupported Kor Climbing
   6bd204a8f6373179adaa43d2 PSZ unsupported Languages
@@ -5330,6 +5326,7 @@ cc27f010eb1f74b8e22466bd VGM partial Scourge
   a6ac789199f5f5c2446ce910 PSA unsupported Hawkeyed
 a21d8373ddbbd0524296394b PSA partial Ibis-Headed
   9c5d89783b0d741705ff70a1 PSA unsupported Kefnet's Blessing
+081779f8c26b3745c26ab6e4 PHB partial Standard Dragonborn
 2e8ef9f4a00983015779f881 EGW partial Draconblood
   8e3c9022be44878847303462 EGW unsupported Darkvision
   d537f24635ea9356d378d652 EGW unsupported Forceful Presence
@@ -5345,7 +5342,6 @@ a21d8373ddbbd0524296394b PSA partial Ibis-Headed
   47ce193ea19a9173a5d7bce5 MTF unsupported Duergar Magic
   4b41b042ea15c5025424169b MTF situational Sunlight Sensitivity
 980a13453fbc6b64a3692fc2 PHB partial Hill
-  39a791be13c176516f6c4e7d PHB unsupported Dwarven Toughness
 a14c7db6c0a5435124ec9aa0 ERLW partial Mark of Warding
   0e58d874e1cffef3d94fdabb ERLW unsupported Warder's Intuition
   cdb27ce9a094cf5074b11aec ERLW unsupported Wards and Seals
@@ -5482,6 +5478,7 @@ c2308bed048e7de2d44b6a2d PSZ partial Zendikar; Grotag Tribe
   431ef5b6b0d0d30f41c5379f PSZ unsupported Lavastep Grit
 7b20a2822889c27186eff948 PSZ partial Zendikar; Tuktuk Tribe
   1cd2f31623bca2ae5adb3c93 PSZ unsupported Tuktuk Cunning
+28825096dbf413283362f795 PHB partial Standard Half-Elf
 19794cdba54c2a35b66ffcc5 SCAG partial Variant; Aquatic Elf Descent
   4af118b58025ca3be896890c SCAG unsupported Variant Feature (Choose 1)
   30cfddd0571a3cdfe427337b SCAG unsupported Skill Versatility
@@ -5510,6 +5507,7 @@ c3a7d29c944ffc3cddeb9890 SCAG partial Variant; Wood Elf Descent
   d9787a03731d7f31c0c89177 SCAG unsupported Elf Weapon Training
   af0d302489347da0bc5581fc SCAG unsupported Fleet of Foot
   c279d833daf149ae83c38fd6 SCAG unsupported Mask of the Wild
+7ebd51eb79828409fc2b446d PHB partial Standard Half-Orc
 00336028cc5a23889a3ccf85 ERLW partial Variant; Mark of Finding
   5d0fef9bb7c71772c6dc42dd ERLW unsupported Darkvision
   3d08519ad5bfb60b48dae1f0 ERLW unsupported Hunter's Intuition
@@ -5533,6 +5531,7 @@ e33e5710c4b87c54c57dc721 ERLW partial Mark of Healing
   08ae2b284cc19729116a4a54 ERLW unsupported Spells of the Mark
 6554f557a521315878de8f48 PHB partial Stout
   8c5ffaaff4f8ccb3dafa4304 PHB unsupported Stout Resilience
+d77aeda3a55281477120f62e PHB partial Standard Human
 8a34c86ba2e08ccd43fa4ac0 PSD partial Keldon
   a9a820ec7535755cbb779fec PSD unsupported Age
   86cb6e4cf9ea2b6e5285a8fe PSD unsupported Alignment
@@ -5610,6 +5609,7 @@ b75327a4ea1fc7a195c9dac0 ERLW partial Beasthide
 7db64438642d6260e4c7c2f8 ERLW partial Wildhunt
   ad37c7a2e32f1fe2b1aa5f49 ERLW unsupported Natural Tracker
   ec831b7d05e6b44c0987cd8a ERLW unsupported Shifting Feature
+539d645b06a68be3a958d984 PHB partial Standard Tiefling
 d124d2d35718a2857515210a MTF unsupported Asmodeus
 387fce08759f8dd7129caaca MTF partial Baalzebul
   a2c992fe82038a9bbb6b68d3 MTF unsupported Legacy of Maladomini
@@ -7022,8 +7022,6 @@ d274f467ed0bed00a1a6f580 XPHB partial Boon of Irresistible Offense
 c0458474a3b21545179322a1 EFA partial Boon of Siberys
   db5f956f0c9da09e9a01cc3d EFA unsupported Aberrant Magic
 7698c01e391843975a649920 XPHB partial Boon of Skill
-  8e000cae0fd504c33306eb8e XPHB unsupported All-Around Adept
-  690526a91b3513bb85ee49bb XPHB partial Expertise
 85cf9fea2fd8bc21b06e0a46 XPHB partial Boon of Speed
   43daf2324c391591fcde2b4d XPHB unsupported Escape Artist
   126be9a036c949a61d35a6ab XPHB unsupported Quickness
@@ -7114,9 +7112,9 @@ aeb87cb31687dd70c7608261 PHB partial Durable
   99a38e5a074cffc6fb9a73b4 XPHB unsupported Speedy Recovery
 2919a3ff75cb06b78b9ba694 XGE partial Dwarven Fortitude
 5a1e840dee561aba5eff310f TCE unsupported Eldritch Adept
-91e97f6cadcc6a082f101d17 PHB unsupported Elemental Adept
+91e97f6cadcc6a082f101d17 PHB partial Elemental Adept
 4356eb55ddb5997c975dd15e XPHB partial Elemental Adept
-  3b539dc0dde9782c6cf3f484 XPHB unsupported Energy Mastery
+  3b539dc0dde9782c6cf3f484 XPHB partial Energy Mastery
   1aabc6bf1253604d0d4f5b0a XPHB unsupported Repeatable
 77301466cf0e1cb7842948e9 XGE partial Elven Accuracy
 840effedaf01dcc8317f6ae2 BGG partial Ember of the Fire Giant
@@ -7447,8 +7445,8 @@ c090e9dfea5128b37ef60eaa XPHB situational Shield Master
 675276667cac76121b19a971 XPHB partial Skill Expert
   274bb8295d70911b59258d72 XPHB unsupported Skill Proficiency
   f74fc17459a7ac0714413de5 XPHB partial Expertise
-8428615a96c34ae17cc5ca51 PHB unsupported Skilled
-94fd3c3e0f028bbb17e9bd96 XPHB unsupported Skilled
+8428615a96c34ae17cc5ca51 PHB partial Skilled
+94fd3c3e0f028bbb17e9bd96 XPHB partial Skilled
   23125bc02f17f54df6081a10 XPHB unsupported Repeatable
 4367935acbfebc7ae836507a PHB unsupported Skulker
 04f79921a45ca15b44061d58 XPHB partial Skulker
@@ -12131,6 +12129,444 @@ f4fd0be3deb6696889f29d80 ToA unsupported Yklwa
 89d7e823764f8b15e47705a6 SCAG unsupported Zulkoon
 ~~~~
 
+### itemGroups
+
+~~~~text
+ae563e425ddf2cd258a0ffcf TCE unsupported Absorbing Tattoo
+  464431fe2d053441023524cb TCE unsupported Tattoo Attunement
+  4e5e826ba1aa825283839ae4 TCE unsupported Damage Resistance
+  e81233cd6ee99386e253d1ff TCE unsupported Damage Absorption
+243c690e1b6cc24e76811d55 PHB unsupported Arcane Focus
+2fcb84fe5d61eeb14f3a7b8c XPHB unsupported Arcane Focus
+b15eebceb10139b0f91d0dee DMG unsupported Armor of Resistance
+962eaf9c8915759f464c5765 XDMG unsupported Armor of Resistance
+cf9b7a7d885f30f3eafe56cb DMG unsupported Armor of Vulnerability
+1e19be77ff2a6a9da144f203 XDMG unsupported Armor of Vulnerability
+b1b4aa6eab3d4ef452358b79 PHB unsupported Artisan's Tools
+5127743e199f1e86a2c743c2 XPHB unsupported Artisan's Tools
+3fda3928cd9a47882a8d2ca7 DMG unsupported Bag of Tricks
+51625a799c40dba6203c60ca XDMG unsupported Bag of Tricks
+469ba3fd20e6b28509f498ec DMG unsupported Belt of Giant Strength
+56232d38ff0df555ecfad414 XDMG unsupported Belt of Giant Strength
+547191f12821e67d1a4c546e EGW unsupported Blade of Broken Mirrors
+abd4abe2efb2bd75095be3eb DMG unsupported Carpet of Flying
+035deb0d42f16c69fc3a0473 XDMG unsupported Carpet of Flying
+79633b19e1b40659bfb67ce3 WBtW unsupported Chromatic Rose
+9d49b7a411394bae3b946f44 DMG unsupported Crystal Ball (Legendary Version)
+0a57b3999046c41cb515fa9e EGW unsupported Danoth's Visor
+dff2fd481080e06bb9f5327a PotA unsupported Devastation Orb
+a69175c27c20ae7cedd005c4 DMG partial Dragon Scale Mail
+0f5c636ecdd1015d3d1a0114 XDMG partial Dragon Scale Mail
+3b7517fd42328f593f303d82 FTD unsupported Dragon Vessel
+301b1d352360658cb60911ba FTD unsupported Dragon's Wrath Weapon
+e24276781f1c0e13fd3137c7 FTD unsupported Dragon-Touched Focus
+bb1ab32b0cb3569e368562eb PHB unsupported Druidic Focus
+a862ef51c0005f5147970921 XPHB unsupported Druidic Focus
+180ce7664c082072a2272719 DMG unsupported Elemental Gem
+e0a014722e7cdaa3c7ac2732 XDMG unsupported Elemental Gem
+e3b46af089a8dc866df581dd XDMG partial Enspelled Armor
+532dc240c8fd133cd4d8acfd XDMG partial Enspelled Staff
+7095be336229172d0e40013a XDMG partial Enspelled Weapon
+015fb4c156d701983681cbb9 DMG partial Eye and Hand of Vecna
+  5524b6600c26ef318b21a9e1 DMG unsupported Random Properties
+  ef617ebc1d9a13d37817b7ba DMG unsupported Properties of the Eye
+  3f45eecf5ef95d6d168d2c91 DMG unsupported Properties of the Hand
+  63b2b80c5e3984b213a790a6 DMG unsupported Properties of the Eye and Hand
+  4aff14125c9e9e98c55121ce DMG unsupported Destroying the Eye and Hand
+ca7cda3b20afae7ae91e459f XDMG partial Eye and Hand of Vecna
+  1655f5e995ffba03be04b4d0 XDMG unsupported Random Properties of the Eye and Hand
+  b16f700f1f3e607e36337c6e XDMG unsupported Attuning to the Eye
+  f8801f60f2b98efa7b1d8119 XDMG unsupported Properties of the Eye
+  5ba2d8760144a92009ce2c29 XDMG unsupported Truesight
+  327a7267b65d13213b61c187 XDMG partial Spellcasting
+  daeb544fc3283c498259d7d0 XDMG unsupported X-ray Vision
+  cee0a952e85aeb5bd9ac73f0 XDMG unsupported Attuning to the Hand
+  1e1d2c718764172a657c241a XDMG unsupported Properties of the Hand
+  e49f43ab70b63ab50a766c5e XDMG unsupported Great Strength
+  c9dc3849d915a714efc81e6e XDMG unsupported Icy Touch
+  a575c4bf75a5345766187cab XDMG partial Spellcasting
+  d14ac68cdbebdb9f8e8b1f92 XDMG unsupported Properties of the Eye and Hand
+  9223d904687456d8201e461a XDMG situational Danger Sense
+  d4515fb40fc68e32f7b1052c XDMG unsupported Necrotic Reduction
+  4c0184707ef9135f5d5f58f0 XDMG unsupported Poison Immunity
+  cb961ab39ea793034f1d7185 XDMG unsupported Regeneration
+  7ea64bf1de0f795e8d556247 XDMG unsupported Wish
+  976b4dacfac74e83a7b0fe77 XDMG unsupported Destroying the Eye and Hand
+343f5817b726939ad4e40913 DMG unsupported Figurine of Wondrous Power
+78256a69adc879b4ddc3838f XDMG unsupported Figurine of Wondrous Power
+6ed607d85222df7793fb8485 VGM unsupported Flensing Claws
+d566fa56dd6705835ce0bc33 PHB unsupported Gaming Set
+5d5e200e03bbb435b20b9e45 XPHB unsupported Gaming Set
+02d15f3e344752a0582c987b ERLW unsupported Glamerweave
+a623eaf5da1198d83dff4c3e EGW unsupported Grimoire Infinitus
+210711e0605a876fff2b2f26 EGW unsupported Grovelthrash
+651d163e37b8fe17cb087cf0 GGR unsupported Guild Keyrune
+b90ff86c9f534d9812cfff44 GGR partial Guild Signet
+78fa8af39d14dd5218a8a40b EGW unsupported Hide of the Feral Guardian
+2e68ff7d397ce95ab400c3a7 PHB unsupported Holy Symbol
+ea70d6dd108ebcf2aa988b0b XPHB unsupported Holy Symbol
+41fb6ea8a331254c3d0c2b3d DMG unsupported Horn of Valhalla
+9d6813448eb42a3705863c5c XDMG unsupported Horn of Valhalla
+5bd981b221a66fbc98192a2f ERLW unsupported Imbued Wood Focus
+a5ca6b294533358d81db4aec EGW unsupported Infiltrator's Key
+91008e20c645a68fd81d8e1d DMG unsupported Instrument of the Bards
+2974018ec3cae14afe812e03 XDMG unsupported Instrument of the Bards
+ad0c28698c6ab222dc8da585 DMG unsupported Ioun Stone
+d2cba436c805afe8abce2061 LLK unsupported Ioun Stone
+b0be1e6ca820bd0779510ed9 XDMG unsupported Ioun Stone
+27eb68499333ae0f75aab17c CRCotN unsupported Jewel of Three Prayers
+e9140366eec35d68df6e6ef2 EGW unsupported Lash of Shadows
+908fdd1379462712f6c0dff4 EGW partial Mace of the Black Crown
+daec95d1132690c39280fe95 DMG unsupported Manual of Golems
+5e8d0ac8e0a09b016303bd37 XDMG unsupported Manual of Golems
+00ca83146f5c4668be3cc2d4 FRAiF unsupported Mechanical Wonder
+50034db03424131f34df394c PaBTSO unsupported Mind Crystal
+c450ff3b40d5cdb120f6060f FRHoF unsupported Musical Instrument
+bf77842a436eec5f3b945de4 PHB unsupported Musical Instrument
+766ad35a7eac029eb8ef5a8f SCAG unsupported Musical Instrument
+38d23e3a990b8e41a748f256 XPHB unsupported Musical Instrument
+474265fc1948c83a70d3f1ac ERLW unsupported Orb of Shielding
+214f1620ebba0ed7d9457134 DMG unsupported Potion of Giant Strength
+4c41469ff3fe66240f4d2994 XDMG unsupported Potion of Giant Strength
+f03b25541454bca44b5552a4 DMG unsupported Potion of Healing (*)
+548c393965803a120f8474b8 TftYP unsupported Potion of Mind Control
+58935d6683ea885b1e88449c DMG unsupported Potion of Resistance
+56563fa0d5238efd0cf7faf6 XDMG unsupported Potion of Resistance
+d22066308911107557fb5bb1 DMG unsupported Potions of Healing
+37806c7e878c4df0a9e1f24f XDMG unsupported Potions of Healing
+755c4b45386f71d368a3051d BGG unsupported Prehistoric Figurine of Wondrous Power
+457d25b40b224ce8dc7ec5e8 DMG unsupported Quaal's Feather Token
+37616df5021037787ea90518 XDMG unsupported Quaal's Feather Token
+92e3920cd864d73d17ea6afa DMG partial Ring of Elemental Command
+566a0e652ea7d67af6f19498 XDMG partial Ring of Elemental Command
+2acffcfe090804548d919738 DMG unsupported Ring of Resistance
+a228abdfc4be8db0028d43c0 XDMG unsupported Ring of Resistance
+56fdc1f4ad8c36faea949c65 DMG unsupported Rod of the Pact Keeper
+2e765543768fe44249f82890 XDMG unsupported Rod of the Pact Keeper
+74d507d9cf22f345645578b0 EGW unsupported Ruin's Wake
+9cb15442cc812b5e200d1661 BMT unsupported Sage's Signet
+dcd5535f8346ec14946f0486 FTD partial Scaled Ornament
+77b3afd07d4faf3dc287a4d6 DMG unsupported Scroll of Protection
+d98157428969cc2ccbda288d XDMG unsupported Scroll of Protection
+ac37508d5209330a04fc35a1 XDMG unsupported Scroll of Titan Summoning
+a099697726161bc3c2437eb9 KftGV partial Shard Solitaire
+  136efebe8ed9046fd30bb867 KftGV unsupported Rift Step
+  b8e010f22008651ca593c455 KftGV partial Spellcasting
+43b36b6518f2da82bc375be9 EGW partial Silken Spite
+22b08de224ee9d8971f39a9d OotA unsupported Spell Gem
+fbefda8571f91d130a94cc36 DMG unsupported Spell Scroll
+31848c1b72c8637191a2bdcb XDMG unsupported Spell Scroll
+3356179e5b1c02620f4b3faf TCE unsupported Spellwrought Tattoo
+c45e9e46a5c09213681b5e91 EGW partial Stormgirdle
+ed0c06c4d02ec6f8aa149f5c DMG unsupported Sword of Answering
+c7672e0f34f87fe661bc892a EGW unsupported The Bloody End
+c5c6aa566ac521320fcd494a CoA partial True-Ice Shards
+  be42c1b78da9cbb366f93e46 CoA unsupported Random Properties
+  1f131f8bdffdcfda5115ab54 CoA unsupported Sub-Zero
+  81360c6c841a895045d971f4 CoA unsupported The Best Defense
+  e2e40d7d27270a7c829c27d3 CoA unsupported Mental Command
+  07acd1134c7c1e0a8e81497c CoA unsupported Omniscient
+  25401682e526fc63944dc741 CoA unsupported Destroying the Shards
+1993e9dc83c385868eeded44 EGW partial Verminshroud
+01b955300a99be0b1d1515b8 DMG unsupported Wand of the War Mage
+8f56b8a0fe724231dde39a39 XDMG unsupported Wand of the War Mage
+b740c5b4e375a527f64f72a3 EGW unsupported Will of the Talon
+417167b06eec9055452f5b77 XDMG unsupported Wraps of Unarmed Power
+e9d0ea4c9e55fe565dcce368 BMT unsupported Wraps of Unarmed Prowess
+5595cca0a4f29791ca232a4b EGW unsupported Wreath of the Prism
+~~~~
+
+### itemEntries
+
+~~~~text
+1bb09872eda51d4a6431e4fc TCE unsupported Absorbing Tattoo
+0fb0762efa7dfdbfad331926 DMG unsupported Armor of Resistance
+b7c50353a450a03cd7c47b70 XDMG unsupported Armor of Resistance
+0ee9504893d43c2d5783aac5 WBtW unsupported Chromatic Rose
+05488c519d21a79079f3202d XDMG unsupported Dragon Scale Mail
+933a62393e66d6cb65ec4477 DMG unsupported Grenade
+37f4a6db2c961db1a02739cd XDMG unsupported Grenade
+91489ba44bbb7a0a342e1aea XDMG unsupported Ioun Stone
+c1a6891542753da188f0141b DMG unsupported Potion of Resistance
+418e9f0c41c518b9dcb0b4e7 XDMG unsupported Potion of Resistance
+dfdd564ee381c562b7a7c5a0 DMG unsupported Ring of Resistance
+30f77cbb2b05acc9bb57effe XDMG unsupported Ring of Resistance
+eee2cc57806d96aca8812626 XDMG unsupported Scroll of Protection
+~~~~
+
+### magicVariants
+
+~~~~text
+8be8211e4a5c7a851f7ca910 DMG partial +1 Ammunition
+ab2cc1638e9492085d4a865a XDMG partial +1 Ammunition
+b0dd6ee80082a8a4399b2ee5 DMG partial +1 Armor
+36816c95a8f7c41380e3f04f XDMG partial +1 Armor
+396ebd18dec007a5936f8cbc DMG partial +1 Shield
+92b4df2d94f4f4a100b830e5 XDMG partial +1 Shield
+e9aa836d91e8982d4f18f06c DMG partial +1 Weapon
+0ef28e78fd7571e86943b0a2 XDMG partial +1 Weapon
+06b9e1329833699247f740e1 DMG partial +1 Weapon (no damage)
+576f8e1f956a6a124b47af1f DMG partial +2 Ammunition
+2f76ac3cd2002a1546647b8f XDMG partial +2 Ammunition
+baeadeae6e24f10b653783af DMG partial +2 Armor
+d7c65783f282903685f3f522 XDMG partial +2 Armor
+347a1304bb8ec1ecba4c7fe6 DMG partial +2 Shield
+febc6c737dbf3e4db57dfd75 XDMG partial +2 Shield
+ff89a60d50592835f120bb49 DMG partial +2 Weapon
+26814ae76a2f19cb9d788ff8 XDMG partial +2 Weapon
+69f1b504782b0acde2dffc2f DMG partial +2 Weapon (no damage)
+3044f0dec9925af1954a2e05 DMG partial +3 Ammunition
+007332785b1fda67ca2b41ed XDMG partial +3 Ammunition
+3f64e40745cb289d8ec8bd3e DMG partial +3 Armor
+14d3406cb7babb3bad5cde8a XDMG partial +3 Armor
+45db06c517dfe56dc6f46ff1 DMG partial +3 Shield
+fa778192c3cef03f0875a6eb XDMG partial +3 Shield
+74046ac6c4551518c1f4dfe8 DMG partial +3 Weapon
+e981865fe1c31d56feb8b754 XDMG partial +3 Weapon
+d90acea0d73a5d73900b7a66 DMG partial +3 Weapon (no damage)
+bd461f159a5db9ba7c0231d5 EGW partial Acheron Blade
+  a004106cef600f731993f760 EGW unsupported Dark Blessing
+  7affc44a5bc0e0b1e15a8bae EGW unsupported Disheartening Strike
+0f9704cf08c0b21c19f0d0c5 XGE partial Adamantine Ammunition
+6c2e0a2f292c8206f513c50b DMG partial Adamantine Armor
+512d5dd41bd764bc12e4ae13 XDMG partial Adamantine Armor
+f4d32c4be3fcac5cc253e3b9 XGE partial Adamantine Weapon
+e536d9833a25edf8024a67bc XDMG partial Adamantine Weapon
+474ee69bc7371c00f14168b3 XDMG partial Ammunition of Slaying
+a27d8f9f0a1550293290d92d BMT partial Antimagic Armor
+015ec613240325f653459013 ERLW partial Armblade
+992a65fdce7ac727f5ab064d DMG partial Armor of Acid Resistance
+29a6413c7bf6af60c6c50e6d XDMG partial Armor of Acid Resistance
+c3c0981db08e9bf28d860f6d DMG partial Armor of Cold Resistance
+f30b18d8bf78995652bdbeb0 XDMG partial Armor of Cold Resistance
+22bc736e34632a34f16c9fad DMG partial Armor of Fire Resistance
+f8fc1bf9ee749f92b745b780 XDMG partial Armor of Fire Resistance
+6b9b8934038b4b2dad64e6f4 DMG partial Armor of Force Resistance
+9dfb250df88af12294f6660a XDMG partial Armor of Force Resistance
+e8d0d882d10bbe0d6a2fc754 BMT partial Armor of Fungal Spores
+82252cc96cb86059db608818 XGE partial Armor of Gleaming
+939f99c6842eb0e2e5f2224e XDMG partial Armor of Gleaming
+89ec5b9a37f4c048ac87979f DMG partial Armor of Lightning Resistance
+c61f19228cd03d2e7fdb3d2c XDMG partial Armor of Lightning Resistance
+74ab375f13b3ad1758b79df4 DMG partial Armor of Necrotic Resistance
+85571406f680b464f1496fc4 XDMG partial Armor of Necrotic Resistance
+5651e833157611b35f0788b6 DMG partial Armor of Poison Resistance
+c010c4b60abbd0a96cc58e75 XDMG partial Armor of Poison Resistance
+3d366d3e3827327889534347 DMG partial Armor of Psychic Resistance
+fcf128a95653810439967703 XDMG partial Armor of Psychic Resistance
+e5dcc7fce53a946dce7040bb DMG partial Armor of Radiant Resistance
+07ea5d50b2c512f8b1b7a801 XDMG partial Armor of Radiant Resistance
+af017c25f8f444d32a1e25ed BGG partial Armor of Safeguarding
+  1724ed7072b7beaae94f28d3 BGG unsupported Invoking the Rune
+221ead863175655e2e5fc60a BMT partial Armor of the Fallen
+28e5ed639213987f231a5df6 DMG partial Armor of Thunder Resistance
+ba466ba3ac447e5aad1a4f37 XDMG partial Armor of Thunder Resistance
+d01102d3741b0b752b5d9027 XDMG partial Armor of Vulnerability (Bludgeoning)
+  b89db573608bdfd544862b0a XDMG unsupported Curse
+545f1c0844ee6eae99925607 XDMG partial Armor of Vulnerability (Piercing)
+  f1ee5307093be5f2c2c6fe77 XDMG unsupported Curse
+0964cb2274ada4640424a02e XDMG partial Armor of Vulnerability (Slashing)
+  f39bea63ff2ce8c6c3df6c9a XDMG unsupported Curse
+362b46aa73cfc17ada6d24fb BMT partial Armor of Weightlessness
+9545f7b9eaa5af229f6380eb DMG partial Arrow of Slaying
+b50684c540681f5776f5e6fb FTD partial Ascendant Dragon's Wrath Weapon
+dbf4154a8a2bed1a6be0b1d2 PHB partial Barding
+70cd6ab352dd258bf6c3aece DMG partial Berserker Axe
+  1966457243cb418c7d4efe66 DMG unsupported Curse
+d3bac95662cb18c8cb6b0d7d XDMG partial Berserker Axe
+  d90a19a2c5dd534919c2d5e1 XDMG unsupported Curse
+f8d8926dd68d6e4923fee629 LLK partial Blade of the Medusa
+  2032b29d7f6f8c8d14870d42 LLK unsupported Curse
+9b5fcdc00c04297bdb8ef720 BMT partial Bloodseeker Ammunition
+5a0980b18504aa66cfd07790 BGG partial Bloodshed Blade
+  99b660c65cebcde618f767c5 BGG unsupported Invoking the Rune
+e93c2987aad009733cd27bd6 BMT partial Bow of Conflagration
+25cef1af053c23a11ad520d2 BMT partial Bow of Melodies
+  01324513bb4f2a9a3af66eef BMT unsupported Melody of Precision
+  380e21223209320d66bf77f4 BMT unsupported Melody of Reverberation
+25bf43b643e0445780a804ef XGE partial Cast-Off Armor
+3c5534c4a68b9f27bda59b4c XDMG partial Cast-Off Armor
+29bfe4a8b36d09c2715706ff BMT partial Clockwork Armor
+5fe15afd69e80bd5152c25bb EGW partial Corpse Slayer
+6b5860d63d98f33381a76920 FTD partial Crystal Blade
+7dc45648053598e139af55e8 DMG partial Dancing Sword
+2b3189cf82e5c3b2cdbcc90f XDMG partial Dancing Sword
+5e484abbfa18d32ee1a75758 EFA partial Dazzling Weapon
+05bf320a96bead6d0d013459 DMG partial Defender
+fa765f07b05f978121ae197b XDMG partial Defender
+da03c89451bd0b36f98fdb16 XDMG partial Demon Armor
+  ca334f2d3dd7d30c9683f07f XDMG unsupported Curse
+0d4fb5a6f9effb770cc5b7c8 DitLCoT partial Demon Skin
+4ca66a19aec5947f2fa29f81 CoA partial Demonbone Polearm
+  5aebbb8e12cd908a12ead48c CoA unsupported Curse
+  b2f7a09e0e82bab8715824b6 CoA unsupported Corrupting
+287a624fb9e735d6fc7919fa DMG partial Dragon Slayer
+646c956c49cbfe3c096a35c4 XDMG partial Dragon Slayer
+3de70f3bbd591deb33fb15ba FTD partial Dragon Wing Bow
+bf5675f5c48f84b03af102c4 FTD partial Dragonlance
+8ee4a9b56f5508501a7cceeb BMT partial Dried Leech
+fefd1dd30fb1e7375b20982a MM partial Drow +1 Armor
+b02e4ec4cc82f5e54b55e816 MM partial Drow +1 Weapon
+f4a0fb817ceb83bbb7631336 MM partial Drow +2 Armor
+9f1d04c24be439d67518a470 MM partial Drow +2 Weapon
+c40635498070e96884f84a44 MM partial Drow +3 Armor
+200185939fdfb2b8f6c3b498 MM partial Drow +3 Weapon
+734e9c9e0bdb2738e69794c5 XDMG partial Dwarven Plate
+1bafbe9be6f90295b6e3ff55 XDMG partial Efreeti Chain
+05f1973c1a70b6de31e03ca6 XDMG partial Elven Chain
+14aa2f737211238fb799ee6c XDMG partial Energy Bow
+  0cb3d559d00eada608ee51e2 XDMG unsupported Arrow of Restraint
+  3896a147263404433001bf7c XDMG unsupported Arrow of Transport
+  ca72c182c37fefbfc018db8d XDMG unsupported Energy Ladder
+a0ade62d790522bd1788302b XDMG partial Enspelled Armor (Cantrip)
+62f2828cd43b3956650f79b0 XDMG partial Enspelled Armor (Level 1)
+d21892bf1089ab3bbe946b65 XDMG partial Enspelled Armor (Level 2)
+d655f0cb30f3cbeb953dbc52 XDMG partial Enspelled Armor (Level 3)
+bc96163c1adc96533ab10ca3 XDMG partial Enspelled Armor (Level 4)
+5b14717292f83c8dced34965 XDMG partial Enspelled Armor (Level 5)
+90b2f9ca3f570c353c602cba XDMG partial Enspelled Armor (Level 6)
+ba1e7578faba6f2625d78ff2 XDMG partial Enspelled Armor (Level 7)
+b6cd45f8bf5439372a048352 XDMG partial Enspelled Armor (Level 8)
+2c060b67c347f078e4fc2db9 XDMG partial Enspelled Weapon (Cantrip)
+d2ce45cda0ae55b2b6c114fd XDMG partial Enspelled Weapon (Level 1)
+cda3d33da443197dfda5a6a2 XDMG partial Enspelled Weapon (Level 2)
+c22b8b473251bda4f69ffcc5 XDMG partial Enspelled Weapon (Level 3)
+3b20be761fca879fefe1fb7b XDMG partial Enspelled Weapon (Level 4)
+3ae67fa2e0a9a7b2e4386fe4 XDMG partial Enspelled Weapon (Level 5)
+36a11dd525a060b24e82dde0 XDMG partial Enspelled Weapon (Level 6)
+4e413450f39e8d3666f69bba XDMG partial Enspelled Weapon (Level 7)
+c08bfb25e08a17b8f9707da9 XDMG partial Enspelled Weapon (Level 8)
+6107d34de5148e393bb9a09c XDMG partial Executioner's Axe
+8178b679633c83c0b0afaae9 BMT partial Feywrought Armor
+3f2902cd4fabb2a090ea122a DMG partial Flame Tongue
+357ebe7485454b5ef62de424 XDMG partial Flame Tongue
+fccc1c652fb52961cce1b165 BMT partial Fool's Blade
+  205ad8cc97cd88df954ff2d0 BMT unsupported Fool's Feint
+  d5c08ea1daaebffddd35b0d1 BMT unsupported Misdirect
+f01ad46bb38458e442891059 BMT partial Forcebreaker Weapon
+616ab597e766fc8236a4f8a3 DMG partial Frost Brand
+9764ae08a57e9170fe171c14 XDMG partial Frost Brand
+7f6ac3374bdac64586d1c97b LLK partial Gambler's Blade
+  542698aa3a23ff28073b59aa LLK unsupported Curse
+8dc942bbe50e2de2f32b9e60 DMG partial Giant Slayer
+69b852f0a2cb8510f7e6b890 XDMG partial Giant Slayer
+7cd1f0217908262e19fd79bf BMT partial Glimmering Moonbow
+1c022f5f218ca3049b846f96 BMT partial Gloomwrought Armor
+3c166a2e3a5f9baab497f08c XDMG partial Hammer of Thunderbolts
+  1dc524cc7290be851c79aa5f XDMG unsupported Giant's Bane
+  6f6a9231ae3daca7b9e240e7 XDMG unsupported Giants' Bane
+  99c15520152adc8e74645f5a XDMG unsupported Might of Giants
+c59eaa7dd131e3a702d9084f BGDIA partial Hellfire Weapon
+60bfe7de20b2dd539e6e7b89 DMG partial Holy Avenger
+5f91321bad3b749ab5a504d6 XDMG partial Holy Avenger
+ba8e2cb7fd64b43e18223c97 ERLW partial Imbued Wood (Fernian Ash)
+a78d43bfb6deaea82f8394fe ERLW partial Imbued Wood (Irian Rosewood)
+7297dfed6bd287643f0f2158 ERLW partial Imbued Wood (Kythrian Manchineel)
+5c2a6a54bb57b28c46e7ddac ERLW partial Imbued Wood (Lamannian Oak)
+a30f3b706c4f0878b4ea3faf ERLW partial Imbued Wood (Mabaran Ebony)
+c56da8b67ae0f00d197413e5 ERLW partial Imbued Wood (Risian Pine)
+32b56d30f29454a9a4ecf60a ERLW partial Imbued Wood (Shavarran Birch)
+46ce8882c14b1e8bd8718020 ERLW partial Imbued Wood (Xorian Wenge)
+a9c0f6f85950ac3e03e052b2 EGW partial Last Stand Armor
+979a7480e6ba803a7d081cef ERLW partial Living Armor
+  dd576514d9bfd753c1adde51 ERLW unsupported Symbiotic Nature
+0deb8826f7f3f71cebb9e21b DMG partial Luck Blade
+  415d532363b44af64bc182d5 DMG situational Luck
+  f81359a2af3b7f48d5507c7d DMG unsupported Wish
+d460d145a0a9f875266547f5 XDMG partial Luck Blade
+  ffadcff503fe31589d14cbb8 XDMG situational Luck
+  6acaa176b8e3540525bac304 XDMG unsupported Wish
+6865545ee709851ed6d49b86 DMG partial Mariner's Armor
+51b029cdbe3b2fb45ad9bbc7 XDMG partial Mariner's Armor
+f6efb8a0dfdf35ec8e7a466a VGM partial Mind Blade
+8de97feba8639374697fe5fc VGM partial Mind Carapace Armor
+35ac8d07101784c051588b35 AI partial Mithral +1 Armor
+58f75d5b29a11c61c940130c DMG partial Mithral Armor
+e226de1a82f7ea0f5a32e1d3 XDMG partial Mithral Armor
+6b627cb65c0d332ca23af34a GGR partial Mizzium Armor
+4496f0a4ff14e00f8116bd35 MOT partial Molten Bronze Skin
+7e40a8cbab78b86950fbbbfc XGE partial Moon-Touched Sword
+0321b581ffbceac0b3814a08 XDMG partial Moon-Touched Sword
+9cf8a123926c832a92cc8e02 XDMG partial Moonblade
+  3d8847b0cf9cba04f45fa1b6 XDMG unsupported Minor Property
+  5c9ee72f72a3cb6c6a88a3bd XDMG unsupported Sentience
+  49274a706aedb120782ddbe4 XDMG unsupported Personality
+e9d0ef6092921260b79f9c80 DMG partial Nine Lives Stealer
+f9b3e6da95688c2407933d05 XDMG partial Nine Lives Stealer
+  8c5450379d6ba96ec9bda802 XDMG unsupported Life Stealing
+c4f0e5793810e7be9e0c7714 XDMG partial Oathbow
+6a060e6df4f1c7f9ad9749ba ERLW partial Orb of Shielding (Fernian Basalt)
+b608efce9356499d00504f51 ERLW partial Orb of Shielding (Irian Quartz)
+c021454c770c8c0f5dbec254 ERLW partial Orb of Shielding (Kythrian Skarn)
+56636a8f20dbcbed0a3a4b92 ERLW partial Orb of Shielding (Lamannian Flint)
+f2075944dbdc04cf379239ec ERLW partial Orb of Shielding (Mabaran Obsidian)
+5ea6280a38a1ae2a4be57d5f ERLW partial Orb of Shielding (Risian Shale)
+92393fe74fca3df396ef605d ERLW partial Orb of Shielding (Shavarran Chert)
+338d404b25c63507ebc7dc80 ERLW partial Orb of Shielding (Xorian Marble)
+5ed59e8ab27063d93a3a8452 XDMG partial Plate Armor of Etherealness
+dd0aa41135131391f92ca13b LLK partial Polymorph Blade
+  00a5f33c71ac08c36bd3768d LLK unsupported Curse
+0ff909866fd7f6eeedd27bba EFA partial Repeating Shot
+cd7eb363c1352980c2d5fb9b EFA partial Returning Weapon
+5717579e3c465c7290a6915f CRCotN partial Ruidium Armor
+  9c54e2b91915696c9b29406e CRCotN unsupported Ruidium Corruption
+  de90d32152005e5efcbe3cdc CRCotN unsupported If Ruidium Is Destroyed
+7d7e512d694b856a87d6bdd2 CRCotN partial Ruidium Weapon
+  40a7ac05556c6f13ad65916e CRCotN unsupported Ruidium Strike
+  ceaa8443806285d58b52ad50 CRCotN unsupported Ruidium Corruption
+  d28606a608c73c7e7f233dab CRCotN unsupported If Ruidium Is Destroyed
+204929a96a788fd2427a8194 PHB partial Silvered Ammunition
+80244fa76e53846a3a581ad9 PHB partial Silvered Weapon
+abed76faf9f97df67997b086 XDMG partial Silvered Weapon
+1f2f6c629f00dc1da718a63d FTD partial Slumbering Dragon's Wrath Weapon
+36107f61740442ee4afe5a16 XGE partial Smoldering Armor
+0c9911234f198a2aaf5b59fd XDMG partial Smoldering Armor
+b3160f8fb6dc5de453918fcf BMT partial Starshot Crossbow
+  42d8913c5bbbf84b4a6061ea BMT unsupported Constellations
+  69ce1c9e79c6a826bfb68ef9 BMT unsupported Balance
+  532373c23be0e97caf5d8e73 BMT unsupported Flames
+  3e434e8f743d5c4efb53807b BMT unsupported Rogue
+301b09275ae06c42949102e3 FTD partial Stirring Dragon's Wrath Weapon
+06dea6bda3dab712dff0ef5f CoA partial Stygian Spear
+  328fa23f0115f1b5f85b9ccb CoA unsupported Curse
+  9c3a44d265524c847c6d285b CoA unsupported Corrupting
+491d19dcfca25e15756ca2c8 DMG partial Sword of Life Stealing
+54ffb23e69c61a27d2f919f6 XDMG partial Sword of Life Stealing
+35b35a318abe3a7ff9c4ae08 CoA partial Sword of Retribution
+  92ccd59aa5ded60b5c699a0b CoA unsupported Curse
+  598edc910e28a2ddb50c75b4 CoA unsupported Corrupting
+31f6c7d4071d827bbca09085 DMG partial Sword of Sharpness
+76512ce40879c5760c96ab39 XDMG partial Sword of Sharpness
+10f6e429f1efd42e921b7116 BMT partial Sword of the Planes
+61c94dbfa8e082e3c81a4f25 DMG partial Sword of Vengeance
+  6910bbedd2575880132a2572 DMG unsupported Curse
+044a8efd38f2c58114acbaaa XDMG partial Sword of Vengeance
+  d17acd04cb3a4d95da2dd1af XDMG unsupported Curse
+dbf3201d42c14024d66061e2 DMG partial Sword of Wounding
+3afb3701ae584ba6364dd34d XDMG partial Sword of Wounding
+1a11574bcf409cbdbfa437cc XDMG partial Sylvan Talon
+  26906a6af34a9c0c3ef37ef2 XDMG unsupported Secret Message
+5d6001dd75274ea37108f941 AI partial Vicious +1 Weapon
+39c4b88df0ffa31e31994caf DMG partial Vicious Weapon
+515eddfda53d1012b476b0b3 XDMG partial Vicious Weapon
+3e0f8a14284d97179bf30e80 DMG partial Vorpal Sword
+6543b4c7928dbe4432d3a884 XDMG partial Vorpal Sword
+5c28f82169de792b43df0f76 FTD partial Wakened Dragon's Wrath Weapon
+2747f335c91927e73a0c367b XGE partial Walloping Ammunition
+d710e1578a807c607c45ff53 XDMG partial Walloping Ammunition
+e63c0fd06113569328db3825 CoA partial Weapon of Agonizing Paralysis
+8afb7449a2fc8e0edc64b7de EGW partial Weapon of Certain Death
+820668e5d36401afbf39642e BMT partial Weapon of Throne's Command
+  f7352502e3c49ea50a3bad8d BMT partial Spellcasting
+b97df8ab9c8a29edd7e9658a DMG partial Weapon of Warning
+8b9cf75e8b11d273e7176d92 XDMG partial Weapon of Warning
+  f1363cef87917bd6249a315d XDMG unsupported Alarm
+  7d7bd9426b87218d64cc4674 XDMG unsupported Supernatural Readiness
+a3b7f8ea3906ec20279b0970 BMT partial Winged Ammunition
+ad568abb29f9e0095e90d2b5 BGG partial Zephyr Armor
+  90b89f1b798ad89c192e7015 BGG unsupported Invoking the Rune
+~~~~
+
 ### spells
 
 ~~~~text
@@ -12547,7 +12983,7 @@ a77edcc93203bcf9721aba5e PHB partial L4 / Phantasmal Killer
 9fe7b00ef9327c64a3a24114 PHB partial L7 / Plane Shift
 41854f65f0714d1bba26c945 PHB partial L3 / Plant Growth
 2eb9b2415f693ba4faf321ce PHB partial Poison Spray
-97e57e0eeb46b1ef38f1a164 PHB situational L4 / Polymorph
+97e57e0eeb46b1ef38f1a164 PHB partial L4 / Polymorph
 28e870e272895ac26c8ddfc7 PHB partial L9 / Power Word Heal
 b6bed86491be4df61bd58942 PHB partial L9 / Power Word Kill
 2e5609300dca698c7ef6530b PHB partial L8 / Power Word Stun
@@ -13187,7 +13623,7 @@ c00709ec70c61d19890d02cb XPHB partial L5 / Planar Binding
   07470d719c377307b3412838 XPHB unsupported Overgrowth
   7d91380e509f153da6c83183 XPHB unsupported Enrichment
 bdf78638fd4217efe472cddc XPHB partial Poison Spray
-62d541b20cc8664785456bf5 XPHB situational L4 / Polymorph
+62d541b20cc8664785456bf5 XPHB partial L4 / Polymorph
 4a332b3b971992b0c10c2a8d XPHB partial L7 / Power Word Fortify
 aae71a4597f400776e17e095 XPHB partial L9 / Power Word Heal
 9e691725ec1d479478de22ca XPHB partial L9 / Power Word Kill

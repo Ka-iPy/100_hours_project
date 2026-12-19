@@ -17,17 +17,28 @@ npm install
 # Run development server with auto-reload
 npm run dev
 
+# Run the full test suite (all root test-*.js scripts, isolated per process)
+npm test
+
 # Run a single test file (using Node directly)
 node test-loader.js
 node test-feature-select.js
+
+# Run audit scripts
+node scripts/audit_coverage.js
+node scripts/audit_runtime.js
+node scripts/audit_revised.js
+node scripts/audit.js --sweep
 
 # Run the server in production
 node server.js
 ```
 
-### Key Environment Variables (in `config/.env`)
+### Key Environment Variables (in `config/.env`, untracked)
 ```
 PORT=3000
+SESSION_SECRET=<random-secret-for-persistent-sessions>
+ENABLE_COMBAT_UI=true   # Optional; hides combat controls on the sheet when unset
 ```
 
 ---
@@ -74,7 +85,7 @@ import { CharacterBuilder } from "./models/CharacterBuilder.js";
 
 ### Error Handling
 - Controllers: try-catch with appropriate HTTP status codes
-- Return `{ error: message }` or `{ error: message, stack: err.stack }` for JSON APIs
+- Return `{ error: message }` for JSON APIs (keep stack traces in server logs)
 - Use `console.error()` for logging server errors
 - Flash messages for user-facing errors: `req.flash("error", "message")`
 
@@ -108,11 +119,16 @@ characterController.routeName;
 ├── routes/                # Route definitions
 ├── controllers/           # Request handlers
 ├── models/                # Data models & business logic
+│   └── rules/             # Rules engine, modifiers, encounters, coverage & evidence
+├── scripts/               # Test runner (test.js) and audit scripts
+├── tests/                 # Shared test helpers (e.g. encounter.js)
+├── utils/                 # Shared helpers & 5etools parser
 ├── data/                  # 5etools JSON data + loader.js
-│   └── generated/         # Generated character files
+│   ├── users.json         # Runtime account store (untracked)
+│   └── generated/         # Generated character files (untracked)
 ├── views/                 # EJS templates
-│   └── partials/         # Header/footer includes
-└── public/                # Static assets
+│   └── partials/          # Header/footer, rules, encounter & sheet partials
+└── public/                # Static CSS/JS assets and images
 ```
 
 ---
@@ -156,9 +172,9 @@ await character.save();
 ---
 
 ## Testing Guidelines
-- Test files are plain Node scripts: `node test-loader.js`
-- Include `await loader.loadAll()` before accessing data
-- No test framework currently configured
+- `npm test` runs `scripts/test.js`, which executes every root `test-*.js` file in its own isolated Node process (shared helpers live in `tests/`).
+- Include `await loader.loadAll()` before accessing data.
+- Persistence tests should isolate `CHARACTER_DIR` to a temporary directory.
 
 ---
 
@@ -168,19 +184,24 @@ await character.save();
 |--------|------|---------|
 | GET | `/` | Landing page |
 | GET | `/login`, `/signup`, `/hall` | Auth pages |
-| GET | `/createCharacter` | Character creator form |
-| POST | `/createCharacter` | Create character |
-| GET | `/character/:id` | Get character |
-| PUT | `/character/:id` | Update character |
+| GET | `/createCharacter` | Character creator form (auth required) |
+| POST | `/createCharacter/preview` | Non-persisting character preview (auth required) |
+| POST | `/createCharacter` | Create character (auth required) |
+| GET | `/character/:id` | Get character (owner only) |
+| GET | `/character/:id/markdown` | Export character as Markdown (owner only) |
+| PUT | `/character/:id` | Update character or apply `ruleAction` (owner only) |
+| PUT | `/character/:id/advance` | Advance character (owner only) |
+| DELETE | `/character/:id` | Delete character (owner only) |
+| GET | `/api/sidekicks` | List eligible CR ≤ ½ sidekick stat blocks |
 | GET | `/api/:collection?q=term` | Query data |
-| GET | `/api/character/:id/sources/:attr` | Trace attribute sources |
+| GET | `/api/character/:id/sources/:attr` | Trace attribute sources (owner only) |
 
 ---
 
 ## Important Notes
 
-1. **Data files are read-only** - Located in `5etools-v2.25.2/` and loaded at startup
-2. **Generated data** goes in `data/generated/` (characters, users)
-3. **Session secret** is hardcoded in server.js (move to .env for production)
-4. **No tests** - This is a current gap in the codebase
-5. **CSS/JS files are empty** - `public/styles/styles.css` and `public/js/main.js`
+1. **Data files are read-only** - 5etools JSON data lives in `data/` and is loaded at startup
+2. **Runtime files are untracked** - `data/generated/characters/`, `data/users.json`, and `config/.env` are gitignored; session DB lives at `~/.dndvault-sessions.db`
+3. **Session secret** - Uses `process.env.SESSION_SECRET` with a random fallback per restart
+4. **Tests & audits** - 51 root `test-*.js` scripts run via `npm test`; coverage/evidence tracked in `AUTOMATION_BACKLOG.md`, `models/rules/ReviewedRules.js`, and `models/rules/RuleEvidence.js`
+5. **Combat UI flag** - Combat controls on the character sheet require `ENABLE_COMBAT_UI=true`

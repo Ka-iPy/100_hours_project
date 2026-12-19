@@ -1,5 +1,7 @@
 # Codebase Plan — Senior Dev's Guide for Interns
 
+> **Note:** This guide documents the earlier May 2026 architecture (before the `models/rules/` engine, `scripts/test.js` suite, multiclass/sidekick creator flows, and static CSS/JS assets were added). For current behavior and architecture, see [README.md](README.md), [RULES.md](RULES.md), [AGENTS.md](AGENTS.md), [AUDIT.md](AUDIT.md), and [AUTOMATION_BACKLOG.md](AUTOMATION_BACKLOG.md).
+
 > **Project:** 100 Hours Project — D&D 5e Character Creator with Traceable Attribute System  
 > **Stack:** Node.js (Express 5), EJS, JSON file storage  
 > **Modules:** ES Modules (`import`/`export` with `.js` extensions)
