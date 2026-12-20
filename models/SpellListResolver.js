@@ -303,7 +303,7 @@ class SpellListResolver {
     if (lists.length !== 1) return { prepared, expanded };
     const revised = ["XPHB", "EFA"].includes(data.classSource || data.source);
     for (const row of spellRows(lists[0], level, slotLevel)) {
-      const raw = row.ref && spellReference(this.loader, row.ref).spell;
+      const raw = row.ref && spellReference(this.loader, row.ref, revised).spell;
       if (row.kind === "prepared" && raw) {
         prepared.push({ ...this._formatSpell(raw), alwaysPrepared: true, grantedAtLevel: Number(row.gate) || 1 });
       } else if (row.kind === "expanded") {
@@ -321,7 +321,7 @@ class SpellListResolver {
         const target = result[row.kind];
         if (!target) continue;
         if (row.ref) {
-          const spell = spellReference(this.loader, row.ref).spell;
+          const spell = spellReference(this.loader, row.ref, !!featData.category).spell;
           if (spell) target.push(this._formatSpell(spell));
         } else {
           const pool = spellQuery(this.loader, row.query, !!featData.category);

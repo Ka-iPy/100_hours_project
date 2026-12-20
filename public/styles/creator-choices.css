@@ -203,3 +203,9 @@ button.creator-option-card {
   font: inherit;
   color: inherit;
 }
+.spell-option { min-width: 0; }
+.spell-option .spell-card { width: 100%; }
+.spell-option details { margin: .35rem 0 .6rem; font-size: .82rem; }
+.spell-option summary { cursor: pointer; color: #c5bbff; }
+.spell-option p { white-space: pre-line; line-height: 1.5; color: #d5d3e4; }
+#heritage-info:not(:empty) { margin-bottom: .75rem; color: #e4cc90; }

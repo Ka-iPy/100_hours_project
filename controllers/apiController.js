@@ -1,16 +1,12 @@
 import loader from "../data/loader.js";
 import { sidekickOptions } from "../models/rules/SidekickCatalog.js";
-import { spellClasses } from "../models/rules/SpellCatalog.js";
+import { spellQuery } from "../models/rules/AdditionalSpells.js";
+import { classList, spellClasses } from "../models/rules/SpellCatalog.js";
 import SpellListResolver from "../models/SpellListResolver.js";
 import { gearDisplay, gearPlan } from "../models/rules/StartingGear.js";
+import { revisedPublication } from "../models/rules/Publications.js";
+import { formatEntries } from "../utils/featureSelectability.js";
 import { Parser } from "../utils/parser.js";
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
-import { dirname } from "path";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
 
 const validCollections = [
   "races",
@@ -51,48 +47,11 @@ export function getCollection(req, res) {
   res.json(data);
 }
 
-const PARSER_STYLE = { styleHint: "classic" };
-
-/**
- * Helper to flatten complex spell entries into a string
- */
-function flattenEntriesToString(entries) {
-  if (!entries || !Array.isArray(entries)) return "";
-  let text = "";
-  for (const e of entries) {
-    if (typeof e === "string") {
-      text += e + "\n\n";
-    } else if (e.type === "list") {
-      for (const item of e.items) {
-        if (typeof item === "string") {
-          text += "• " + item + "\n";
-        } else if (item.name) {
-          text += "• " + item.name + ". " + flattenEntriesToString(item.entries || [item.entry]) + "\n";
-        }
-      }
-      text += "\n";
-    } else if (e.type === "entries") {
-      text += (e.name ? e.name + ". " : "") + flattenEntriesToString(e.entries) + "\n\n";
-    }
-  }
-  return text.trim();
-}
-
-/**
- * GET /api/spellbook
- * Returns all spells formatted for the spellbook viewer.
- * Merges filteredSpells (class membership + descriptions) with raw spells (source).
- * Query params: name, source, school, class, level
- */
+// Never merge a spell with a name-only compendium row. The two editions
+// can have different mechanics, casting times and scaling for the same name.
 let spellCatalog;
 
 function formatSpellCatalog() {
-  // Build a lookup from filteredSpells for class membership and descriptions
-  const filteredMap = new Map();
-  for (const fs of loader.filteredSpells || []) {
-    filteredMap.set((loader.getSpell(fs.name)?.name || fs.name).toLowerCase(), fs);
-  }
-
   // Keep distinct publications, preferring complete records within each one.
   const spellMap = new Map();
   for (const s of loader.spells) {
@@ -103,90 +62,48 @@ function formatSpellCatalog() {
     }
   }
 
-  let spells = [];
-  for (const raw of spellMap.values()) {
-    const filtered = filteredMap.get(raw.name.toLowerCase());
-
-    // Build a clean spell entry
-    const schoolCode = raw.school || "";
-    const schoolName = Parser.spSchoolAbvToFull(schoolCode) || schoolCode;
-    const lvl = raw.level ?? (filtered ? (filtered.level === "cantrip" ? 0 : parseInt(filtered.level)) : 0);
-    const classes = spellClasses(loader, raw);
-
-    // Extract description from raw entries or filtered description
-    let description = "";
-    if (raw.entries && raw.entries.length > 0) {
-      description = flattenEntriesToString(raw.entries);
-    } else if (filtered && filtered.description) {
-      description = filtered.description;
+  // Class membership is edition-specific even for shared supplement spells.
+  const byEdition = new Map();
+  for (const [edition, book] of [["2014", "PHB"], ["2024", "XPHB"]]) {
+    for (const spell of spellQuery(loader, "", edition === "2024")) {
+      if (!byEdition.has(spell)) byEdition.set(spell, {});
+      byEdition.get(spell)[edition] = [];
     }
-
-    let higherLevels = "";
-    if (filtered && filtered.higher_levels) {
-      higherLevels = filtered.higher_levels;
-    } else if (raw.entriesHigherLevel) {
-      for (const hl of raw.entriesHigherLevel) {
-        if (hl.entries) {
-          higherLevels += hl.entries.filter((e) => typeof e === "string").join("\n");
-        }
+    for (const name of new Set(loader.classes.map(c => c.name))) {
+      for (const spell of classList(loader, name, book)) {
+        byEdition.get(spell)?.[edition]?.push(name.toLowerCase());
       }
     }
-
-    // Build casting time
-    let castingTime = "";
-    if (filtered && filtered.casting_time) {
-      castingTime = filtered.casting_time;
-    } else if (raw.time && raw.time.length > 0) {
-      castingTime = Parser.spTimeListToFull(raw.time, raw.meta, PARSER_STYLE);
-    }
-
-    // Build range
-    let range = "";
-    if (filtered && filtered.range) {
-      range = filtered.range;
-    } else if (raw.range) {
-      range = Parser.spRangeToFull(raw.range);
-    }
-
-    // Build duration
-    let duration = "";
-    if (filtered && filtered.duration) {
-      duration = filtered.duration;
-    } else if (raw.duration && raw.duration.length > 0) {
-      duration = Parser.spDurationToFull(raw.duration, { isPlainText: true, ...PARSER_STYLE });
-    }
-
-    // Build components
-    let components = "";
-    if (filtered && filtered.components && filtered.components.raw) {
-      components = filtered.components.raw;
-    } else if (raw.components) {
-      components = Parser.spComponentsToFull(raw.components, 0);
-    }
-
-    // Ritual is only indicated by raw.meta.ritual in 5etools data (Filtered_spells.json is unreliable here)
-    const isRitual = !!(raw.meta && raw.meta.ritual);
-    const isConcentration = raw.duration ? raw.duration.some((d) => d.concentration) : false;
-    const hasRawMeta = raw.level !== undefined && raw.school;
+  }
+  const spells = [];
+  for (const raw of spellMap.values()) {
+    const style = { styleHint: revisedPublication(raw) ? "one" : "classic" };
+    const schoolName = Parser.spSchoolAbvToFull(raw.school) || raw.school;
+    const classes = spellClasses(loader, raw);
+    const description = formatEntries(raw.entries);
+    const higherLevels = formatEntries(raw.entriesHigherLevel?.map(row => row.entries || row));
+    const castingTime = Parser.spTimeListToFull(raw.time, raw.meta, style);
+    const range = Parser.spRangeToFull(raw.range);
+    const duration = Parser.spDurationToFull(raw.duration, { isPlainText: true, ...style });
+    const components = Parser.spComponentsToFull(raw.components, 0);
 
     spells.push({
       name: raw.name,
       source: raw.source || "Unknown",
       sourceFull: Parser.sourceJsonToFull(raw.source || "Unknown"),
-      level: lvl,
+      level: raw.level,
       school: schoolName,
       classes,
+      editions: byEdition.get(raw) || {},
       castingTime,
       range,
       duration,
       components,
       description,
       higherLevels,
-      ritual: isRitual,
-      concentration: isConcentration,
-      type: hasRawMeta
-        ? Parser.spLevelSchoolMetaToFull(lvl, schoolCode, raw.meta, undefined, PARSER_STYLE)
-        : (filtered ? filtered.type : ""),
+      ritual: !!raw.meta?.ritual,
+      concentration: raw.duration.some(d => d.concentration),
+      type: Parser.spLevelSchoolMetaToFull(raw.level, raw.school, raw.meta, undefined, style),
     });
   }
 
@@ -195,8 +112,13 @@ function formatSpellCatalog() {
 
 export function getSpellbook(req, res) {
   const { name, source, school, class: className, level } = req.query;
+  const { ruleset } = req.query;
+  if ([name, source, school, className, level].some(Array.isArray) ||
+      ruleset !== undefined && !["2014", "2024"].includes(ruleset))
+    return res.status(400).json({ error: "Choose one edition and one value per filter." });
   spellCatalog ??= formatSpellCatalog();
-  let spells = spellCatalog;
+  let spells = ruleset ? spellCatalog.filter(s => s.editions[ruleset])
+    .map(s => ({ ...s, classes: s.editions[ruleset] })) : spellCatalog;
 
   // Apply filters
   if (name) {
@@ -365,100 +287,57 @@ export function getStartingEquipment(req, res) {
 
 export function lookupEntity(req, res) {
   const { type, name, source } = req.query;
-  if (!type || !name) {
+  if (typeof type !== "string" || typeof name !== "string" || !name.trim() ||
+      source != null && typeof source !== "string") {
     return res.status(400).json({ error: "Missing type or name" });
   }
 
   const cleanName = name.trim();
   const cleanSource = source ? source.trim() : null;
 
+  const preferred = cleanSource || (req.query.ruleset === "2024" ? "XPHB" : "PHB");
   let data = null;
 
   switch (type.toLowerCase()) {
     case "spell":
-      data = loader.getSpell(cleanName, cleanSource);
-      // XPHB spells are Foundry stubs without entries/level/school — fall back to a content-rich version
-      if (data && !data.entries) {
-        const lowerName = cleanName.toLowerCase();
-        const richVersion = loader.spells.find(
-          (s) => s.name.toLowerCase() === lowerName && s.entries && s.source !== data.source,
-        );
-        if (richVersion) data = richVersion;
-      }
+      data = loader.getSpell(cleanName, preferred);
       break;
     case "item":
-      data = loader.getItem(cleanName, cleanSource);
+      data = loader.getItem(cleanName, preferred);
       break;
     case "feat":
-      data = loader.getFeat(cleanName, cleanSource);
-      // Same stub-detection for feats
-      if (data && !data.entries) {
-        const lowerName = cleanName.toLowerCase();
-        const richVersion = loader.feats.find(
-          (f) => f.name.toLowerCase() === lowerName && f.entries && f.source !== data.source,
-        );
-        if (richVersion) data = richVersion;
-      }
+      data = loader.getFeat(cleanName, preferred);
       break;
     case "race":
-      data = loader.getRace(cleanName, cleanSource);
+      data = loader.getRace(cleanName, preferred);
       break;
     case "background":
-      data = loader.getBackground(cleanName, cleanSource);
+      data = loader.getBackground(cleanName, preferred);
       break;
     case "class":
-      data = loader.getClass(cleanName, cleanSource);
+      data = loader.getClass(cleanName, preferred);
       break;
     case "skill":
-      data = loader.getSkill(cleanName);
-      break;
     case "condition":
-      try {
-        const filePath = path.join(__dirname, "..", "data", "conditionsdiseases.json");
-        if (fs.existsSync(filePath)) {
-          const fileData = JSON.parse(fs.readFileSync(filePath, "utf8"));
-          const list = fileData.condition || [];
-          data = list.find(c => c.name.toLowerCase() === cleanName.toLowerCase());
-        }
-      } catch (err) {
-        console.error("Error loading conditions:", err);
-      }
-      break;
     case "action":
-      try {
-        const filePath = path.join(__dirname, "..", "data", "actions.json");
-        if (fs.existsSync(filePath)) {
-          const fileData = JSON.parse(fs.readFileSync(filePath, "utf8"));
-          const list = fileData.action || [];
-          data = list.find(a => a.name.toLowerCase() === cleanName.toLowerCase());
-        }
-      } catch (err) {
-        console.error("Error loading actions:", err);
-      }
-      break;
     case "sense":
-      try {
-        const filePath = path.join(__dirname, "..", "data", "senses.json");
-        if (fs.existsSync(filePath)) {
-          const fileData = JSON.parse(fs.readFileSync(filePath, "utf8"));
-          const list = fileData.sense || [];
-          data = list.find(s => s.name.toLowerCase() === cleanName.toLowerCase());
-        }
-      } catch (err) {
-        console.error("Error loading senses:", err);
-      }
+      data = loader.getReference(type.toLowerCase(), cleanName, preferred);
       break;
   }
 
-  if (!data) {
+  if (!data || cleanSource && data.source?.toLowerCase() !== cleanSource.toLowerCase()) {
     return res.status(404).json({ error: `${type} not found` });
   }
 
   const response = {
     ...data,
+    revised: revisedPublication(data),
     sourceFull: data.source ? Parser.sourceJsonToFull(data.source) : "",
   };
 
+  if (type.toLowerCase() === "spell") {
+    response.description = formatEntries([data.entries, data.entriesHigherLevel]);
+  }
   const links = loader.getEntityLinks(data);
   if (links && typeof links === "object") {
     const linkList = Object.entries(links).map(([linkType, entries]) => ({

@@ -1,4 +1,5 @@
 import { revisedClass } from "./Progression.js";
+import { revisedPublication } from "./Publications.js";
 import legacy from "./editions/legacy.js";
 import revised from "./editions/revised.js";
 
@@ -11,8 +12,9 @@ export function resolveRuleset(options) {
     throw Object.assign(new Error("Unknown ruleset"), { status: 400 });
   }
   const source = options.classes?.[0]?.source;
-  if (options.ruleset === "2014" && (options.raceSource === "XPHB" || options.subraceSource === "XPHB" ||
-      options.backgrounds?.some(b => b.source === "XPHB") || options.feats?.some(f => f.source === "XPHB"))) {
+  if (options.ruleset === "2014" && (revisedPublication({ source: options.raceSource }) ||
+      revisedPublication({ source: options.subraceSource }) || options.backgrounds?.some(revisedPublication) ||
+      options.feats?.some(revisedPublication))) {
     throw Object.assign(new Error("Choose a legacy origin for 2014 rules"), { status: 400 });
   }
   const explicit = options.ruleset === "2024" || options.ruleset === "2014";

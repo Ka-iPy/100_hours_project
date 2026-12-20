@@ -110,10 +110,11 @@
             <div class="creator-field">
               <label for="ruleset" class="font-bold block mb-1 text-gray-200">Edition / Ruleset Preference</label>
               <select id="ruleset" class="w-full bg-slate-900 border border-slate-700 text-white rounded p-3">
-                <option value="5e">D&D 5e Standard Rules (PHB / XPHB / Expanded)</option>
-                <option value="2014">2014 classes and rules · feats in advancement slots</option>
-                <option value="2024">2024 classes and rules · older origins allowed</option>
+                <option value="2014">5e · 2014 rules</option>
+                <option value="2024">5.5e · 2024 rules</option>
+                <option value="5e">Mixed catalog · use class edition</option>
               </select>
+              <p id="edition-help" class="choice-description"></p>
             </div>
             <div id="sidekick-mode" class="choice-group">
               <label><input type="checkbox" id="use-sidekick"> Create a sidekick · Tasha’s Cauldron of Everything</label>
@@ -141,9 +142,10 @@
               </select>
             </div>
             <div class="mb-4">
-              <input type="text" id="race-search" class="w-full bg-slate-900 border border-slate-700 text-white rounded px-3 py-2 text-sm" placeholder="Search races (e.g. Dragonborn, Elf, Dwarf)..." oninput="filterRaces(this.value)">
+              <input type="text" id="race-search" class="w-full bg-slate-900 border border-slate-700 text-white rounded px-3 py-2 text-sm" placeholder="Search species, heritage or book (e.g. Variant Human, High Elf)…" oninput="filterRaces(this.value)">
               <input type="hidden" id="race" name="race" required>
             </div>
+            <p id="heritage-info" class="choice-description" aria-live="polite"></p>
             <div id="race-cards-grid" class="creator-cards-grid pr-1">
               <!-- Dynamically rendered race cards -->
             </div>
@@ -579,82 +581,107 @@
     return card;
   }
 
+  const editionField = document.getElementById("ruleset");
+  const revisedMode = () => editionField.value === "2024" ||
+    editionField.value === "5e" && selectedClassObj?.edition === "one";
+  const allowedOrigin = row => editionField.value !== "2014" || !row?.revised;
+  const editionLabel = row => row.revised ? "5.5e" : revisedMode() ? "5e legacy" : "5e";
+  function explainEdition() {
+    document.getElementById("edition-help").textContent = {
+      "2014": "Ability increases come from your race and heritage. Variant Human includes a skill and a feat.",
+      "2024": "Ability increases come from your background. Older species are marked as legacy and their ability increases are ignored.",
+      "5e": "Choose either class edition and mix origins. Custom extra feats are available for 2014 classes.",
+    }[editionField.value];
+  }
+  const heritageName = (race, child) => child.name === "Variant" && race.name === "Human" ? "Variant Human" :
+    child.name ? child.name.replace(/^Variant; /, "") + " " + race.name : "Standard " + race.name;
+  const heritageKey = child => (child.name || "Standard") + "|" + child.source;
+  const childrenOf = race => rawSubraces.filter(s => s.raceName === race.name &&
+    s.raceSource === race.source && allowedOrigin(s));
+  const isChosen = (race, child) => selectedRaceObj === race &&
+    (child ? selectedSubraceObj && heritageKey(child) === heritageKey(selectedSubraceObj) : !selectedSubraceObj);
+
   function renderRaceCards() {
     const grid = document.getElementById('race-cards-grid');
-    if (!grid) return;
-    grid.innerHTML = '';
+    const rules = editionField.value + ':' + revisedMode();
+    if (grid.childElementCount && grid.dataset.rules === rules) {
+      for (const card of grid.children) {
+        const active = card.dataset.race === selectedRaceObj?.name + '|' + selectedRaceObj?.source &&
+          card.dataset.child === (selectedSubraceObj ? heritageKey(selectedSubraceObj) : '');
+        card.classList.toggle('selected', active);
+        card.setAttribute('aria-pressed', String(active));
+      }
+      filterRaces(document.getElementById("race-search").value);
+      return;
+    }
+    grid.dataset.rules = rules;
+    grid.replaceChildren();
+    for (const race of rawRaces.filter(allowedOrigin)) {
+      const children = childrenOf(race);
+      const add = child => {
+        const name = child ? heritageName(race, child) : race.name;
+        const source = child?.source || race.source;
+        const card = optionCard(grid, { name, source }, isChosen(race, child), () => selectRace(race, child));
+        card.dataset.race = race.name + '|' + race.source;
+        card.dataset.child = child ? heritageKey(child) : '';
+        card.dataset.search = [name, race.name, child?.name, source, race.source].join(' ').toLowerCase();
+        card.dataset.heritage = child && child.name !== 'Variant' ? 'true' : 'false';
+        const snippet = child?.name === "Variant" ? variantSummary() :
+          child ? flattenEntries(child.entries) || "Standard traits" :
+          children.length ? "Heritages · " + children.map(c => c.name || "Standard").join(", ") : flattenEntries(race.entries);
+        card.innerHTML = `<div class="card-title-row"><span class="card-name">${name}</span>
+          <span class="source-tag">${source} · ${editionLabel(race)}</span></div>
+          <div class="card-snippet">${snippet}</div>`;
+        grid.append(card);
+      };
+      add(null);
+      for (const child of children) add(child);
+    }
+    filterRaces(document.getElementById("race-search").value);
+  }
 
-    rawRaces.forEach(r => {
-      if (document.getElementById("ruleset").value === "2014" && r.source === "XPHB") return;
-      const card = optionCard(grid, r, selectedRaceObj === r, selectRace);
-
-
-      const snippet = r.entries ? flattenEntries(r.entries) : 'Racial traits & heritage choices.';
-      card.innerHTML = `
-        <div class="card-title-row">
-          <span class="card-name">${r.name}</span>
-          <span class="source-tag">${r.source}</span>
-        </div>
-        <div class="card-snippet">${snippet}</div>
-      `;
-      grid.appendChild(card);
-    });
+  function variantSummary() {
+    return revisedMode() ? "Legacy Human · choose a skill and an Origin feat. Your background supplies ability increases." :
+      "Choose two different abilities for +1 each, one skill and one feat.";
   }
 
   window.filterRaces = function(query) {
-    const q = query.toLowerCase();
-    document.querySelectorAll('#race-cards-grid .creator-option-card').forEach((card, idx) => {
-      const r = { name: card.querySelector(".card-name").textContent, source: card.querySelector(".source-tag").textContent };
-      if (r.name.toLowerCase().includes(q) || r.source.toLowerCase().includes(q)) {
-        card.style.display = 'flex';
-      } else {
-        card.style.display = 'none';
-      }
-    });
+    const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    for (const card of document.querySelectorAll('#race-cards-grid .creator-option-card')) {
+      const visible = terms.length ? terms.every(term => card.dataset.search.includes(term)) :
+        card.dataset.heritage !== 'true' || card.classList.contains('selected');
+      card.style.display = visible ? 'flex' : 'none';
+    }
   };
 
-  function selectRace(rData) {
-    if (selectedRaceObj === rData) return inspectEntity(rData, 'Race');
-    selectedSubraceObj = null;
-    selectedRaceObj = rData;
-    document.getElementById('race').value = JSON.stringify(rData);
-
-    renderRaceCards();
-    filterRaces(document.getElementById("race-search").value);
-    inspectEntity(rData, 'Race');
-    updateSubraces(rData);
-    calculateRacialASIs();
-  }
-
-  function updateSubraces(rData) {
+  function selectRace(race, child) {
+    selectedRaceObj = race;
+    document.getElementById('race').value = JSON.stringify(race);
     const select = document.getElementById('subrace');
-    const container = document.getElementById('subraceContainer');
-    select.innerHTML = '<option value="">None / Standard</option>';
-
-    const matchingSubraces = rawSubraces.filter(sr => 
-      (sr.raceName || sr._copy?.raceName) === rData.name && (sr.raceSource || sr._copy?.raceSource) === rData.source
-    );
-
-    if (matchingSubraces.length > 0) {
-      container.classList.remove('hidden');
-      matchingSubraces.forEach(sr => {
-        const opt = document.createElement('option');
-        opt.value = JSON.stringify({ ...sr, name: sr.name || "Standard" });
-        opt.textContent = `${sr.name || "Standard"} (${sr.source})`;
-        select.appendChild(opt);
-      });
-    } else {
-      container.classList.add('hidden');
+    const children = childrenOf(race);
+    const standard = children.find(c => !c.name);
+    select.replaceChildren();
+    if (!standard) select.add(new Option("Choose a heritage", ""));
+    for (const option of children) {
+      select.add(new Option(heritageName(race, option) + " · " + option.source,
+        JSON.stringify({ ...option, name: option.name || "Standard" })));
     }
+    document.getElementById('subraceContainer').classList.toggle('hidden', !children.length);
+    const current = child || standard;
+    if (current) select.selectedIndex = children.indexOf(current) + (standard ? 0 : 1);
+    onSubraceChange();
   }
 
   window.onSubraceChange = function() {
-    const val = document.getElementById('subrace').value;
-    selectedSubraceObj = val ? safeParse(val) : null;
+    const select = document.getElementById('subrace');
+    selectedSubraceObj = select.value ? safeParse(select.value) : null;
+    const child = selectedSubraceObj;
+    const info = document.getElementById("heritage-info");
+    info.textContent = child?.name === "Variant" ? "Variant Human · " + variantSummary() :
+      child ? select.selectedOptions[0].textContent : select.options.length > 1 ? "Choose a heritage for " + selectedRaceObj.name : "";
     calculateRacialASIs();
-    if (selectedSubraceObj) {
-      inspectEntity(selectedSubraceObj, 'Subrace');
-    }
+    inspectEntity(child || selectedRaceObj, child ? 'Subrace' : 'Race');
+    renderRaceCards();
   };
 
   function renderClassCards() {
@@ -713,6 +740,8 @@
     equipmentRequest++;
     spellRequest++;
     selectedClassObj = cData;
+    if (editionField.value === "5e" && selectedRaceObj) onSubraceChange();
+    document.getElementById("background-cards-grid").replaceChildren();
     calculateRacialASIs();
     worn.wearArmor = worn.wearShield = true;
     if (cData.edition === "one") {
@@ -779,15 +808,14 @@
     grid.innerHTML = '';
 
     rawBackgrounds.forEach(b => {
-      if (document.getElementById("ruleset").value === "2014" && b.source === "XPHB") return;
+      if (!allowedOrigin(b)) return;
       const card = optionCard(grid, b, selectedBackgroundObj === b, selectBackground);
-
 
       const snippet = b.entries ? flattenEntries(b.entries) : 'Background feature and proficiencies.';
       card.innerHTML = `
         <div class="card-title-row">
           <span class="card-name">${b.name}</span>
-          <span class="source-tag">${b.source}</span>
+          <span class="source-tag">${b.source} · ${editionLabel(b)}</span>
         </div>
         <div class="card-snippet">${snippet}</div>
       `;
@@ -922,7 +950,7 @@
     }
 
     let asiHTML = '';
-    if (data.ability) {
+    if (data.ability && !(revisedMode() && ['Race', 'Subrace'].includes(type))) {
       const chips = [];
       const abList = Array.isArray(data.ability) ? data.ability : [data.ability];
       abList.forEach(abObj => {
@@ -931,7 +959,8 @@
             if (st !== 'choose' && typeof val === 'number') {
               chips.push(`<span class="asi-chip">${st.toUpperCase()} +${val}</span>`);
             } else if (st === 'choose') {
-              chips.push(`<span class="asi-chip">+1 to choice</span>`);
+              const weights = val.weighted?.weights || Array(val.count || 1).fill(val.amount || 1);
+              chips.push(`<span class="asi-chip">${weights.map(n => '+' + n).join(' / ')} to choice</span>`);
             }
           });
         }
@@ -968,9 +997,11 @@
       const skills = data.skillProficiencies ? data.skillProficiencies.map(s => Object.keys(s).filter(k => k !== 'choose').join(', ')).filter(Boolean).join(', ') : 'Custom';
       const tools = data.toolProficiencies ? data.toolProficiencies.map(t => Object.keys(t).filter(k => k !== 'choose').join(', ')).filter(Boolean).join(', ') : 'None';
 
+      const imported = revisedMode() && !data.revised;
       const entryText = data.entries ? flattenEntries(data.entries) : (data.description || 'Standard background feature.');
       detailsHTML = `
         <div class="space-y-2 text-xs text-gray-300">
+          ${imported ? '<p>5.5e · Assign +2 and +1 or three +1 increases.' + (data.feats ? '' : ' Choose an Origin feat.') + '</p>' : ''}
           <div><strong class="text-yellow-500">Skills Granted:</strong> ${skills || 'Selection'}</div>
           ${tools ? `<div><strong class="text-yellow-500">Tools Granted:</strong> ${tools}</div>` : ''}
           <div class="border-t border-slate-800 pt-2 mt-2">${entryText}</div>
@@ -1042,7 +1073,6 @@
 
     allFeats.forEach(f => {
       const card = optionCard(grid, f, selectedFeats.includes(f), toggleFeat);
-
 
       const snippet = f.entries ? flattenEntries(f.entries) : (f.category ? `Category: ${f.category}` : 'Feat choice');
       card.innerHTML = `
@@ -1438,7 +1468,7 @@
 
   function spellTimeShort(s) {
     if (window.Parser && s.time && s.time.length) {
-      return window.Parser.spTimeListToFull(s.time, s.meta, { styleHint: 'classic' });
+      return window.Parser.spTimeListToFull(s.time, s.meta, { styleHint: revisedMode() ? 'one' : 'classic' });
     }
     if (s.time && s.time[0]) return `${s.time[0].number || 1} ${s.time[0].unit}`;
     return '';
@@ -1454,6 +1484,33 @@
     if (s.components.s) parts.push('S');
     if (s.components.m) parts.push('M');
     return parts.join(', ');
+  }
+
+  function spellOption(card, spell) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'spell-option';
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = 'Read ' + spell.name + ' · ' + spell.source;
+    const text = document.createElement('p');
+    details.append(summary, text);
+    details.ontoggle = async () => {
+      if (!details.open || details.dataset.loaded) return;
+      details.dataset.loaded = 'true';
+      text.textContent = 'Loading…';
+      try {
+        const query = new URLSearchParams({ type: 'spell', name: spell.name, source: spell.source });
+        const response = await fetch('/api/lookup?' + query);
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        text.textContent = data.description.replace(/{@\w+ ([^{}]+)}/g, (_, value) => value.split('|')[0]);
+      } catch {
+        delete details.dataset.loaded;
+        text.textContent = 'Unable to load this printing. Close and reopen to retry.';
+      }
+    };
+    wrapper.append(card, details);
+    return wrapper;
   }
 
   function buildSpellCard(spell, level, isSelected, onToggle) {
@@ -1555,9 +1612,9 @@
       container.append(remove);
     }
     cantrips.forEach(c => {
-      const isSelected = selectedCantrips.some(sc => sc.name === c.name);
+      const isSelected = selectedCantrips.some(sc => sc.name === c.name && sc.source === c.source);
       const card = buildSpellCard(c, 0, isSelected, () => {
-        const idx = selectedCantrips.findIndex(sc => sc.name === c.name);
+        const idx = selectedCantrips.findIndex(sc => sc.name === c.name && sc.source === c.source);
         if (idx >= 0) {
           selectedCantrips.splice(idx, 1);
         } else {
@@ -1570,7 +1627,7 @@
         renderCantripPickGrid(cantrips, maxCantrips);
       });
       applyLimit(card, c, true);
-      container.appendChild(card);
+      container.append(spellOption(card, c));
     });
   }
 
@@ -1611,9 +1668,9 @@
       grid.className = 'creator-pick-grid creator-pick-grid--spells';
 
       spells.forEach(s => {
-        const isSelected = selectedSpells.some(ss => ss.name === s.name && ss.level === lvl);
+        const isSelected = selectedSpells.some(ss => ss.name === s.name && ss.source === s.source && ss.level === lvl);
         const card = buildSpellCard(s, lvl, isSelected, () => {
-          const idx = selectedSpells.findIndex(ss => ss.name === s.name && ss.level === lvl);
+          const idx = selectedSpells.findIndex(ss => ss.name === s.name && ss.source === s.source && ss.level === lvl);
           if (idx >= 0) {
             selectedSpells.splice(idx, 1);
           } else {
@@ -1626,7 +1683,7 @@
           renderSpellPickGrid(spellListByLevel, maxSpells, idx < 0 ? s : undefined);
         });
         applyLimit(card, s, false);
-        grid.appendChild(card);
+        grid.append(spellOption(card, s));
       });
 
       section.appendChild(grid);
@@ -2164,7 +2221,8 @@
   function renderReviewStep() {
     const name = document.getElementById('name')?.value || 'Unnamed Hero';
     const raceName = sidekickPicker.active ? sidekickPicker.selected?.name || 'Select a creature' : selectedRaceObj ? selectedRaceObj.name : 'Unselected Race';
-    const subraceName = !sidekickPicker.active && selectedSubraceObj ? ` (${selectedSubraceObj.name})` : '';
+    const subraceName = !sidekickPicker.active && selectedSubraceObj ? ` (${selectedSubraceObj.name} · ${selectedSubraceObj.source})` :
+      !sidekickPicker.active && selectedRaceObj ? ' · ' + selectedRaceObj.source : '';
     const classes = advancement.rows();
     const classSummary = classes.map(c => (c.name || 'Unselected Class') +
       (c.subclass ? ' (' + c.subclass + ')' : '') + ' Lvl ' + c.level).join(' / ');
@@ -2177,6 +2235,7 @@
     const summaryGrid = document.getElementById('review-summary-grid');
     if (summaryGrid) {
       summaryGrid.innerHTML = `
+        <div><span class="text-gray-500 block text-xs">Rules</span> <strong>${revisedMode() ? '5.5e · 2024' : '5e · 2014'}</strong></div>
         <div><span class="text-gray-500 block text-xs">Name:</span> <strong>${escaped.innerHTML}</strong></div>
         <div><span class="text-gray-500 block text-xs">${sidekickPicker.active ? "Creature" : "Race"}</span> <strong>${raceName}${subraceName}</strong></div>
         <div><span class="text-gray-500 block text-xs">Class:</span> <strong>${classSummary}</strong></div>
@@ -2317,7 +2376,17 @@
         }
       }
     }, true);
-    document.getElementById("ruleset").addEventListener("change", (event) => {
+    explainEdition();
+    editionField.addEventListener("change", (event) => {
+      explainEdition();
+      document.getElementById("race-search").value = "";
+      document.getElementById("heritage-info").textContent = "";
+      document.getElementById("inspector-panel").replaceChildren();
+      if (!advanceId) {
+        selectedEquipmentChoices = [];
+        startingGold = false;
+      }
+      wizardPicks = wizardSelections();
       if (event.target.value === "2024" && sidekickPicker.active) sidekickMode(false);
       document.getElementById("sidekick-mode").classList.toggle("hidden", event.target.value === "2024");
       if (event.target.value !== "5e") {
@@ -2325,12 +2394,12 @@
         document.getElementById('feat-counter').textContent = '0 selected';
       }
       if (event.target.value === "2014") {
-        if (selectedRaceObj?.source === "XPHB" || selectedSubraceObj?.source === "XPHB") {
+        if (!allowedOrigin(selectedRaceObj) || !allowedOrigin(selectedSubraceObj)) {
           selectedRaceObj = selectedSubraceObj = null;
           document.getElementById("race").value = "";
           document.getElementById("subraceContainer").classList.add("hidden");
         }
-        if (selectedBackgroundObj?.source === "XPHB") {
+        if (!allowedOrigin(selectedBackgroundObj)) {
           selectedBackgroundObj = null;
           document.getElementById("background").value = "";
         }
@@ -2351,6 +2420,7 @@
         list.sort((a, b) => Number(b.source === preferred) - Number(a.source === preferred));
       }
       for (const grid of document.querySelectorAll(".creator-cards-grid")) grid.replaceChildren();
+      if (selectedRaceObj) onSubraceChange();
     });
     setAbilityMode(abilityMode, readScores());
     window.updateWizardUI();

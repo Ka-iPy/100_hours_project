@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 390" width="520" height="390">
+  <defs>
+    <radialGradient id="glow">
+      <stop stop-color="#fff4cd" stop-opacity=".84"/>
+      <stop offset=".22" stop-color="#e6bc85" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#f2b466" stop-opacity="0"/>
+    </radialGradient>
+    <g id="star">
+      <circle r="16" fill="url(#glow)"/>
+      <path d="M0-10Q.8-.9 7 0Q.8.8 0 10Q-.8.8-7 0Q-.8-.9 0-10Z" fill="#fff1cb"/>
+    </g>
+  </defs>
+  <g stroke-linecap="round" fill="none">
+    <path stroke="#eddcc4" stroke-width="1.5" d="M26 128h.1M83 9h.1M34 303h.1M85 228h.1M76 369h.1M137 44h.1M128 309h.1M164 138h.1M232 178h.1M234 333h.1M302 37h.1M405 98h.1M444 277h.1M381 243h.1M508 300h.1M327 362h.1M503 121h.1M366 63h.1M218 277h.1M259 256h.1M411 367h.1M495 20h.1"/>
+    <path stroke="#cbc3ff" stroke-width="1" d="M52 67h.1M103 178h.1M163 250h.1M254 94h.1M178 61h.1M74 271h.1M418 208h.1M289 223h.1M330 115h.1M487 223h.1M468 291h.1M283 167h.1M482 61h.1M455 88h.1M208 218h.1M128 236h.1M256 30h.1M194 348h.1M28 349h.1M358 175h.1M118 20h.1M372 319h.1M180 167h.1M8 215h.1M454 175h.1M109 273h.1M203 112h.1M320 266h.1M390 164h.1M77 112h.1"/>
+    <path stroke="#fff5cc" stroke-width="2.6" d="M183 91h.1M366 280h.1M15 238h.1M291 302h.1M48 161h.1M421 40h.1"/>
+  </g>
+  <use href="#star" transform="translate(93 326) scale(.62)"/>
+  <use href="#star" transform="translate(308 154)"/>
+  <use href="#star" transform="translate(460 348) scale(.45)"/>
+</svg>

@@ -70,3 +70,30 @@ const shield = build("Dwarf", "PHB", { subrace: "Mountain" });
 assert.ok(shield.proficiencies.armor.includes("light"));
 assert.ok(Character.fromJSON(shield.toJSON()).proficiencies.weapons.includes("battleaxe"));
 console.log("Lineages, alternate ancestry grants, training substitutions and background options passed.");
+
+// The two PHB Humans are alternative patches. Neither inherits 2024 Human traits.
+const humanVariant = { ruleset: "2014", subrace: "Variant", subraceSource: "PHB" };
+const variant = build("Human", "PHB", humanVariant);
+const variantPicks = Object.fromEntries([
+  ["Ability Score Improvement", "STR +1, DEX +1"], ["Skills", "arcana"], ["Feat", "Alert (PHB)"],
+].map(([label, value]) => [group(variant, label, "subrace").id, [value]]));
+const chosenHuman = build("Human", "PHB", { ...humanVariant, featureSelections: variantPicks });
+assert.equal(chosenHuman.abilityScores.getTotal("strength"), 11);
+assert.equal(chosenHuman.abilityScores.getTotal("constitution"), 10);
+assert.ok(chosenHuman.proficiencies.skills.arcana.proficient);
+assert.equal(chosenHuman.feats[0].source.sourceId, "Alert|PHB");
+assert.ok(!chosenHuman.getFeature("Resourceful"));
+const revisedRules = { ruleset: "2024", classes: [{ name: "Fighter", source: "XPHB", level: 1 }] };
+const imported = build("Human", "PHB", { ...humanVariant, ...revisedRules });
+assert.equal(group(imported, "Ability Score Improvement", "subrace"), undefined);
+assert.ok(group(imported, "Feat", "subrace").availableOptions.some(o => o.name === "Alert (XPHB)"));
+assert.ok(!group(imported, "Feat", "subrace").availableOptions.some(o => o.name === "Boon of Speed (XPHB)"));
+const revisedHuman = build("Human", "XPHB", revisedRules);
+assert.ok(revisedHuman.getFeature("Resourceful"));
+assert.equal(revisedHuman.subrace, null);
+for (const source of ["EFA", "LFL", "ABH", "XPHB"]) {
+  const race = loader.races.find(r => r.source === source);
+  assert.throws(() => build(race.name, source, { ruleset: "2014" }), { status: 400 });
+}
+const touched = build("Human", "XPHB", { ...revisedRules, backgrounds: [{ name: "Genie Touched", source: "FRHoF" }] });
+assert.ok(touched.feats.some(f => f.name === "Magic Initiate; Wizard"));

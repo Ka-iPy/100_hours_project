@@ -467,9 +467,14 @@ export class FeatureResolver {
         this.choose(source, "Feat", limit.count || 1, this.featOptions(limit.category, 1), o => grant(o.feat));
         continue;
       }
+      if (row.any && (char.revised || this.legacySlots)) {
+        const options = this.featOptions(char.revised ? ["O"] : null, 1).map(o => ({ ...o, name: o.name + " (" + o.source + ")" }));
+        this.choose(source, "Feat", row.any, options, o => grant(o.feat));
+        continue;
+      }
       if (row.any || limit) this.choose(source, "Feat", row.any || limit.count || 1, this.loader.getFeats()
         .filter(f => (!this.legacySlots || !f.category) && (!limit || limit.category.includes(f.category)) && !featLimit(char, f)).map(feat =>
-        ({ name: feat.name + " (" + feat.source + ")", feat })), o => grant(o.feat));
+        ({ name: feat.name + " (" + feat.source + ")", feat, description: this.builder.formatEntries(feat.entries) })), o => grant(o.feat));
     }
     if (data.name === "Rune Shaper" && data.source === "BGG") return chooseRunes(this, source, this.previous);
     const list = selectList(this, data, source);
@@ -515,7 +520,10 @@ export class FeatureResolver {
     for (const bg of char.backgrounds) {
       if (char.encounter.blockedOrigins?.includes(bg.sourceId)) continue;
       let data = this.loader.getBackground(...bg.sourceId.split("|"));
-      if (char.revised && data.source !== "XPHB") {
+      // This printing lists its feat in the background text only.
+      if (data.name === "Genie Touched" && data.source === "FRHoF" && !data.feats)
+        data = { ...data, feats: [{ "magic initiate; wizard|XPHB": true }] };
+      if (char.revised && data.edition !== "one") {
         data = { ...data, ability: data.ability || [[2, 1], [1, 1, 1]].map(weights => ({ choose: { weighted: { from: abilities, weights } } })),
           feats: data.feats || [{ anyFromCategory: { category: ["O"], count: 1 } }] };
       }

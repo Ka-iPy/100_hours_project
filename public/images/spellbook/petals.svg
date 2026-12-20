@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
+  <g fill="#ffaad3" fill-opacity=".16" stroke="#ffaad3">
+    <path d="M54 0Q90 24 54 54 18 24 54 0ZM54 108Q90 84 54 54 18 84 54 108ZM0 54Q24 90 54 54 24 18 0 54ZM108 54Q84 90 54 54 84 18 108 54Z"/>
+    <path d="M54 0Q54 54 0 54Q54 54 54 108Q54 54 108 54Q54 54 54 0Z"/>
+    <path d="M54 19Q67 32 54 54 41 32 54 19ZM54 90Q67 77 54 54 41 77 54 90Z"/>
+  </g>
+  <circle cx="54" cy="54" r="5" fill="#ffd2eb"/>
+</svg>

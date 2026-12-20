@@ -110,3 +110,47 @@ for (const source of ["PHB","XPHB"]) {
   assert.deepEqual(Character.fromJSON(JSON.parse(JSON.stringify(warlock))).expandedSpells, warlock.expandedSpells);
 }
 console.log(count + " source memberships and " + levels + " caster level rows passed with class learning limits.");
+
+const { getSpellbook, lookupEntity } = await import("./controllers/apiController.js");
+const lookup = query => {
+  let result;
+  lookupEntity({ query }, {
+    status(code) { assert.equal(code, 404); return this; },
+    json(row) { result = row; },
+  });
+  return result;
+};
+for (const [ruleset, source, dice] of [["2014", "PHB", "1d8"], ["2024", "XPHB", "2d8"]]) {
+  for (const [type, name] of Object.entries({
+    skill: "Arcana", condition: "Blinded", action: "Attack", sense: "Darkvision", race: "Human", background: "Soldier",
+  })) {
+    assert.equal(lookup({ type, name, ruleset }).source, source);
+    assert.equal(lookup({ type, name, source: "PHB", ruleset }).source, "PHB");
+  }
+  const spell = lookup({ type: "spell", name: "Cure Wounds", ruleset });
+  assert.equal(spell.source, source);
+  assert.ok(spell.description.includes("scaledice " + dice));
+  assert.equal(lookup({ type: "feat", name: "Alert", ruleset }).source, source);
+  getSpellbook({ query: { name: "Cure Wounds", source } }, { json({ spells }) {
+    const entry = spells.find(s => s.name === "Cure Wounds");
+    assert.ok(entry.higherLevels.includes("scaledice " + dice));
+  } });
+  assert.equal(spellQuery(loader, { from: ["Cure Wounds"] }, ruleset === "2024")[0].source, source);
+}
+assert.ok(lookup({ type: "spell", name: "Cure Wounds", source: "Missing" }).error);
+assert.equal(lookup({ type: "spell", name: "Shield", ruleset: "2024", source: "PHB" }).source, "PHB");
+assert.ok(!spellQuery(loader, "level=1", false).some(s => ["EFA", "XPHB", "FRHoF"].includes(s.source)));
+assert.ok(spellQuery(loader, "level=1|school=V", false).some(s => s.name === "Cure Wounds"));
+assert.ok(!spellQuery(loader, "level=1|school=V", true).some(s => s.name === "Cure Wounds"));
+
+for (const [ruleset, book] of [["2014", "PHB"], ["2024", "XPHB"]]) {
+  getSpellbook({ query: { ruleset } }, { json({ spells }) {
+    const seen = new Set(spells.map(s => s.name));
+    assert.equal(seen.size, spells.length);
+    for (const name of new Set(loader.classes.map(c => c.name))) {
+      const offered = spells.filter(s => s.classes.includes(name.toLowerCase()));
+      const refs = list => list.map(s => s.name + "|" + s.source).sort();
+      assert.deepEqual(refs(offered), refs(classList(loader, name, book)), name + " " + ruleset);
+    }
+  } });
+}

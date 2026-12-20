@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <g id="orbit" fill="none" stroke="#dbb276">
+      <circle r="566" stroke-opacity=".28"/>
+      <circle r="578" stroke-opacity=".42" stroke-width="5" stroke-dasharray="1 24.22"/>
+      <circle r="595" stroke-opacity=".18"/>
+      <circle r="687" stroke-opacity=".16"/>
+      <circle r="702" stroke-opacity=".26" stroke-width="2" stroke-dasharray="1 9"/>
+      <path d="M-720 0H720" stroke-opacity=".23"/>
+      <path d="M-596 0l14-6 16 6-16 6zM596 0l-14-6-16 6 16 6z" fill="#f9d698" stroke-opacity=".6" fill-opacity=".25"/>
+      <circle cx="-687" r="6" fill="#eaca91" fill-opacity=".5"/>
+      <circle cx="687" r="6" fill="#eaca91" fill-opacity=".5"/>
+    </g>
+    <g id="constellation" fill="#fae3b4">
+      <path d="M0 0L43 72 127 110 168 187 191 84 127 110 102 48" stroke="#e6c793" stroke-opacity=".38" fill="none"/>
+      <circle r="2"/><circle cx="43" cy="72" r="3"/><circle cx="127" cy="110" r="4"/>
+      <circle cx="168" cy="187" r="2"/><circle cx="191" cy="84" r="2"/><circle cx="102" cy="48" r="1.5"/>
+      <circle cx="127" cy="110" r="9" fill="none" stroke="#fad8a4" stroke-opacity=".5"/>
+    </g>
+  </defs>
+  <use href="#orbit" transform="translate(720 450) rotate(-13)"/>
+  <use href="#constellation" transform="translate(215 230) rotate(-14)" opacity=".72"/>
+  <use href="#constellation" transform="translate(1248 656) rotate(158)" opacity=".63"/>
+</svg>

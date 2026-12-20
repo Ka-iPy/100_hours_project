@@ -46,6 +46,7 @@ class DataLoader {
     this.magicVariants = [];
     this.itemBases = [];
     this.skills = [];
+    this.referenceIndex = new Map();
     this.languages = [];
     this.spellSourceLookup = null;
 
@@ -215,11 +216,15 @@ class DataLoader {
       }
       }
 
-      // Load skills
-      const skillsPath = path.join(this.dataDir, "skills.json");
-      if (fs.existsSync(skillsPath)) {
-        const skillsData = JSON.parse(fs.readFileSync(skillsPath, "utf8"));
-        this.skills = skillsData.skill || [];
+      // Sheet tooltips and catalog links must use the requested printing.
+      for (const [type, file] of Object.entries({
+        skill: "skills", action: "actions", condition: "conditionsdiseases", sense: "senses",
+      })) {
+        const filename = path.join(this.dataDir, file + ".json");
+        if (!fs.existsSync(filename)) continue;
+        const rows = JSON.parse(fs.readFileSync(filename, "utf8"))[type] || [];
+        if (type === "skill") this.skills = rows;
+        this.referenceIndex.set(type, this._indexByName(rows));
       }
 
       // Load languages
@@ -847,7 +852,7 @@ class DataLoader {
             (!source || of.source.toLowerCase() === source.toLowerCase()),
         ) || null;
       case "skill":
-        return this.getSkill(name);
+        return this.getSkill(name, source);
       case "language":
         return (
           this.languages?.find(
@@ -1115,9 +1120,12 @@ class DataLoader {
     return this.findSpell(alias || name, source);
   }
 
-  getSkill(name) {
-    const lowerName = name.toLowerCase();
-    return this.skills?.find((s) => s.name.toLowerCase() === lowerName) || null;
+  getReference(type, name, source = null) {
+    return this.referenceIndex.get(type)?.(name, source) || null;
+  }
+
+  getSkill(name, source = null) {
+    return this.getReference("skill", name, source);
   }
 
   // Search functionality

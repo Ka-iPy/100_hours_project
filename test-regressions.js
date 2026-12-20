@@ -60,6 +60,13 @@ try {
   assert.equal(sheet.locals.rules.spells, undefined);
   const profile = await render(sheet.view, sheet.locals);
   checkScripts(profile);
+  assert.doesNotMatch(profile, /cdn.tailwindcss.com|Weapons & Attacks/);
+  assert.match(profile, /id="trait-filter"/);
+  assert.match(profile, /id="trained-only"/);
+  assert.match(profile, /<dialog id="reference"/);
+  const sections = [...profile.matchAll(/aria-controls="(tab-[a-z]+)"/g)].map(match => match[1]);
+  assert.deepEqual(sections, ["tab-attributes", "tab-inventory", "tab-spellbook", "tab-features", "tab-custom", "tab-rules"]);
+  for (const section of sections) assert.equal(profile.split('id="' + section + '"').length, 2);
   assert.doesNotMatch(profile, /id="encounter"|data-act="(?:initiative|round|turn|cast|rollTest|context)"|\/js\/(?:encounter|metamagic)\.js|toggleDeathSave\(this/);
   assert.match(profile, /Stat breakdown/);
   assert.match(profile, /Equipment and attunement/);
@@ -68,6 +75,7 @@ try {
   if (originalCombat === undefined) delete process.env.ENABLE_COMBAT_UI;
   else process.env.ENABLE_COMBAT_UI = originalCombat;
   const withCombat = await render(enabled.view, enabled.locals);
+  assert.match(withCombat, /Weapons & Attacks/);
   assert.match(withCombat, /id="encounter"/);
   assert.match(withCombat, /data-act="rollTest"/);
   assert.match(withCombat, /\/js\/encounter\.js/);
@@ -124,6 +132,11 @@ try {
 
   const revised = { ...base, race: "Orc", raceSource: "XPHB", background: "Guard", backgroundSource: "XPHB",
     className: "Wizard", level: 1, classSource: "XPHB", ruleset: "2024" };
+  const inferred = await request("previewCharacter", { ...base, ruleset: "2024", race: "Human", level: 1 });
+  assert.equal(inferred.code, 200);
+  assert.ok(inferred.body.choices.some(c => c.id.startsWith("race|Human|XPHB|")));
+  assert.ok(inferred.body.choices.some(c => c.id.startsWith("background|Soldier|XPHB|")));
+  assert.equal((await request("previewCharacter", { ...base, ruleset: "2014", race: "Warforged", raceSource: "EFA" })).code, 400);
   const wizardPreview = await request("previewCharacter", revised);
   assert.deepEqual(wizardPreview.body.spellLimits, { cantrips: 3, spells: 6 });
   assert.deepEqual(wizardPreview.body.feats, ["Alert"]);

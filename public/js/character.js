@@ -39,30 +39,71 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Tab switching
+    const tabs = [...form.querySelectorAll('.rpg-tab-btn')];
     window.switchTab = function (tabId) {
-        document.querySelectorAll('.rpg-tab-btn').forEach(btn => {
-            btn.classList.remove('active');
-        });
-        document.querySelectorAll('.rpg-tab-content').forEach(content => {
-            content.classList.remove('active');
-        });
-
-        const activeBtn = Array.from(document.querySelectorAll('.rpg-tab-btn')).find(btn =>
-            btn.getAttribute('onclick').includes(tabId)
-        );
-        if (activeBtn) activeBtn.classList.add('active');
-
-        const activeContent = document.getElementById(tabId);
-        if (activeContent) activeContent.classList.add('active');
+        if (!tabs.some(tab => tab.getAttribute('aria-controls') === tabId)) return;
+        for (const tab of tabs) {
+            const id = tab.getAttribute('aria-controls');
+            tab.classList.toggle('active', id === tabId);
+            tab.setAttribute('aria-pressed', String(id === tabId));
+            document.getElementById(id).classList.toggle('active', id === tabId);
+        }
+        if (location.hash || tabId !== 'tab-attributes') history.replaceState(null, '', '#' + tabId);
     };
+    tabs.forEach(tab => tab.addEventListener('click', () => switchTab(tab.getAttribute('aria-controls'))));
+    const initialTab = location.hash.slice(1);
+    switchTab(tabs.some(tab => tab.getAttribute('aria-controls') === initialTab) ? initialTab : 'tab-attributes');
 
-    // Inspiration toggle
+    const health = form.querySelector('.health progress');
+    for (const field of form.querySelectorAll('.health input')) {
+        field.addEventListener('input', () => {
+            health.max = Number(form.elements.maxHitPoints.value) || 1;
+            health.value = Number(form.elements.currentHitPoints.value);
+        });
+    }
+
+    const filter = document.getElementById('trait-filter');
+    function filterTraits() {
+        const term = filter.value.trim().toLowerCase();
+        let count = 0;
+        for (const row of featuresList.children) {
+            row.hidden = !row.textContent.toLowerCase().includes(term);
+            if (!row.hidden) count++;
+        }
+        document.getElementById('trait-count').value = count;
+        document.getElementById('no-features').hidden = count > 0;
+    }
+    filter.addEventListener('input', filterTraits);
+    const trained = document.getElementById('trained-only');
+    function filterSkills() {
+        for (const row of form.querySelectorAll('.skills .skill-row')) {
+            row.hidden = trained.checked && !row.querySelector('input:checked');
+        }
+        document.getElementById('no-training').hidden = !!form.querySelector('.skills .skill-row:not([hidden])');
+    }
+    trained.addEventListener('change', filterSkills);
+    const menu = form.querySelector('.sheet-menu');
+    document.addEventListener('click', event => {
+        if (!menu.querySelector('summary').contains(event.target)) menu.open = false;
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && menu.open) {
+            menu.open = false;
+            menu.querySelector('summary').focus();
+        }
+    });
+    form.addEventListener('invalid', event => {
+        const section = event.target.closest('.rpg-tab-content');
+        if (section) switchTab(section.id);
+    }, true);
+
     window.toggleInspiration = function () {
         if (!isEditing) return;
         const bubble = document.getElementById('inspiration-bubble');
         const checkbox = document.getElementById('inspiration');
         bubble.classList.toggle('filled');
         checkbox.checked = bubble.classList.contains('filled');
+        bubble.setAttribute('aria-pressed', String(checkbox.checked));
     };
 
     // Saving throw toggle
@@ -72,16 +113,21 @@ document.addEventListener('DOMContentLoaded', () => {
         const name = bubble.dataset.save;
         const checkbox = form.querySelector(`input[name="savingThrows[${name}]"]`);
         if (checkbox) checkbox.checked = bubble.classList.contains('filled');
+        bubble.setAttribute('aria-pressed', String(bubble.classList.contains('filled')));
         recalculateDynamicStats();
     };
 
     // Skill proficiency toggle
     window.toggleSkillBubble = function (bubble) {
         if (!isEditing) return;
-        bubble.classList.toggle('filled');
         const name = bubble.dataset.skill;
-        const checkbox = form.querySelector(`input[name="skills[${name}]"]`);
-        if (checkbox) checkbox.checked = bubble.classList.contains('filled');
+        const proficient = form.elements.namedItem(`skills[${name}]`);
+        const expert = form.elements.namedItem(`skillExpertise[${name}]`);
+        const next = !expert.checked;
+        expert.checked = next && proficient.checked;
+        proficient.checked = next;
+        bubble.classList.toggle('filled', next);
+        bubble.setAttribute('aria-description', expert.checked ? 'Expertise' : next ? 'Proficient' : 'Untrained');
         recalculateDynamicStats();
     };
 
@@ -194,6 +240,13 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         form.querySelectorAll('textarea[readonly]').forEach(el => el.removeAttribute('readonly'));
         isEditing = true;
+        form.classList.add('editing');
+        filter.value = '';
+        filterTraits();
+        trained.checked = false;
+        filterSkills();
+        portraitContainer.disabled = false;
+        form.querySelectorAll('button.bubble').forEach(button => button.disabled = false);
 
         featuresList.querySelectorAll('input, textarea').forEach(el => {
             el.removeAttribute('readonly');
@@ -208,7 +261,7 @@ document.addEventListener('DOMContentLoaded', () => {
             input.removeAttribute('readonly');
             input.classList.add('edit-active');
         });
-        form.querySelectorAll('select[disabled]').forEach(select => {
+        form.querySelectorAll('select[disabled]:not(#tab-rules *)').forEach(select => {
             select.removeAttribute('disabled');
             select.classList.add('edit-active');
         });
@@ -247,6 +300,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function disableEditing() {
         isEditing = false;
+        form.classList.remove('editing');
+        portraitContainer.disabled = true;
+        form.querySelectorAll('button.bubble').forEach(button => button.disabled = true);
 
         featuresList.querySelectorAll('input, textarea').forEach(el => {
             el.setAttribute('readonly', '');
@@ -342,7 +398,7 @@ document.addEventListener('DOMContentLoaded', () => {
         div.innerHTML = `
       <div class="flex items-center gap-2 flex-grow">
         <span class="equipment-delete" onclick="removeEquipment(${idx})">&times;</span>
-        <span class="rpg-tooltip-trigger equipment-name-preview text-sm font-semibold text-gray-200 ${editMode ? 'hidden' : ''}" data-type="item" data-name="${name || ''}">${name || ''}</span>
+        <button type="button" class="rpg-tooltip-trigger equipment-name-preview text-sm font-semibold text-gray-200 ${editMode ? 'hidden' : ''}" data-type="item" data-name="${name || ''}">${name || ''}</button>
         <input type="text" name="equipment[${idx}][name]" value="${name || ''}" ${editMode ? '' : 'readonly'}
           class="${inputClass}" placeholder="Item name">
       </div>
@@ -426,7 +482,7 @@ document.addEventListener('DOMContentLoaded', () => {
         div.innerHTML = `
             <div class="flex items-center gap-2 flex-grow">
                 <span class="spell-delete cursor-pointer text-red-500 font-bold" onclick="removeCantrip(${idx})">&times;</span>
-                <span class="rpg-tooltip-trigger cantrip-name-preview hidden" data-type="spell" data-name=""></span>
+                <button type="button" class="rpg-tooltip-trigger cantrip-name-preview hidden" data-type="spell" data-name=""></button>
                 <input type="text" name="cantrips[${idx}][name]" value="" 
                     class="w-full bg-white border-2 border-blue-400 p-0 text-sm text-gray-600 edit-active"
                     placeholder="Cantrip name" />
@@ -463,8 +519,8 @@ document.addEventListener('DOMContentLoaded', () => {
         div.innerHTML = `
             <div class="flex items-center gap-2 flex-grow">
                 <span class="spell-delete cursor-pointer text-red-500 font-bold" onclick="removeSpell(this)">&times;</span>
-                <div class="bubble spell-checkbox"></div>
-                <span class="rpg-tooltip-trigger spell-name-preview hidden" data-type="spell" data-name=""></span>
+
+                <button type="button" class="rpg-tooltip-trigger spell-name-preview hidden" data-type="spell" data-name=""></button>
                 <input type="text" name="spells[${lvl}][${idx}][name]" value="" 
                     class="w-full bg-white border-2 border-blue-400 p-0 text-sm text-gray-600 edit-active spell-name-input"
                     placeholder="Spell name" />
@@ -626,7 +682,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const name = parts[0];
         const source = parts[1] || '';
         if (TOOLTIP_TAG_TYPES.includes(tag)) {
-            return `<span class="rpg-tooltip-trigger" data-type="${tag}" data-name="${name}" data-source="${source}">${name}</span>`;
+            return `<button type="button" class="rpg-tooltip-trigger" data-type="${tag}" data-name="${name}" data-source="${source}">${name}</button>`;
         }
         return name;
     };
@@ -673,7 +729,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const input = item.querySelector('input[name$="[name]"]');
             let preview = item.querySelector('.equipment-name-preview');
             if (!preview) {
-                preview = document.createElement('span');
+                preview = document.createElement('button');
+                preview.type = 'button';
                 preview.className = 'rpg-tooltip-trigger equipment-name-preview text-sm font-semibold text-gray-200';
                 preview.dataset.type = 'item';
                 input.parentNode.insertBefore(preview, input);
@@ -732,67 +789,25 @@ document.addEventListener('DOMContentLoaded', () => {
         recalculateDynamicStats();
     }
 
-    // Tooltip logic
-    const tooltip = document.getElementById('rpg-tooltip') || (() => {
-        const el = document.createElement('div');
-        el.id = 'rpg-tooltip';
-        el.className = 'rpg-tooltip hidden';
-        document.body.appendChild(el);
-        return el;
-    })();
-
-    document.body.addEventListener('mouseover', async (e) => {
-        const trigger = e.target.closest('.rpg-tooltip-trigger');
-        if (!trigger) return;
-
-        const type = trigger.dataset.type;
-        const name = trigger.dataset.name;
-        const source = trigger.dataset.source || '';
-
-        if (!name) return;
-
-        tooltip.innerHTML = '<div class="rpg-tooltip-title">Loading...</div>';
-        tooltip.classList.remove('hidden');
-
-        // Position the tooltip
-        const updatePosition = () => {
-            const rect = trigger.getBoundingClientRect();
-            const tooltipWidth = tooltip.offsetWidth || 320;
-            const tooltipHeight = tooltip.offsetHeight || 100;
-
-            let left = rect.left + window.scrollX;
-            let top = rect.bottom + window.scrollY + 8;
-
-            // Smart positioning
-            if (left + tooltipWidth > window.innerWidth + window.scrollX) {
-                left = window.innerWidth + window.scrollX - tooltipWidth - 20;
-            }
-            if (left < window.scrollX + 10) {
-                left = window.scrollX + 10;
-            }
-
-            if (top + tooltipHeight > window.innerHeight + window.scrollY) {
-                // Not enough space below, put it above
-                top = rect.top + window.scrollY - tooltipHeight - 8;
-                if (top < window.scrollY + 10) {
-                    // Not enough space above either, put it to the right
-                    top = rect.top + window.scrollY;
-                    left = rect.right + window.scrollX + 8;
-                    if (left + tooltipWidth > window.innerWidth + window.scrollX) {
-                        // Not enough space to the right, put it to the left
-                        left = rect.left + window.scrollX - tooltipWidth - 8;
-                    }
-                }
-            }
-
-            tooltip.style.left = `${Math.max(10, left)}px`;
-            tooltip.style.top = `${Math.max(10, top)}px`;
-        };
-
-        updatePosition();
-
+    // A modal keeps long references readable on touch screens and restores focus on close.
+    const reference = document.getElementById('reference');
+    const tooltip = document.getElementById('rpg-tooltip');
+    let lookup;
+    reference.addEventListener('close', () => lookup?.abort());
+    document.body.addEventListener('click', async (event) => {
+        const trigger = event.target.closest('.rpg-tooltip-trigger');
+        if (!trigger?.dataset.name) return;
+        const { type, name, source = '' } = trigger.dataset;
+        lookup?.abort();
+        lookup = new AbortController();
+        const { signal } = lookup;
+        tooltip.textContent = 'Loading…';
+        if (!reference.open) reference.showModal();
+        reference.scrollTop = 0;
+        reference.querySelector('button').focus();
         try {
-            const res = await fetch(`/api/lookup?type=${encodeURIComponent(type)}&name=${encodeURIComponent(name)}&source=${encodeURIComponent(source)}`);
+            const params = new URLSearchParams({ type, name, source, ruleset: window.characterRuleset });
+            const res = await fetch('/api/lookup?' + params, { signal });
             if (!res.ok) throw new Error('Not found');
             const data = await res.json();
 
@@ -800,7 +815,7 @@ document.addEventListener('DOMContentLoaded', () => {
             let meta = '';
             let desc = '';
             const P = window.Parser;
-            const style = { styleHint: 'classic' };
+            const style = { styleHint: data.revised ? 'one' : 'classic' };
 
             if (type === 'spell') {
                 if (P) {
@@ -811,7 +826,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     const schoolStr = data.school ? ` (${data.school})` : '';
                     meta = `${levelStr}${schoolStr} | Cast: ${formatSpellTime(data.time)} | Range: ${formatSpellRange(data.range)} | Dur: ${formatSpellDuration(data.duration)}`;
                 }
-                desc = flattenSpellEntries(data.entries);
+                meta += ' · ' + data.source;
+                desc = flattenSpellEntries([...(data.entries || []), ...(data.entriesHigherLevel || [])]);
             } else if (type === 'item') {
                 if (P) {
                     const valueStr = P.itemValueToFull(data, { isShortForm: true });
@@ -821,20 +837,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     meta = `Item | Value: ${data.value || '—'} | Weight: ${data.weight || '—'}`;
                 }
                 desc = flattenSpellEntries(data.entries || [data.detail || '']);
-            } else if (type === 'feat') {
-                meta = `Feat | Source: ${data.sourceFull || data.source || '—'}`;
-                desc = flattenSpellEntries(data.entries);
-            } else if (type === 'race' || type === 'background' || type === 'class' || type === 'skill') {
+            } else if (['feat', 'race', 'background', 'class', 'skill', 'condition', 'action', 'sense'].includes(type)) {
                 meta = `${type.charAt(0).toUpperCase() + type.slice(1)} | Source: ${data.sourceFull || data.source || '—'}`;
-                desc = flattenSpellEntries(data.entries);
-            } else if (type === 'condition') {
-                meta = `Condition`;
-                desc = flattenSpellEntries(data.entries);
-            } else if (type === 'action') {
-                meta = `Action`;
-                desc = flattenSpellEntries(data.entries);
-            } else if (type === 'sense') {
-                meta = `Sense`;
                 desc = flattenSpellEntries(data.entries);
             } else {
                 meta = type.charAt(0).toUpperCase() + type.slice(1);
@@ -842,25 +846,18 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             const linksHtml = (data.links && data.links.length)
-                ? `<div class="rpg-tooltip-links">See also: ${data.links.map(l => l.refs.map(r => `<span class="rpg-tooltip-trigger" data-type="${l.type}" data-name="${r.name}" data-source="${r.source || ''}">${r.name}</span>`).join(', ')).join(', ')}</div>`
+                ? `<div class="rpg-tooltip-links">See also: ${data.links.map(l => l.refs.map(r => `<button type="button" class="rpg-tooltip-trigger" data-type="${escapeHtml(l.type)}" data-name="${escapeHtml(r.name)}" data-source="${escapeHtml(r.source || '')}">${escapeHtml(r.name)}</button>`).join(', ')).join(', ')}</div>`
                 : '';
 
             tooltip.innerHTML = `
-        <div class="rpg-tooltip-title">${title}</div>
-        ${meta ? `<div class="rpg-tooltip-meta">${meta}</div>` : ''}
+        <div class="rpg-tooltip-title">${escapeHtml(title)}</div>
+        ${meta ? `<div class="rpg-tooltip-meta">${escapeHtml(meta)}</div>` : ''}
         ${linksHtml}
         <div class="rpg-tooltip-desc">${parseDndTags(desc)}</div>
       `;
-            updatePosition();
         } catch (err) {
-            tooltip.innerHTML = `<div class="rpg-tooltip-title">${escapeHtml(name)}</div><div class="rpg-tooltip-desc">No additional details found.</div>`;
-            updatePosition();
-        }
-    });
-
-    document.body.addEventListener('mouseout', (e) => {
-        if (e.target.closest('.rpg-tooltip-trigger')) {
-            tooltip.classList.add('hidden');
+            if (signal.aborted) return;
+            tooltip.textContent = 'No details available for ' + name + '.';
         }
     });
 
@@ -1013,11 +1010,11 @@ document.addEventListener('DOMContentLoaded', () => {
                         <div class="flex items-center gap-2">
                             <select class="bg-slate-800 text-[11px] text-yellow-400 border border-slate-700 rounded px-1.5 py-0.5"
                                 onchange="updateCustomSectionTargetTab('${sec.id}', this.value)">
-                              <option value="custom" ${targetTab === 'custom' ? 'selected' : ''}>Placement: Custom Tab</option>
-                              <option value="attributes" ${targetTab === 'attributes' ? 'selected' : ''}>Placement: Attributes Tab</option>
-                              <option value="inventory" ${targetTab === 'inventory' ? 'selected' : ''}>Placement: Inventory Tab</option>
-                              <option value="features" ${targetTab === 'features' ? 'selected' : ''}>Placement: Features Tab</option>
-                              <option value="spellbook" ${targetTab === 'spellbook' ? 'selected' : ''}>Placement: Spells Tab</option>
+                              <option value="custom" ${targetTab === 'custom' ? 'selected' : ''}>Notes</option>
+                              <option value="attributes" ${targetTab === 'attributes' ? 'selected' : ''}>Overview</option>
+                              <option value="inventory" ${targetTab === 'inventory' ? 'selected' : ''}>Inventory</option>
+                              <option value="features" ${targetTab === 'features' ? 'selected' : ''}>Background</option>
+                              <option value="spellbook" ${targetTab === 'spellbook' ? 'selected' : ''}>Spells</option>
                             </select>
                             <button type="button" class="text-red-400 hover:text-red-300 font-bold text-lg px-2" onclick="deleteCustomSection('${sec.id}')" title="Delete Section">&times;</button>
                         </div>
@@ -1169,4 +1166,5 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Initialize previews
     updatePreviews();
+    filterTraits();
 });

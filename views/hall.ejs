@@ -52,27 +52,51 @@
     <% } %>
   </main>
 
-  <!-- ========== Spellbook Modal (Preserved Flipbook) ========== -->
-  <div id="spellbook-overlay" class="spellbook-overlay">
-    <div class="spellbook-controls">
-      <input type="text" id="sb-search" class="spellbook-search" placeholder="Search spell name...">
-      <select id="sb-filter-school" class="spellbook-filter"></select>
-      <select id="sb-filter-class" class="spellbook-filter"></select>
-      <select id="sb-filter-level" class="spellbook-filter"></select>
-      <select id="sb-filter-source" class="spellbook-filter"></select>
-      <button class="sb-close-btn" onclick="closeSpellbook()">✕ Close</button>
-    </div>
-    <div class="spellbook-info">
-      <span id="sb-spell-count"></span>
-      <span id="sb-page-count"></span>
-    </div>
-    <div class="spellbook-container">
-      <div id="sb-loading" class="spellbook-loading" style="display:none; text-align:center; padding:40px;">
-        Loading spells...
+  <dialog id="spellbook-overlay" aria-labelledby="sb-title">
+    <header class="sb-top">
+      <h2 id="sb-title">Spellbook</h2>
+      <span id="sb-spell-count" role="status"></span>
+      <button type="button" id="sb-close" onclick="closeSpellbook()">Close ×</button>
+    </header>
+    <form class="sb-tools" role="search">
+      <input type="search" id="sb-search" placeholder="Search spells…" aria-label="Search spells" autofocus>
+      <select id="sb-filter-edition" aria-label="Spell rules">
+        <option value="">All printings</option>
+        <option value="2014">5e · 2014</option>
+        <option value="2024">5.5e · 2024</option>
+      </select>
+      <button type="button" id="sb-toggle" aria-controls="sb-filters" aria-expanded="false">Filters</button>
+      <div id="sb-filters">
+        <select id="sb-filter-school" aria-label="School"></select>
+        <select id="sb-filter-class" aria-label="Class"></select>
+        <select id="sb-filter-level" aria-label="Level"></select>
+        <select id="sb-filter-source" aria-label="Source"></select>
+        <button type="reset">Reset</button>
       </div>
-      <div id="spellbook-flipbook" class="spellbook-flipbook" style="display:none;"></div>
+    </form>
+    <div id="sb-status" role="status">
+      <span id="sb-message"></span>
+      <button id="sb-retry" hidden>Try again</button>
+      <button id="sb-clear" hidden>Clear filters</button>
     </div>
-  </div>
+    <div id="sb-book" hidden>
+      <div id="sb-stage"></div>
+      <nav aria-label="Spell pages">
+        <button id="sb-prev" aria-label="Previous page">← Prev</button>
+        <span id="sb-page-count" aria-live="polite"></span>
+        <button id="sb-next" aria-label="Next page">Next →</button>
+      </nav>
+    </div>
+  </dialog>
+  <dialog id="sb-reader" aria-labelledby="sb-name">
+    <form method="dialog"><button>Back to book ×</button></form>
+    <article id="sb-detail"></article>
+  </dialog>
+  <dialog id="sb-reference" aria-labelledby="sb-reference-title">
+    <form method="dialog"><button>Close ×</button></form>
+    <h3 id="sb-reference-title"></h3>
+    <div role="status"></div>
+  </dialog>
 
   <script>
     async function confirmDelete(char) {
@@ -100,11 +124,6 @@
   </script>
   <script src="/js/jquery.min.js"></script>
   <script src="/js/turn.min.js"></script>
-  <script type="module">
-    import { Tags, Parser } from '/utils/parser.js';
-    window.Tags = Tags;
-    window.Parser = Parser;
-  </script>
-  <script src="/js/spellbook.js"></script>
+  <script type="module" src="/js/spellbook.js"></script>
 
   <%- include('partials/footer.ejs') %>

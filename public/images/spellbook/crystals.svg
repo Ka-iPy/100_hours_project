@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="124" height="124" viewBox="0 0 124 124">
+  <g stroke="#f6bc95" fill="none">
+    <path d="M0 0H124V124H0ZM0 62 62 0 124 62 62 124ZM31 31H93V93H31ZM62 0V124M0 62H124M0 0 124 124M124 0 0 124"/>
+    <path fill="#f6bc95" fill-opacity=".3" d="M31 31 62 62 31 93ZM93 31 62 62 93 93Z"/>
+    <path fill="#7ef3d9" fill-opacity=".42" d="M62 0 93 31H62ZM62 124 31 93H62Z"/>
+  </g>
+</svg>

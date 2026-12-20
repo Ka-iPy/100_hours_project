@@ -8,6 +8,7 @@ import { instanceItem } from "../models/rules/ItemMagic.js";
 import { checkHands } from "../models/rules/Hands.js";
 import { hasContents } from "../models/rules/Containers.js";
 import { recordCampaign } from "../models/rules/Story.js";
+import { revisedPublication } from "../models/rules/Publications.js";
 import { loadSidekicks } from "../models/rules/SidekickCatalog.js";
 import { classChoices, revisedClass, spellSelections, subclassUnlock } from "../models/rules/Progression.js";
 import { breakdown } from "../models/rules/ModifierEngine.js";
@@ -43,18 +44,19 @@ export default {
     await loader.loadAll();
     const safeStringify = (obj) => JSON.stringify(obj).replace(/<\/script>/gi, "<\\/script>");
 
+    const origin = row => safeStringify({ ...row, revised: revisedPublication(row) });
     const races = loader
       .getRaces()
       .filter((r) => !r.traitTags?.includes("NPC Race"))
-      .map((race) => safeStringify(race));
+      .map(origin);
 
-    const subraces = loader.getSubraces().map((sr) => safeStringify(sr));
+    const subraces = loader.getSubraces().map(origin);
 
     const classes = loader.getClasses().map(cls => safeStringify({ ...cls, subclassLevel: subclassUnlock(cls) }));
 
     const subclasses = loader.getSubclasses().map((sc) => safeStringify(sc));
 
-    const backgrounds = loader.getBackgrounds().map((bg) => safeStringify(bg));
+    const backgrounds = loader.getBackgrounds().map(origin);
 
     const feats = loader.getFeats().map((feat) => safeStringify(feat));
 
@@ -564,19 +566,20 @@ async function buildCharacter(req, res, preview, advanceId) {
         return res.status(409).json({ error: "This character changed. Reopen it from your sheet." });
     }
 
+    const coreBook = req.body?.ruleset === "2024" || revisedClass(req.body?.classSource) ? "XPHB" : "PHB";
     const {
       name,
       race,
-      raceSource = "PHB",
+      raceSource = coreBook,
       subrace,
       subraceSource,
       className,
-      classSource = "PHB",
+      classSource = coreBook,
       level = 1,
       subclass,
       subclassSource,
       background,
-      backgroundSource = "PHB",
+      backgroundSource = coreBook,
       alignment = "true neutral",
       experience = 0,
       stats = {},
@@ -634,7 +637,7 @@ async function buildCharacter(req, res, preview, advanceId) {
     if ((revisedClass(classSource) || req.body.ruleset === "2014") && selectedFeats.length) {
       return res.status(400).json({ error: "Choose feats from your background, species or class slots." });
     }
-    if (selectedFeats.some((f) => typeof f?.name !== "string" || !loader.getFeat(f.name, f.source))) {
+    if (selectedFeats.some((f) => typeof f?.name !== "string" || !loader.getFeat(f.name, f.source) || f.source && loader.getFeat(f.name, f.source).source !== f.source)) {
       return res.status(400).json({ error: "Invalid feat." });
     }
     const classes = classChoices({

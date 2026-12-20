@@ -95,7 +95,7 @@ export function applySpellList(resolver, data, source, list, cls) {
   const revised = ["XPHB", "EFA", "FRHoF"].includes(data.source) || char.revised;
   for (const row of rows) {
     const { kind, ref, query, gate } = row;
-    const automatic = ref && spellReference(loader, ref).spell;
+    const automatic = ref && spellReference(loader, ref, revised).spell;
     if (kind === "expanded") {
       if (ref) expand(automatic);
       else for (const spell of spellQuery(loader, query, revised)) expand(spell);

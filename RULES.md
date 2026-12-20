@@ -1,6 +1,16 @@
 # Character rules
 
-The creator offers three modes. Standard keeps the existing mixed catalog and derives the rules from the selected class. The 2014 mode uses legacy classes and origins with PHB feat alternatives at advancement. The 2024 mode uses XPHB classes and allows older origins. When reviewing 2024 behavior, the main reference is the [official SRD 5.2.1](https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf).
+Choose an edition on the first step. Saved characters reopen in their original mode.
+
+| Mode | Character creation |
+| --- | --- |
+| **5e · 2014** | The default for new characters. Uses legacy classes, species, backgrounds and advancement feats. |
+| **5.5e · 2024** | Uses revised classes and background ability increases. Legacy species and backgrounds are labeled. |
+| **Mixed catalog** | Derives rules from the starting class and keeps the older custom workflow. The saved value `5e` still identifies this mode for compatibility. |
+
+Search for **Variant Human** in step 2 or select **Human · PHB** and change its heritage. Standard Human and Variant Human are alternatives. In 2014 mode the variant gives two distinct +1 increases, a skill and a feat. The **Human · XPHB** card is the revised Human. When importing Variant Human into 2024 mode, this creator uses an Origin feat for the legacy feat slot and ignores species ability increases. See the [2024 character creation rules](https://www.dndbeyond.com/sources/dnd/br-2024/creating-a-character) for guidance on older origins.
+
+The spell picker shows the book next to **Read**. The hall Grimoire defaults to **All printings**. Choose an edition to see the corresponding spells and standard class lists. Optional lists, subclass spells and individual grants depend on character choices.
 
 ## Creating a character
 

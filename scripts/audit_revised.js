@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import loader from "../data/loader.js";
 import { CharacterBuilder } from "../models/CharacterBuilder.js";
 import { Character } from "../models/Character.js";
+import { revisedPublication } from "../models/rules/Publications.js";
 
 await loader.loadAll();
 const builder = new CharacterBuilder(loader);
@@ -60,3 +61,36 @@ for (const cls of loader.classes.filter(revised)) {
   }
 }
 console.log(attempts, "revised class and subclass builds matched preview after serialization");
+
+// Check every supported origin separately, including legacy imports. These
+// are draft checks so even origins with unresolved training can round-trip.
+let originsChecked = 0;
+for (const ruleset of ["2014", "2024"]) {
+  const source = ruleset === "2014" ? "PHB" : "XPHB";
+  const allowed = row => ruleset === "2024" || !revisedPublication(row);
+  function checkOrigin(input) {
+    const options = { ruleset, classes: [{ name: "Fighter", level: 1, source }], ...input };
+    const preview = builder.build({ ...options, preview: true });
+    const saved = Character.fromJSON(JSON.parse(JSON.stringify(builder.build(options))));
+    const context = [ruleset, input.race, input.subrace, input.backgrounds?.[0].name].join(" ");
+    assert.equal(saved.race.sourceId, input.race + "|" + input.raceSource, context);
+    if (input.subrace) assert.equal(saved.subrace?.sourceId, input.subrace + "|" + input.subraceSource, context);
+    assert.deepEqual(totals(saved), totals(preview), context);
+    assert.deepEqual(saved.feats.map(f => f.name), preview.feats.map(f => f.name), context);
+    if (input.backgrounds && ruleset === "2024" && !saved.encounter.blockedOrigins?.length) {
+      assert.ok(saved.feats.length || preview.featureChoices.some(c => c.featureName === "Feat"), context);
+    }
+    originsChecked++;
+  }
+  for (const race of loader.races.filter(allowed)) {
+    if (!race.traitTags?.includes("NPC Race")) checkOrigin({ race: race.name, raceSource: race.source });
+  }
+  for (const child of loader.subraces.filter(allowed)) {
+    checkOrigin({ race: child.raceName, raceSource: child.raceSource,
+      subrace: child.name || "Standard", subraceSource: child.source });
+  }
+  for (const background of loader.backgrounds.filter(allowed)) {
+    checkOrigin({ race: "Human", raceSource: source, backgrounds: [{ name: background.name, source: background.source }] });
+  }
+}
+console.log(originsChecked, "species, heritage and background drafts matched preview across both editions");

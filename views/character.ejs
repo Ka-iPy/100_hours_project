@@ -8,227 +8,49 @@
   <title>
     <%= character.name %> — Character Profile
   </title>
-  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
   <link rel="stylesheet" href="/styles/styles.css">
   <link rel="stylesheet" href="/styles/character.css">
   <link rel="stylesheet" href="/styles/rules.css">
 </head>
 
 <body>
-
-  <!-- Save Markdown Button -->
-  <a href="/character/<%= character.id %>/markdown"
-    class="fixed top-4 left-4 z-50 px-4 py-2 bg-indigo-600 text-white rounded-lg shadow-lg hover:bg-indigo-700 transition flex items-center gap-2 no-print"
-    title="Save Markdown">
-    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-        d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-    </svg>
-    <span>Save Markdown</span>
-  </a>
-
   <form id="character-form" method="POST" action="/character/<%= character.id %>?_method=PUT">
 
-    <!-- Top Controls Bar -->
-    <div class="max-w-[1200px] mx-auto mb-6 flex justify-between items-center no-print">
-      <a href="/hall" class="rpg-btn rpg-btn-secondary flex items-center gap-2">
-        &larr; Back to Hall
-      </a>
-      <div class="flex gap-2">
-        <a href="/createCharacter?advance=<%= encodeURIComponent(character.id) %>" id="advance-link" class="rpg-btn rpg-btn-secondary">
-          <%= character.creation?.remaining ? 'Resume draft · ' + character.creation.remaining + ' left' : 'Advance character' %>
-        </a>
-        <button type="button" id="edit-toggle" class="rpg-btn rpg-btn-primary">
-          Edit Profile
-        </button>
-        <button type="button" id="cancel-edit" class="rpg-btn rpg-btn-secondary hidden">
-          Cancel
-        </button>
-        <button type="submit" id="save-btn" class="rpg-btn rpg-btn-success hidden">
-          Save Changes
-        </button>
-        <button type="button" id="delete-btn" onclick="confirmDelete()" class="rpg-btn rpg-btn-danger">
-          Delete Character
-        </button>
+    <div id="sheet-container" data-theme="<%= character.theme || 'classic' %>">
+      <header class="banner">
+        <div class="toolbar wrap no-print">
+          <a href="/hall" class="hall-link">← Hall</a>
+          <button type="button" id="edit-toggle">Edit sheet</button>
+          <a href="/createCharacter?advance=<%= encodeURIComponent(character.id) %>" id="advance-link" class="primary">
+            <%= character.creation?.remaining ? 'Resume draft · ' + character.creation.remaining + ' left' : 'Advance character' %>
+          </a>
+          <button type="button" id="customizer-toggle" class="hidden" onclick="toggleCustomizerDrawer()">Customize</button>
+          <button type="button" id="cancel-edit" class="hidden">Cancel</button>
+          <button type="submit" id="save-btn" class="primary hidden">Save changes</button>
+          <details class="sheet-menu">
+            <summary aria-label="More options">•••</summary>
+            <div>
+              <a href="/character/<%= character.id %>/markdown">Download Markdown</a>
+              <button type="button" id="delete-btn" onclick="confirmDelete()">Delete character</button>
+            </div>
+          </details>
+        </div>
+      </header>
+      <div class="landscape">
+        <div class="identity wrap">
+          <button id="portrait-container" type="button" disabled aria-label="Change portrait">
+            <img id="portrait-img" src="<%= character.portrait || '/images/aasimar_artificer.png' %>" alt="">
+            <span id="portrait-change-badge" class="hidden">Change</span>
+          </button>
+          <div>
+            <div class="edition">Level <%= totalLevel %> &nbsp; ◆ &nbsp; <%= character.revised ? '5.5e · 2024' : '5e · 2014' %></div>
+            <h1><%= character.name %></h1>
+            <input name="name" class="edit-only" aria-label="Character name" type="text" value="<%= character.name %>" readonly required>
+            <input name="moniker" id="character-moniker" aria-label="Moniker" type="text" value="<%= character.moniker || '' %>" placeholder="Title or moniker" readonly>
+            <div class="origin"><%= [raceDisplay, classStr, character.sidekick?.source || bgStr].filter(Boolean).join('  ·  ') %></div>
+          </div>
+        </div>
       </div>
-    </div>
-
-    <div class="rpg-container relative" id="sheet-container" data-theme="<%= character.theme || 'classic' %>">
-
-      <!-- LEFT COLUMN: Character Card (Sidebar) -->
-      <aside class="space-y-6">
-
-        <!-- Portrait & Core Info -->
-        <div class="rpg-panel">
-          <div class="rpg-portrait-container relative group cursor-pointer" id="portrait-container">
-            <img src="<%= character.portrait || '/images/aasimar_artificer.png' %>" alt="Character Portrait"
-              class="rpg-portrait" id="portrait-img">
-            <div id="portrait-change-badge" class="absolute inset-0 bg-black/60 text-white flex items-center justify-center font-bold text-xs opacity-0 group-hover:opacity-100 transition hidden z-20">
-              📷 Click to Change Image
-            </div>
-            <div class="rpg-portrait-overlay z-30">
-              <input name="name"
-                class="rpg-title text-2xl font-bold bg-transparent border-none focus:ring-0 editable-input" type="text"
-                value="<%= character.name %>" readonly />
-              <input name="moniker" id="character-moniker"
-                class="rpg-moniker-display w-full bg-transparent border-none p-0 text-xs text-yellow-400 italic editable-input"
-                type="text" value="<%= character.moniker || '' %>" placeholder="Title / Moniker" readonly />
-              <div class="text-sm text-gray-300 rpg-header-font mt-1">
-                <%= classStr %>
-              </div>
-            </div>
-          </div>
-
-          <div class="rpg-panel-content space-y-4">
-            <div class="grid grid-cols-2 gap-2 text-sm">
-              <div>
-                <span class="label-small block"><%= character.sidekick ? "Creature" : "Race" %></span>
-                <span class="font-semibold text-gray-200">
-                  <%= raceDisplay %>
-                </span>
-              </div>
-              <div>
-                <span class="label-small block"><%= character.sidekick ? "Stat block" : "Background" %></span>
-                <span class="font-semibold text-gray-200">
-                  <%= character.sidekick?.source || bgStr %>
-                </span>
-              </div>
-              <div>
-                <span class="label-small block">Alignment</span>
-                <select name="alignment"
-                  class="w-full bg-transparent border-none p-0 text-gray-200 font-semibold editable-input" disabled>
-                  <option value="">Select...</option>
-                  <% const alignments=["Lawful Good", "Neutral Good" , "Chaotic Good" , "Lawful Neutral"
-                    , "True Neutral" , "Chaotic Neutral" , "Lawful Evil" , "Neutral Evil" , "Chaotic Evil" ]; %>
-                    <% alignments.forEach(function(a) { %>
-                      <option value="<%= a %>" <%=character.alignment===a ? 'selected' : '' %>><%= a %>
-                      </option>
-                      <% }); %>
-                </select>
-              </div>
-              <div>
-                <span class="label-small block">Experience</span>
-                <input name="experience"
-                  class="w-full bg-transparent border-none p-0 text-gray-200 font-semibold editable-input" type="number"
-                  value="<%= character.experience %>" readonly min="0" />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Health Pool -->
-        <div class="rpg-panel">
-          <div class="rpg-panel-header">
-            <span class="rpg-header-font font-bold text-sm">Vitality & Health</span>
-            <div class="text-xs text-gray-400">
-              Max HP: <input name="maxHitPoints"
-                class="w-12 text-center bg-transparent border-none p-0 font-bold editable-input" type="number"
-                value="<%= character.maxHitPoints %>" readonly min="1" />
-            </div>
-          </div>
-          <div class="rpg-panel-content space-y-3">
-            <div class="rpg-hp-bar-container">
-              <% const hpPercent=character.maxHitPoints> 0 ? Math.min(100, Math.max(0, (character.currentHitPoints /
-                character.maxHitPoints) * 100)) : 0; %>
-                <div class="rpg-hp-bar" style="width: <%= hpPercent %>%;"></div>
-                <span class="rpg-hp-text">
-                  <input name="currentHitPoints"
-                    class="w-10 text-center bg-transparent border-none p-0 font-bold text-white text-xs" type="number"
-                    value="<%= character.currentHitPoints %>" readonly /> / <%= character.maxHitPoints %> HP
-                </span>
-            </div>
-            <div class="grid grid-cols-2 gap-3">
-              <div class="rpg-combat-stat-box">
-                <span class="label-small">Temp HP</span>
-                <input name="tempHitPoints"
-                  class="w-full text-center bg-transparent border-none p-0 font-bold text-sm text-blue-300 editable-input"
-                  type="number" value="<%= character.tempHitPoints || 0 %>" readonly />
-              </div>
-              <div class="rpg-combat-stat-box">
-                <span class="label-small">Hit Dice</span>
-                <span class="font-bold text-sm text-gray-200">
-                  <%= hitDieStr || '—' %>
-                  <% if (character.sidekick) { const side = character.sidekick; %>
-                    <small class="block"><%= side.dice %> base + <%= side.rolls.length %> from levels</small>
-                    <details><summary>Level rolls</summary><%= side.rolls.join(", ") %></details>
-                  <% } %>
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Combat Stats -->
-        <div class="rpg-panel">
-          <div class="rpg-panel-header">
-            <span class="rpg-header-font font-bold text-sm">Derived Attributes</span>
-          </div>
-          <div class="rpg-panel-content space-y-4">
-            <div class="rpg-combat-stats">
-              <div class="rpg-combat-stat-box">
-                <span class="label-small">Armor Class</span>
-                <input name="armorClass"
-                  class="w-12 text-center bg-transparent border-none p-0 font-bold text-xl text-yellow-500 editable-input"
-                  type="number" value="<%= character.armorClass.calculate() %>" readonly min="0" />
-              </div>
-              <div class="rpg-combat-stat-box">
-                <span class="label-small">Initiative</span>
-                <input name="initiative"
-                  class="w-12 text-center bg-transparent border-none p-0 font-bold text-xl text-yellow-500 editable-input"
-                  type="number" value="<%= character.initiative.calculate() %>" readonly />
-              </div>
-              <div class="rpg-combat-stat-box">
-                <span class="label-small">Speed</span>
-                <input name="speed"
-                  class="w-12 text-center bg-transparent border-none p-0 font-bold text-xl text-yellow-500 editable-input"
-                  type="number" value="<%= character.speed.calculate() %>" readonly min="0" />
-              </div>
-            </div>
-
-            <div class="grid grid-cols-2 gap-3">
-              <div class="rpg-combat-stat-box">
-                <span class="label-small">Proficiency</span>
-                <input name="proficiencyBonus"
-                  class="w-12 text-center bg-transparent border-none p-0 font-bold text-sm text-gray-200 editable-input"
-                  type="text" value="<%= profBonusStr %>" readonly />
-              </div>
-              <div class="rpg-combat-stat-box">
-                <span class="label-small">Passive Perc.</span>
-                <input name="passivePerception"
-                  class="w-12 text-center bg-transparent border-none p-0 font-bold text-sm text-gray-200 editable-input"
-                  type="number" value="<%= character.passivePerception || 10 %>" readonly min="0" />
-              </div>
-            </div>
-
-            <% if (showCombat) { %>
-            <!-- Death Saves -->
-            <div class="border-t border-gray-800 pt-3">
-              <span class="label-small block text-center mb-2">Death Saves</span>
-              <div class="flex justify-between text-xs">
-                <div class="flex items-center gap-1">
-                  <span class="text-gray-400">Successes:</span>
-                  <div class="bubble <%= character.deathSaveSuccess1 ? 'filled' : '' %>"
-                    onclick="toggleDeathSave(this, 'success1')"></div>
-                  <div class="bubble <%= character.deathSaveSuccess2 ? 'filled' : '' %>"
-                    onclick="toggleDeathSave(this, 'success2')"></div>
-                  <div class="bubble <%= character.deathSaveSuccess3 ? 'filled' : '' %>"
-                    onclick="toggleDeathSave(this, 'success3')"></div>
-                </div>
-                <div class="flex items-center gap-1">
-                  <span class="text-gray-400">Failures:</span>
-                  <div class="bubble <%= character.deathSaveFail1 ? 'filled' : '' %>"
-                    onclick="toggleDeathSave(this, 'fail1')"></div>
-                  <div class="bubble <%= character.deathSaveFail2 ? 'filled' : '' %>"
-                    onclick="toggleDeathSave(this, 'fail2')"></div>
-                  <div class="bubble <%= character.deathSaveFail3 ? 'filled' : '' %>"
-                    onclick="toggleDeathSave(this, 'fail3')"></div>
-                </div>
-              </div>
-            </div>
-            <% } %>
-          </div>
-        </div>
-
         <!-- Hidden Checkboxes for JS State -->
         <input type="checkbox" name="inspiration" id="inspiration" value="1" <%=character.inspiration ? 'checked' : ''
           %> class="hidden"/>
@@ -245,90 +67,134 @@
         <input type="hidden" name="portrait" id="portrait-data" value="<%= character.portrait || '' %>" />
         <input type="file" id="portrait-upload" accept="image/*" class="hidden" />
 
-      </aside>
-
-      <!-- RIGHT COLUMN: Main Content & Tabs -->
-      <main class="space-y-6">
-
-        <!-- Tabs Navigation -->
-        <nav class="rpg-tabs no-print">
-          <button type="button" class="rpg-tab-btn active" onclick="switchTab('tab-attributes')">Attributes &
-            Skills</button>
-          <button type="button" class="rpg-tab-btn" onclick="switchTab('tab-inventory')">Inventory & Equipment</button>
-          <button type="button" class="rpg-tab-btn" onclick="switchTab('tab-features')">Features & Biography</button>
-          <% if (spellData) { %>
-            <button type="button" class="rpg-tab-btn" onclick="switchTab('tab-spellbook')">Spells</button>
-            <% } %>
-          <button type="button" class="rpg-tab-btn" onclick="switchTab('tab-rules')">Rules & Resources</button>
-          <button type="button" class="rpg-tab-btn" onclick="switchTab('tab-custom')">Custom & Notes</button>
-        </nav>
-
-        <!-- TAB 1: Attributes & Skills -->
-        <section id="tab-attributes" class="rpg-tab-content active space-y-6">
-
-          <!-- Ability Scores -->
-          <div class="rpg-panel">
-            <div class="rpg-panel-header">
-              <span class="rpg-header-font font-bold text-sm">Ability Scores</span>
-              <div class="flex items-center gap-2">
-                <div id="inspiration-bubble" class="bubble <%= character.inspiration ? 'filled' : '' %>"
-                  onclick="toggleInspiration()"></div>
-                <span class="label-small">Inspiration</span>
-              </div>
-            </div>
-            <div class="rpg-panel-content">
-              <div class="rpg-abilities-grid">
-                <% abilityData.forEach(function(a) { %>
-                  <div class="rpg-ability-card">
-                    <span class="label-small mb-1">
-                      <%= a.name %>
-                    </span>
-                    <input name="abilityScores[<%= a.name %>]" data-ability-key="<%= a.name %>"
-                      class="w-16 text-center rpg-ability-score bg-transparent border-none p-0 editable-input"
-                      type="number" value="<%= a.score %>" readonly min="1" max="30" oninput="recalculateDynamicStats()" />
-                    <div class="rpg-ability-mod" data-ability-mod="<%= a.name %>">
-                      <%= a.modStr %>
-                    </div>
-                  </div>
-                  <% }); %>
-              </div>
-            </div>
+      <main class="wrap">
+        <div class="vitals">
+          <div class="health">
+            <span>Hit points</span>
+            <div><input aria-label="Current hit points" type="number" name="currentHitPoints" value="<%= character.currentHitPoints %>" readonly> /
+            <input aria-label="Maximum hit points" type="number" name="maxHitPoints" value="<%= character.maxHitPoints %>" min="1" readonly></div>
+            <progress aria-label="Health" max="<%= character.maxHitPoints || 1 %>" value="<%= character.currentHitPoints %>"></progress>
           </div>
+          <div class="dice">
+            <label>Temp HP <input type="number" name="tempHitPoints" value="<%= character.tempHitPoints || 0 %>" readonly></label>
+            <div>Hit dice <b>
+                  <%= hitDieStr || '—' %>
+                  <% if (character.sidekick) { const side = character.sidekick; %>
+                    <small class="block"><%= side.dice %> base + <%= side.rolls.length %> from levels</small>
+                    <details><summary>Level rolls</summary><%= side.rolls.join(", ") %></details>
+                  <% } %>
 
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <!-- Saving Throws -->
-            <div class="rpg-panel">
-              <div class="rpg-panel-header">
-                <span class="rpg-header-font font-bold text-sm">Saving Throws</span>
-              </div>
-              <div class="rpg-panel-content space-y-1">
-                <% savingThrows.forEach(function(st) { %>
-                  <div class="skill-row">
-                    <div class="bubble <%= st.proficient ? 'filled' : '' %>" data-save="<%= st.name %>"
-                      onclick="toggleSaveBubble(this)"></div>
-                    <input type="checkbox" name="savingThrows[<%= st.name %>]" class="hidden" <%=st.proficient
-                      ? 'checked' : '' %>/>
-                    <span class="w-8 font-bold text-yellow-500 text-right mr-3" data-save-mod="<%= st.name %>">
-                      <%= st.modStr %>
-                    </span>
-                    <span class="text-gray-200">
-                      <%= st.label %>
-                    </span>
+            </b></div>
+          </div>
+          <% const stats = [
+            ['Armor class','armorClass',character.armorClass.calculate(),'M12 2L3 6v5c0 5 5 9 9 11 4-2 9-6 9-11V6Z'],
+            ['Initiative','initiative',character.initiative.calculate(),'M14 2L4 14h7l-1 8 10-12h-7Z'],
+            ['Speed','speed',character.speed.calculate(),'M2 8h12a3 3 0 1 0-3-3M4 12h15a3 3 0 1 1-3 3M2 16h6a3 3 0 1 1-3 3'],
+            ['Proficiency','proficiencyBonus',profBonusStr,'M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z'],
+            ['Passive perception','passivePerception',character.passivePerception ?? 10,'M1 12Q12 -3 23 12Q12 27 1 12ZM16 12a4 4 0 1 0-8 0 4 4 0 1 0 8 0']
+          ]; stats.forEach(([label,key,value,path])=>{ %>
+            <label>
+              <span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="<%= path %>"/></svg><%= label %></span>
+              <b><% if(key==='initiative' && value>=0){ %><i>+</i><% } %><input name="<%= key %>" type="<%= key==='proficiencyBonus'?'text':'number' %>" value="<%= value %>" readonly <%= key==='initiative'?'':'min=0' %>><% if(key==='speed'){ %><small> ft</small><% } %></b>
+            </label>
+          <% }); %>
+        </div>
+        <nav class="rpg-tabs no-print" aria-label="Character sections">
+          <% const sections = {'tab-attributes':'Overview','tab-inventory':'Inventory',...(spellData ? {'tab-spellbook':'Spells'} : {}),'tab-features':'Background','tab-custom':'Notes','tab-rules':'Rules & resources'};
+          Object.entries(sections).forEach(([id,label])=>{ %>
+            <button type="button" class="rpg-tab-btn" aria-controls="<%= id %>"><%= label %></button>
+          <% }); %>
+        </nav>
+        <section id="tab-attributes" class="rpg-tab-content active">
+          <div class="overview">
+            <div>
+              <div class="rpg-panel">
+                <div class="rpg-panel-header">
+                  <span class="rpg-header-font font-bold text-sm">Ability Scores</span>
+                  <div class="flex items-center gap-2">
+                    <button type="button" aria-label="Inspiration" aria-pressed="<%= !!character.inspiration %>" disabled id="inspiration-bubble" class="bubble <%= character.inspiration ? 'filled' : '' %>"
+                      onclick="toggleInspiration()"></button>
+                    <span class="label-small">Inspiration</span>
                   </div>
-                  <% }); %>
+                </div>
+                <div class="rpg-panel-content">
+                  <div class="rpg-abilities-grid">
+                    <% abilityData.forEach(function(a) { %>
+                      <div class="rpg-ability-card">
+                        <span class="label-small mb-1">
+                          <%= a.name %>
+                        </span>
+                        <input aria-label="<%= a.name %> score" name="abilityScores[<%= a.name %>]" data-ability-key="<%= a.name %>"
+                          class="w-16 text-center rpg-ability-score bg-transparent border-none p-0 editable-input"
+                          type="number" value="<%= a.score %>" readonly min="1" max="30" oninput="recalculateDynamicStats()" />
+                        <div class="rpg-ability-mod" data-ability-mod="<%= a.name %>">
+                          <%= a.modStr %>
+                        </div>
+                      </div>
+                      <% }); %>
+                  </div>
+                </div>
               </div>
-            </div>
+              <div class="rpg-panel">
+                <div class="rpg-panel-header">
+                  <span class="rpg-header-font font-bold text-sm">Saving Throws</span>
+                </div>
+                <div class="rpg-panel-content space-y-1">
+                  <% savingThrows.forEach(function(st) { %>
+                    <div class="skill-row">
+                      <button type="button" disabled aria-pressed="<%= !!st.proficient %>" aria-label="<%= st.label %> proficiency" class="bubble <%= st.proficient ? 'filled' : '' %>" data-save="<%= st.name %>"
+                        onclick="toggleSaveBubble(this)"></button>
+                      <input type="checkbox" name="savingThrows[<%= st.name %>]" class="hidden" <%=st.proficient
+                        ? 'checked' : '' %>/>
+                      <span class="w-8 font-bold text-yellow-500 text-right mr-3" data-save-mod="<%= st.name %>">
+                        <%= st.modStr %>
+                      </span>
+                      <span class="text-gray-200">
+                        <%= st.label %>
+                      </span>
+                    </div>
+                    <% }); %>
+                </div>
+              </div>
+              <% if (showCombat) { %>
+              <!-- Death Saves -->
+              <div class="border-t border-gray-800 pt-3">
+                <span class="label-small block text-center mb-2">Death Saves</span>
+                <div class="flex justify-between text-xs">
+                  <div class="flex items-center gap-1">
+                    <span class="text-gray-400">Successes:</span>
+                    <div class="bubble <%= character.deathSaveSuccess1 ? 'filled' : '' %>"
+                      onclick="toggleDeathSave(this, 'success1')"></div>
+                    <div class="bubble <%= character.deathSaveSuccess2 ? 'filled' : '' %>"
+                      onclick="toggleDeathSave(this, 'success2')"></div>
+                    <div class="bubble <%= character.deathSaveSuccess3 ? 'filled' : '' %>"
+                      onclick="toggleDeathSave(this, 'success3')"></div>
+                  </div>
+                  <div class="flex items-center gap-1">
+                    <span class="text-gray-400">Failures:</span>
+                    <div class="bubble <%= character.deathSaveFail1 ? 'filled' : '' %>"
+                      onclick="toggleDeathSave(this, 'fail1')"></div>
+                    <div class="bubble <%= character.deathSaveFail2 ? 'filled' : '' %>"
+                      onclick="toggleDeathSave(this, 'fail2')"></div>
+                    <div class="bubble <%= character.deathSaveFail3 ? 'filled' : '' %>"
+                      onclick="toggleDeathSave(this, 'fail3')"></div>
+                  </div>
+                </div>
+              </div>
+              <% } %>
 
-            <!-- Skills -->
-            <div class="rpg-panel">
-              <div class="rpg-panel-header">
-                <span class="rpg-header-font font-bold text-sm">Skills</span>
+            </div>
+            <div class="rpg-panel skills">
+              <div class="rpg-panel-header">Skills
+                <label><input type="checkbox" id="trained-only"> Proficient only</label>
               </div>
-              <div class="rpg-panel-content space-y-1 max-h-[400px] overflow-y-auto">
+              <div class="rpg-panel-content">
+                <div class="legend"><span>● Proficient</span> <span>◉ Expertise</span></div>
+                <small class="edit-only">Click a circle to cycle through proficiency levels.</small>
                 <% skills.forEach(function(sk) { %>
                   <div class="skill-row">
-                    <div class="bubble <%= sk.proficient ? 'filled' : '' %>" data-skill="<%= sk.name %>"
-                      onclick="toggleSkillBubble(this)"></div>
+                    <button type="button" disabled aria-label="<%= sk.label %> proficiency" aria-description="<%= sk.expertise ? 'Expertise' : sk.proficient ? 'Proficient' : 'Untrained' %>" class="bubble <%= sk.proficient ? 'filled' : '' %>" data-skill="<%= sk.name %>"
+                      onclick="toggleSkillBubble(this)"></button>
                     <input type="checkbox" name="skills[<%= sk.name %>]" value="1" class="hidden" <%=sk.proficient
                       ? 'checked' : '' %>/>
                     <input type="checkbox" name="skillExpertise[<%= sk.name %>]" value="1" class="hidden"
@@ -339,13 +205,62 @@
                     <span class="text-gray-200 flex-grow">
                       <%= sk.label %>
                     </span>
-                    <span class="text-gray-500 text-xs">(<%= sk.ability %>)</span>
+                    <span class="text-gray-500 text-xs"><%= sk.ability %></span>
                   </div>
                   <% }); %>
-            <!-- Custom Sections appended to Attributes Tab -->
-            <div id="custom-sections-attributes" class="space-y-6"></div>
+
+                <p id="no-training" hidden>No proficient skills.</p>
+              </div>
+            </div>
+            <div class="rpg-panel traits">
+              <div class="rpg-panel-header">Features & traits
+                <output id="trait-count" aria-label="Feature count"><%= features.length %></output>
+                <button type="button" class="edit-only" onclick="addFeature()">+ Add feature</button>
+              </div>
+              <div class="rpg-panel-content">
+                <input type="search" placeholder="Search features" aria-label="Search features" id="trait-filter">
+                <% if (character.pendingFeatureSelections.length) { %>
+                  <details class="mb-3 text-sm text-yellow-400">
+                    <summary>Feature choices · <%= character.pendingFeatureSelections.reduce((n, c) => n + (c.count || 1), 0) %> picks left</summary>
+                    <ul>
+                      <% character.pendingFeatureSelections.forEach(function(choice) { %>
+                        <li><%= choice.featureName %> · <%= choice.count || 1 %> left from <%= choice.source?.sourceName || "character creation" %>
+                          <% if (choice.selected?.length) { %> · Picked <%= choice.selected.join(", ") %><% } %>
+                        </li>
+                      <% }) %>
+                    </ul>
+                  </details>
+                <% } %>
+
+                <div id="features-list">
+                  <% features.forEach(function(f, idx) { %>
+                    <div class="feature-item" data-index="<%= idx %>" data-original="<%= f.id %>">
+
+                      <details>
+                        <summary><%= f.name %>
+                          <small><%= character.features[f.id].source?.sourceName || f.category %></small>
+                        </summary>
+                        <div class="feature-desc-preview"></div>
+                      </details>
+                      <div class="edit-only flex items-start justify-between gap-2 mb-1">
+                        <input type="text" name="features[<%= idx %>][name]" value="<%= f.name %>" readonly
+                          class="font-bold bg-transparent border-none p-0 text-sm text-yellow-500 editable-input"
+                          placeholder="Feature name" />
+                        <button type="button" aria-label="Remove feature" class="feature-delete" onclick="removeFeature('<%= idx %>')">&times;</button>
+                      </div>
+                      <textarea name="features[<%= idx %>][description]" readonly
+                        class="w-full bg-transparent border-none p-0 text-xs text-gray-300 resize-none editable-input"
+                        rows="2" placeholder="Description"><%= f.description %></textarea>
+                    </div>
+                    <% }); %>
+                </div>
+                <p id="no-features" hidden>No matching features.</p>
+              </div>
+            </div>
 
           </div>
+            <!-- Custom Sections appended to Attributes Tab -->
+            <div id="custom-sections-attributes" class="space-y-6"></div>
 
         </section>
 
@@ -374,6 +289,7 @@
             </div>
           </div>
 
+          <% if (showCombat) { %>
           <!-- Weapons & Attacks -->
           <div class="rpg-panel">
             <div class="rpg-panel-header">
@@ -392,9 +308,9 @@
                   <% weapons.forEach(function(w) { %>
                     <tr>
                       <td class="py-2 text-gray-200 font-semibold">
-                        <span class="rpg-tooltip-trigger" data-type="item" data-name="<%= w.name %>">
+                        <button type="button" class="rpg-tooltip-trigger" data-type="item" data-name="<%= w.name %>">
                           <%= w.name %>
-                        </span>
+                        </button>
                       </td>
                       <td class="py-2 text-center text-yellow-500 font-bold">
                         <%= w.atkBonusStr %>
@@ -414,18 +330,20 @@
             </div>
           </div>
 
+          <% } %>
+
           <!-- Equipment List -->
           <div class="rpg-panel">
             <div class="rpg-panel-header">
               <span class="rpg-header-font font-bold text-sm">Equipment & Gear</span>
-              <div class="equipment-add" id="add-equipment-btn" onclick="addEquipment()">+ Add Item</div>
+              <button type="button" class="equipment-add" id="add-equipment-btn" onclick="addEquipment()">+ Add Item</button>
             </div>
             <div class="rpg-panel-content">
               <div id="equipment-list" class="space-y-2 max-h-[300px] overflow-y-auto">
                 <% equipment.forEach(function(e, idx) { %>
                   <div class="equipment-item flex items-center justify-between gap-4" data-index="<%= idx %>" data-original="<%= idx %>">
                     <div class="flex items-center gap-2 flex-grow">
-                      <span class="equipment-delete" onclick="removeEquipment('<%= idx %>')">&times;</span>
+                      <button type="button" aria-label="Remove item" class="equipment-delete" onclick="removeEquipment('<%= idx %>')">&times;</button>
                       <input type="text" name="equipment[<%= idx %>][name]" value="<%= e.name %>" readonly
                         class="w-full bg-transparent border-none p-0 text-sm font-semibold text-gray-200 editable-input"
                         placeholder="Item name" />
@@ -454,44 +372,30 @@
         <!-- TAB 3: Biography & Features -->
         <section id="tab-features" class="rpg-tab-content space-y-6">
 
-          <!-- Features & Traits -->
           <div class="rpg-panel">
-            <div class="rpg-panel-header">
-              <span class="rpg-header-font font-bold text-sm">Features & Traits</span>
-              <div class="feature-add text-blue-400 cursor-pointer text-xs hover:underline" onclick="addFeature()">+ Add
-                Feature</div>
-            </div>
-            <div class="rpg-panel-content">
-              <% if (character.pendingFeatureSelections.length) { %>
-                <details class="mb-3 text-sm text-yellow-400">
-                  <summary>Unfinished choices · <%= character.pendingFeatureSelections.reduce((n, c) => n + (c.count || 1), 0) %> picks left</summary>
-                  <ul>
-                    <% character.pendingFeatureSelections.forEach(function(choice) { %>
-                      <li><%= choice.featureName %> · <%= choice.count || 1 %> left from <%= choice.source?.sourceName || "character creation" %>
-                        <% if (choice.selected?.length) { %> · Picked <%= choice.selected.join(", ") %><% } %>
-                      </li>
-                    <% }) %>
-                  </ul>
-                </details>
-              <% } %>
-              <div id="features-list" class="space-y-3 max-h-[350px] overflow-y-auto">
-                <% features.forEach(function(f, idx) { %>
-                  <div class="feature-item" data-index="<%= idx %>" data-original="<%= f.id %>">
-                    <div class="flex items-start justify-between gap-2 mb-1">
-                      <input type="text" name="features[<%= idx %>][name]" value="<%= f.name %>" readonly
-                        class="font-bold bg-transparent border-none p-0 text-sm text-yellow-500 editable-input"
-                        placeholder="Feature name" />
-                      <span class="feature-delete" onclick="removeFeature('<%= idx %>')">&times;</span>
-                    </div>
-                    <textarea name="features[<%= idx %>][description]" readonly
-                      class="w-full bg-transparent border-none p-0 text-xs text-gray-300 resize-none editable-input"
-                      rows="2" placeholder="Description"><%= f.description %></textarea>
-                  </div>
-                  <% }); %>
-              </div>
+            <div class="rpg-panel-header">Character details</div>
+            <div class="rpg-panel-content flex flex-wrap gap-4">
+              <label>Alignment
+                <select name="alignment"
+                  class="w-full bg-transparent border-none p-0 text-gray-200 font-semibold editable-input" disabled>
+                  <option value="">Unspecified</option>
+                  <% const alignments=["Lawful Good", "Neutral Good" , "Chaotic Good" , "Lawful Neutral"
+                    , "True Neutral" , "Chaotic Neutral" , "Lawful Evil" , "Neutral Evil" , "Chaotic Evil" ]; %>
+                    <% alignments.forEach(function(a) { %>
+                      <option value="<%= a %>" <%=character.alignment?.toLowerCase()===a.toLowerCase() ? 'selected' : '' %>><%= a %>
+                      </option>
+                      <% }); %>
+                </select>
+
+              </label>
+              <label>Experience
+                <input name="experience"
+                  class="w-full bg-transparent border-none p-0 text-gray-200 font-semibold editable-input" type="number"
+                  value="<%= character.experience %>" readonly min="0" />
+
+              </label>
             </div>
           </div>
-
           <!-- Other Proficiencies -->
           <div class="rpg-panel">
             <div class="rpg-panel-header">
@@ -554,8 +458,12 @@
         <% if (spellData) { %>
           <section id="tab-spellbook" class="rpg-tab-content space-y-6">
 
+            <% const hasSpellbook = Object.keys(character.spellbooks || {}).length > 0; %>
+            <% if (!hasSpellbook) { %>
+              <p class="view-only">No spells recorded. Edit the sheet to add a cantrip or spell.</p>
+            <% } %>
             <!-- Spellcasting Stats -->
-            <div class="rpg-panel">
+            <div class="rpg-panel <%= hasSpellbook ? '' : 'edit-only' %>">
               <div class="rpg-panel-header">
                 <span class="rpg-header-font font-bold text-sm">
                   <%= spellData.className %> Spellcasting
@@ -586,7 +494,7 @@
             </div>
 
             <!-- Spells Grid -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6 <%= hasSpellbook ? '' : 'edit-only' %>">
 
               <!-- Cantrips -->
               <div class="rpg-spell-level-section">
@@ -603,10 +511,10 @@
                       <div class="flex items-center gap-2 flex-grow">
                         <span class="spell-delete hidden cursor-pointer text-red-500 font-bold"
                           onclick="removeCantrip('<%= idx %>')">&times;</span>
-                        <span class="rpg-tooltip-trigger cantrip-name-preview" data-type="spell"
+                        <button type="button" class="rpg-tooltip-trigger cantrip-name-preview" data-type="spell"
                           data-name="<%= s.name %>" data-source="<%= s.source %>">
                           <%= s.name %>
-                        </span>
+                        </button>
                         <input type="text" name="cantrips[<%= idx %>][name]" value="<%= s.name %>" readonly
                           class="w-full bg-transparent border-none p-0 text-sm text-gray-200 editable-input hidden"
                           placeholder="Cantrip name" />
@@ -623,7 +531,7 @@
               <% [1, 2, 3, 4, 5, 6, 7, 8, 9].forEach(function(lvl) { %>
                 <% if (spellData.slots[lvl] || (spellData.spellsByLevel[lvl] && spellData.spellsByLevel[lvl].length> 0))
                   { %>
-                  <div class="rpg-spell-level-section">
+                  <div class="rpg-spell-level-section <%= !spellData.slots[lvl]?.max && !spellData.spellsByLevel[lvl]?.length ? 'edit-only' : '' %>">
                     <div class="rpg-spell-level-header">
                       <span>Level <%= lvl %> Spells</span>
                       <div class="flex items-center gap-2 text-xs">
@@ -649,11 +557,11 @@
                           <div class="flex items-center gap-2 flex-grow">
                             <span class="spell-delete hidden cursor-pointer text-red-500 font-bold"
                               onclick="removeSpell(this)">&times;</span>
-                            <div class="bubble spell-checkbox"></div>
-                            <span class="rpg-tooltip-trigger spell-name-preview" data-type="spell"
+
+                            <button type="button" class="rpg-tooltip-trigger spell-name-preview" data-type="spell"
                               data-name="<%= s.name %>" data-source="<%= s.source %>">
                               <%= s.name %>
-                            </span>
+                            </button>
                             <input type="text" name="spells[<%= lvl %>][<%= idx %>][name]" value="<%= s.name %>"
                               readonly
                               class="w-full bg-transparent border-none p-0 text-sm text-gray-200 editable-input hidden spell-name-input"
@@ -684,14 +592,15 @@
         <section id="tab-custom" class="rpg-tab-content space-y-6">
           <div class="rpg-panel p-4 flex flex-col md:flex-row justify-between items-center gap-4">
             <div>
-              <h3 class="rpg-header-font font-bold text-lg text-yellow-500">Custom Sections & Notes Studio</h3>
-              <p class="text-xs text-gray-400">Add customizable notes, dynamic tables, sticky cards, or highlight callouts to your character profile.</p>
+
+              <h3>Notes</h3>
+              <p class="text-sm view-only">Edit the sheet to add or change notes.</p>
             </div>
-            <div class="flex flex-wrap gap-2">
-              <button type="button" class="rpg-btn rpg-btn-secondary text-xs" onclick="addCustomSection('text')">+ Text Block</button>
-              <button type="button" class="rpg-btn rpg-btn-secondary text-xs" onclick="addCustomSection('table')">+ Dynamic Table</button>
+            <div class="edit-only flex flex-wrap gap-2">
+              <button type="button" class="rpg-btn rpg-btn-secondary text-xs" onclick="addCustomSection('text')">+ Text</button>
+              <button type="button" class="rpg-btn rpg-btn-secondary text-xs" onclick="addCustomSection('table')">+ Table</button>
               <button type="button" class="rpg-btn rpg-btn-secondary text-xs" onclick="addCustomSection('note')">+ Sticky Note</button>
-              <button type="button" class="rpg-btn rpg-btn-secondary text-xs" onclick="addCustomSection('highlight')">+ Highlight Callout</button>
+              <button type="button" class="rpg-btn rpg-btn-secondary text-xs" onclick="addCustomSection('highlight')">+ Highlight</button>
             </div>
           </div>
 
@@ -710,30 +619,22 @@
 
   </form>
 
-  <!-- Floating Sheet Customizer Button (Hidden until Edit Profile clicked) -->
-  <button type="button" id="customizer-toggle" class="customizer-floating-btn hidden no-print" title="Sheet Customizer Studio" onclick="toggleCustomizerDrawer()">
-    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"/>
-    </svg>
-    <span>Customize Sheet</span>
-  </button>
-
   <!-- Customizer Drawer Modal -->
   <div id="customizer-drawer" class="customizer-drawer hidden no-print">
     <div class="customizer-drawer-header">
-      <span class="rpg-header-font font-bold text-sm text-yellow-500">Sheet Personalization Studio</span>
+      <span class="rpg-header-font font-bold text-sm text-yellow-500">Customize sheet</span>
       <button type="button" class="text-gray-400 hover:text-white font-bold text-lg" onclick="toggleCustomizerDrawer()">&times;</button>
     </div>
     <div class="customizer-drawer-body space-y-4">
       <!-- Theme Selection -->
       <div>
-        <label class="label-small block mb-1">Color Theme Preset</label>
+        <label class="label-small block mb-1">Color theme</label>
         <select id="theme-selector" class="w-full bg-slate-800 border border-slate-700 text-white rounded p-2 text-sm" onchange="changeTheme(this.value)">
-          <option value="classic" <%= character.theme === 'classic' ? 'selected' : '' %>>📜 Classic Parchment & Warm Gold</option>
-          <option value="arcane" <%= character.theme === 'arcane' ? 'selected' : '' %>>🔮 Arcane Void & Neon Indigo</option>
-          <option value="emerald" <%= character.theme === 'emerald' ? 'selected' : '' %>>🌲 Ranger Grove & Forest Emerald</option>
-          <option value="crimson" <%= character.theme === 'crimson' ? 'selected' : '' %>>🩸 Crimson Blood & Dark Ruby</option>
-          <option value="obsidian" <%= character.theme === 'obsidian' ? 'selected' : '' %>>💀 Shadowfell & Obsidian Slate</option>
+          <option value="classic" <%= character.theme === 'classic' ? 'selected' : '' %>>Classic gold</option>
+          <option value="arcane" <%= character.theme === 'arcane' ? 'selected' : '' %>>Arcane</option>
+          <option value="emerald" <%= character.theme === 'emerald' ? 'selected' : '' %>>Emerald</option>
+          <option value="crimson" <%= character.theme === 'crimson' ? 'selected' : '' %>>Crimson</option>
+          <option value="obsidian" <%= character.theme === 'obsidian' ? 'selected' : '' %>>Obsidian</option>
         </select>
       </div>
 
@@ -742,27 +643,30 @@
         <label class="label-small block mb-1">Add Custom Section</label>
         <div class="grid grid-cols-2 gap-2 text-xs">
           <button type="button" class="rpg-btn rpg-btn-secondary" onclick="addCustomSection('text')">+ Text Notes</button>
-          <button type="button" class="rpg-btn rpg-btn-secondary" onclick="addCustomSection('table')">+ Grid Table</button>
-          <button type="button" class="rpg-btn rpg-btn-secondary" onclick="addCustomSection('note')">+ Sticky Card</button>
+          <button type="button" class="rpg-btn rpg-btn-secondary" onclick="addCustomSection('table')">+ Table</button>
+          <button type="button" class="rpg-btn rpg-btn-secondary" onclick="addCustomSection('note')">+ Sticky note</button>
           <button type="button" class="rpg-btn rpg-btn-secondary" onclick="addCustomSection('highlight')">+ Highlight</button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Tooltip Container -->
-  <div id="rpg-tooltip" class="rpg-tooltip hidden"></div>
+  <dialog id="reference" aria-label="Rules reference">
+    <form method="dialog"><button aria-label="Close reference">Close ×</button></form>
+    <div id="rpg-tooltip" aria-live="polite"></div>
+  </dialog>
 
   <!-- Global variables for character.js -->
   <script>
     window.characterId = "<%= character.id %>";
     window.characterName = document.querySelector('[name="name"]').value;
+    window.characterRuleset = "<%= character.revised ? 2024 : 2014 %>";
     window.characterRevision = <%= character.revision %>;
     window.initialEquipmentCount = parseInt("<%= (equipment || []).length %>") || 0;
     window.initialFeatureCount = parseInt("<%= (features || []).length %>") || 0;
     window.initialCustomSections = <%- JSON.stringify(character.customSections || []).replace(/</g, "\\u003c") %>;
     window.proficiencyBonus = <%= profBonus %>;
-    window.spellcastingAbilityKey = "<%= spellData.rawAbility %>".toLowerCase();
+    window.spellcastingAbilityKey = "<%= spellData?.rawAbility || "" %>".toLowerCase();
   </script>
   <script type="module">
     import { Tags, Parser } from '/utils/parser.js';

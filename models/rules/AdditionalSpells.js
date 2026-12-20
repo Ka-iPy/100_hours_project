@@ -1,3 +1,4 @@
+import { revisedPublication } from "./Publications.js";
 import { classList, preferSpell } from "./SpellCatalog.js";
 
 // Decode 5etools additionalSpells once for both the choice UI and the builder.
@@ -5,10 +6,15 @@ import { classList, preferSpell } from "./SpellCatalog.js";
 const abilityNames = ["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"];
 export const abilityName = code => code && abilityNames.find(name => name.startsWith(code));
 
-export function spellReference(loader, text) {
+export function spellReference(loader, text, revised = false) {
   const [ref, flag] = text.split("#");
   const [name, source = "PHB"] = ref.split("|");
-  const spell = loader?.getSpell(name.trim(), source.toUpperCase());
+  let spell = loader?.getSpell(name.trim(), source.toUpperCase());
+  // Imported origins and subclasses may still reference the original printing.
+  if (revised && spell && !revisedPublication(spell)) {
+    const updated = loader.getSpell(spell.name, "XPHB");
+    if (updated?.source === "XPHB") spell = updated;
+  }
   return { spell, name: spell?.name ?? name, source: spell?.source ?? source, level: spell?.level ?? 0,
     school: spell?.school, castLevel: /^\d+$/.test(flag) ? Number(flag) : undefined };
 }
@@ -26,7 +32,7 @@ function parts(query) {
 const queryCache = new WeakMap();
 export function spellQuery(loader, filter, revised = false) {
   if (!loader) return [];
-  if (filter?.from) return filter.from.map(ref => spellReference(loader, ref).spell).filter(Boolean);
+  if (filter?.from) return filter.from.map(ref => spellReference(loader, ref, revised).spell).filter(Boolean);
   if (typeof filter !== "string") return [];
   if (!queryCache.has(loader)) queryCache.set(loader, new Map());
   const cache = queryCache.get(loader);
@@ -41,11 +47,15 @@ export function spellQuery(loader, filter, revised = false) {
   const allowed = classes && new Set(classes.flatMap(name => classList(loader, name, revised ? "XPHB" : "PHB")));
   const byName = new Map();
   for (const s of loader.getSpells()) {
+    // A revised printing can change school, level or ritual status. Discard
+    // superseded printings before testing those properties.
+    if (revised && !sources && !classes && !revisedPublication(s) &&
+        loader.getSpell(s.name, "XPHB")?.source === "XPHB") continue;
     if (levels && !levels.includes(s.level) || schools && !schools.includes(s.school.toLowerCase()) ||
         ritual && !s.meta?.ritual) continue;
     if (classes && !allowed.has(s)) continue;
     if (sources && !sources.includes(s.source.toLowerCase())) continue;
-    if (!revised && s.source === "XPHB") continue;
+    if (!revised && revisedPublication(s)) continue;
     if (preferSpell(byName.get(s.name), s, revised)) byName.set(s.name, s);
   }
   const options = [...byName.values()].sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
