@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { searchSpells } from "./public/js/spell_search.js";
+import { findSpellPrinting, searchSpells } from "./public/js/spell_search.js";
 
 const spells = [
   { name: "Delayed Blast Fireball" },
@@ -23,4 +23,10 @@ assert.equal(find("arrow ac")[0], spells[4]);
 assert.equal(find("sheild")[0], spells[5]);
 assert.deepEqual(find("xyzxyz"), []);
 assert.deepEqual(searchSpells([spells[3]], "fierball"), [spells[3]]);
+const link = { name: "fireball", ruleset: "2024" };
+assert.equal(findSpellPrinting(spells, link), spells[3]);
+assert.equal(findSpellPrinting(spells, { ...link, ruleset: "2014" }), spells[2]);
+assert.equal(findSpellPrinting(spells, { ...link, source: " phb " }), spells[2]);
+assert.equal(findSpellPrinting(spells, { ...link, source: "XGE" }), undefined);
+assert.equal(findSpellPrinting(spells, { ...link, name: "fierball" }), undefined);
 console.log("Spell search ranking, fuzzy matches and separate printings passed.");

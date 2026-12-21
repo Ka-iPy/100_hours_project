@@ -1,15 +1,13 @@
 <%- include('partials/header') %>
-
-    <main class="landing-page">
-        <div class="landing-hero">
-            <div class="obsidian-tag" style="margin-bottom: 12px; font-size: 0.85rem;">#dnd5e #character-vault</div>
-            <h1>D&D 5e Character Vault</h1>
-            <p class="landing-subtitle">A minimalist markdown workspace for forging, tracking, and exploring your heroes.</p>
-            <div class="landing-actions" style="margin-top: 20px;">
-                <a href="/login" class="rpg-btn rpg-btn-primary"><span>🔒</span> Access Vault (Login)</a>
-                <a href="/signup" class="rpg-btn rpg-btn-secondary"><span>📝</span> Create Account</a>
-            </div>
-        </div>
-    </main>
-
-    <%- include('partials/footer') %>
+<main class="gateway">
+  <div>
+    <div class="kicker"><img src="/images/vault.svg" width="46" alt=""> Dungeons &amp; Dragons · 5e</div>
+    <h1>Character<br>Vault</h1>
+    <p>Build your hero, manage your character sheet, and look up spells at the table.</p>
+    <nav>
+      <a class="rpg-btn rpg-btn-primary" href="/login">Sign in →</a>
+      <a class="rpg-btn rpg-btn-secondary" href="/signup">Create account</a>
+    </nav>
+  </div>
+</main>
+<%- include('partials/footer') %>

@@ -68,6 +68,12 @@ try {
   assert.ok(!Object.hasOwn(edited.encounter.sheetEdits.skills, "arcana"));
   assert.equal(edited.getFeature("Spellcasting").displayName, "My spells");
   assert.equal(edited.getFeature("Spellcasting").description, "Annotated");
+  const savedCreator = await request("getCharacterSources");
+  const searchPreview = await request("previewCharacter", {
+    ...savedCreator.inputs, advanceId: id, revision: savedCreator.revision,
+  });
+  assert.ok(searchPreview.grantedFeatures.some(f => f.name === "Travel notes" && f.source === "Character sheet"));
+  assert.ok(searchPreview.grantedFeatures.some(f => f.name === "My spells" && f.description === "Annotated"));
   const up = await advance(2);
   assert.equal(up.currentHitPoints, up.maxHitPoints - 4);
   assert.equal(up.maxHitPoints, original + 3 + 4 + up.abilityScores.getModifier("constitution"));

@@ -1,5 +1,6 @@
+import { setupCardEffects } from "./spell_card_effects.js";
 import { schoolSigil } from "./school_sigils.js";
-import { searchSpells } from "./spell_search.js";
+import { findSpellPrinting, searchSpells } from "./spell_search.js";
 import { Tags, Parser } from "/utils/parser.js";
 import { formatEntries } from "/utils/featureSelectability.js";
 
@@ -14,11 +15,12 @@ const source = byId("filter-source");
 const profession = byId("filter-class");
 const stage = byId("stage");
 const reader = byId("reader");
-const detail = byId("detail");
 const reference = byId("reference");
 const mobile = matchMedia("(max-width: 760px)");
 const pageSize = 4;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const stopCardEffects = setupCardEffects(stage, reducedMotion);
+book.addEventListener("close", stopCardEffects);
 let catalog;
 let loading = false;
 let results = [];
@@ -204,6 +206,7 @@ function dimensions() {
 }
 
 function buildBook() {
+    stopCardEffects();
     if (flipbook) {
         flipbook.turn("stop").turn("destroy");
         flipbook.remove();
@@ -228,6 +231,7 @@ function buildBook() {
                     event.preventDefault();
                 }
             },
+            turning: stopCardEffects,
             missing(event, numbers) {
                 for (const number of numbers) flipbook.turn("addPage", makePage(number, last), number);
             },
@@ -299,26 +303,36 @@ window.navigateToSpell = name => {
 };
 
 function showSpellDetail(spell) {
-    reader.dataset.school = spell.school?.toLowerCase() || "";
+    stopCardEffects();
     const ruleset = edition.value || (spell.editions["2024"] && !spell.editions["2014"] ? "2024" : "2014");
+    renderSpell(reader, spell, ruleset);
+    reader.showModal();
+    reader.scrollTop = 0;
+}
+
+function renderSpell(dialog, spell, ruleset) {
+    const detail = dialog.querySelector("article");
+    dialog.dataset.school = spell.school?.toLowerCase() || "";
+    const memberships = dialog === reader ? classes(spell) : spell.editions[ruleset] ?? spell.classes;
+    const source = spell.source === "XPHB" ? "Player’s Handbook (2024)" : spell.sourceFull || spell.source;
     const info = element("dl");
     for (const [key, value] of [
         ["Casting time", spell.castingTime], ["Range", spell.range],
         ["Components", spell.components], ["Duration", spell.duration],
-        ["Classes", classes(spell).map(capitalize).join(", ")], ["Source", spell.sourceFull || spell.source]
+        ["Classes", memberships.map(capitalize).join(", ")], ["Source", source]
     ]) {
         if (value) info.append(element("dt", key), element("dd", Tags.stripTags(value)));
     }
     const title = element("h3", spell.name);
-    title.id = "sb-name";
+    title.id = dialog.getAttribute("aria-labelledby");
     detail.replaceChildren(glyph(spell.school), title, element("p", spell.type, "sb-type"), info);
-    appendText(detail, spell.description, ruleset);
+    // Only the main reader opens references. Keep the secondary view a single step back.
+    const links = dialog === reader ? ruleset : null;
+    appendText(detail, spell.description, links);
     if (spell.higherLevels) {
         detail.append(element("h4", "At higher levels"));
-        appendText(detail, spell.higherLevels, ruleset);
+        appendText(detail, spell.higherLevels, links);
     }
-    reader.showModal();
-    reader.scrollTop = 0;
 }
 
 const references = new Set(["spell", "item", "feat", "condition", "class", "race", "action", "sense", "skill"]);
@@ -330,7 +344,7 @@ function appendText(parent, text, ruleset) {
             paragraph.append(line.slice(cursor, match.index));
             const type = match[1].toLowerCase();
             const [name, source = "", label] = match[2].split("|");
-            if (references.has(type)) {
+            if (ruleset && references.has(type)) {
                 const button = element("button", label || name, "sb-link");
                 button.onclick = () => lookup({ type, name, source, ruleset });
                 paragraph.append(button);
@@ -345,9 +359,22 @@ function appendText(parent, text, ruleset) {
 }
 
 async function lookup(params) {
-    const content = reference.querySelector("div");
-    byId("reference-title").textContent = params.name;
-    content.textContent = "Loading…";
+    // Use the specified printing, even if a search filter currently hides it.
+    if (params.type === "spell") {
+        const spell = findSpellPrinting(catalog, params);
+        if (spell) {
+            renderSpell(reference, spell, params.ruleset);
+            reference.showModal();
+            reference.scrollTop = 0;
+            return;
+        }
+    }
+
+    delete reference.dataset.school;
+    const title = element("h3", params.name);
+    title.id = "sb-reference-title";
+    const content = element("div", "Loading…");
+    reference.querySelector("article").replaceChildren(title, content);
     const controller = new AbortController();
     reference.addEventListener("close", () => controller.abort(), { once: true });
     reference.showModal();
@@ -356,6 +383,14 @@ async function lookup(params) {
         const response = await fetch("/api/lookup?" + new URLSearchParams(params), { signal: controller.signal });
         if (!response.ok) throw new Error(response.statusText);
         const data = await response.json();
+        // An unqualified link can resolve to a supplement through the server's lookup.
+        if (params.type === "spell") {
+            const spell = findSpellPrinting(catalog, data);
+            if (spell) {
+                renderSpell(reference, spell, params.ruleset);
+                return;
+            }
+        }
         const meta = params.type === "spell" ? [Parser.spTimeListToFull(data.time, data.meta),
             Parser.spRangeToFull(data.range), Parser.spDurationToFull(data.duration, { isPlainText: true })] : [];
         const description = data.description || formatEntries(data.entries);

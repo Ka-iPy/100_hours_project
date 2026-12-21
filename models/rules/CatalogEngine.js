@@ -11,6 +11,7 @@ import { catalog } from "./Coverage.js";
 import { prerequisites } from "./PrerequisiteEngine.js";
 import { bounded, invalid } from "./ConditionEngine.js";
 import { formatEntries } from "../../utils/featureSelectability.js";
+import { Tags } from "../../utils/parser.js";
 
 const cache = new WeakMap();
 
@@ -68,7 +69,7 @@ export function describeRule(record, char, loader) {
   const raw = formatEntries([entity.entries, entity.entry, entity.items, entity.entriesHigherLevel, entity.text]);
   const attributes = Object.entries(entity).filter(([key]) => !["name","source","entries","entry","items","entriesHigherLevel","text","fluff"].includes(key));
   const summary = attributes.map(([key,value]) => key + " · " + JSON.stringify(value)).join("\n");
-  const text = (raw || summary || "See " + row.parent + " in " + row.source).replace(/\{@\w+ ([^{}]+)\}/g, (_, tag) => tag.split("|")[2] || tag.split("|")[0]);
+  const text = Tags.stripTags(raw || summary || "See " + row.parent + " in " + row.source);
   const requirement = entity.prerequisite || parent.prerequisite;
   const test = prerequisites(char, requirement, { loader, campaigns: char.encounter.campaigns,
     renown: char.encounter.renown, warlockCantrips: new Set(char.spellbooks.Warlock?.cantripsKnown.map(s => s.name)) });

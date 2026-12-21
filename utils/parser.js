@@ -56,20 +56,43 @@ const VetoolsConfig = {
 	},
 };
 
+// Tags whose display text override is not in pipe index 2.
+const TAG_LABEL_INDEX = {
+	quickref: 4,
+	card: 3,
+	deity: 3,
+	subclass: 4,
+	classfeature: 5,
+	subclassfeature: 7,
+};
+const TAG_FIRST_PART_ONLY = new Set(["book", "adventure", "area", "filter", "link", "5etools"]);
+
 const Renderer = {
 	get: () => Renderer,
 	stripTags: (str) => Renderer._renderPlain(str),
 	_renderPlain: (str) => {
 		if (typeof str !== "string") return str;
-		return str.replace(/\{@([a-zA-Z0-9_:]+)\s+([^}]+)\}/g, (raw, tag, content) => {
-			const parts = content.split("|");
-			const tagName = tag.toLowerCase();
-			if (tagName === "dc") return `DC ${parts[0]}`;
-			if (tagName === "chance") return `${parts[0]}%`;
-			if (tagName === "filter" || tagName === "dice" || tagName === "damage") return parts[0] ? parts[0].trim() : raw;
-			if (parts.length >= 3 && parts[2].trim() && !parts[2].includes("=")) return parts[2].trim();
-			return parts[0] ? parts[0].trim() : raw;
-		});
+		let out = str;
+		// Resolve innermost tags first so nested tags like {@note ... {@filter ...}} render cleanly.
+		for (let i = 0; i < 5; i++) {
+			const next = out.replace(/\{@([a-zA-Z0-9_:]+)\s+([^{}]+)\}/g, (raw, tag, content) => {
+				const parts = content.split("|");
+				const tagName = tag.toLowerCase();
+				const first = parts[0] ? parts[0].trim() : "";
+				if (tagName === "dc") return `DC ${parts[0]}`;
+				if (tagName === "chance") return `${parts[0]}%`;
+				if (tagName === "dice" || tagName === "damage" || TAG_FIRST_PART_ONLY.has(tagName)) {
+					return first || raw;
+				}
+				const labelIdx = Object.hasOwn(TAG_LABEL_INDEX, tagName) ? TAG_LABEL_INDEX[tagName] : 2;
+				const label = parts[labelIdx] ? parts[labelIdx].trim() : "";
+				if (label && !label.includes("=")) return label;
+				return first || raw;
+			});
+			if (next === out) break;
+			out = next;
+		}
+		return out;
 	},
 	render: (str) => Renderer._renderPlain(str),
 	spell: {

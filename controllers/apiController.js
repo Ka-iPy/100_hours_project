@@ -5,8 +5,8 @@ import { classList, spellClasses } from "../models/rules/SpellCatalog.js";
 import SpellListResolver from "../models/SpellListResolver.js";
 import { gearDisplay, gearPlan } from "../models/rules/StartingGear.js";
 import { revisedPublication } from "../models/rules/Publications.js";
-import { formatEntries } from "../utils/featureSelectability.js";
-import { Parser } from "../utils/parser.js";
+import { formatEntries, grantedFeatures } from "../utils/featureSelectability.js";
+import { Parser, Tags } from "../utils/parser.js";
 
 const validCollections = [
   "races",
@@ -19,6 +19,30 @@ const validCollections = [
   "items",
   "optionalFeatures",
 ];
+
+// Resolve one printing on demand. The full catalog is too large to embed in every wizard.
+export function getClassFeatures(req, res) {
+  const { name, source, className, classSource, variant } = req.query;
+  const subclass = className !== undefined || classSource !== undefined;
+  const catalog = subclass ? loader.getSubclasses() : loader.getClasses();
+  const entity = catalog.find(row => row.name === name && row.source === source &&
+    (!subclass || (row.className === className && row.classSource === classSource)));
+  if (!entity) return res.status(404).json({ error: "Class or subclass not found." });
+
+  const records = subclass
+    ? loader.getSubclassFeaturesUpToLevel(className, classSource, name, source, 20)
+    : loader.getClassFeaturesUpToLevel(name, source, 20);
+  const features = grantedFeatures(records, [variant].flat().filter(Boolean));
+  const result = [];
+  for (const feature of features) {
+    // Some introductions also include the complete text of sibling features.
+    const entries = feature.entries.filter(entry => !entry?.className ||
+      !features.some(other => other !== feature && other.name === entry.name && other.level === entry.level));
+    const description = Tags.stripTags(formatEntries(entries)).trim();
+    if (description) result.push({ name: feature.name, level: feature.level, source: feature.source, description });
+  }
+  return res.json(result);
+}
 
 export function getCollection(req, res) {
   const { collection } = req.params;

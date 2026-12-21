@@ -1,2 +1,9 @@
-<h1>Error</h1>
-<p><%= message %></p>
+<%- include('partials/header', {title:'Error'}) %>
+<main class="gateway">
+  <div>
+    <h1 class="gateway-title">Something went wrong</h1>
+    <p><%= message %></p>
+    <a class="rpg-btn rpg-btn-primary" href="/">Return home</a>
+  </div>
+</main>
+<%- include('partials/footer') %>

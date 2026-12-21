@@ -18,7 +18,13 @@ Select a category counter to jump to its next open group. A group applies when i
 
 In **Scores & Features**, assigning a standard array score swaps the two affected abilities. Switching score modes remembers each allocation while the wizard is open. Only the active allocation is saved.
 
-In **Background**, expand **Campaign options** to browse secrets, gifts and background features. **Read** opens the description in place. Oracle and Pious reveal the Theros piety field. Iconoclast excludes both.
+In **Background**, search by name, skill, feat, setting or book. Expand **Secrets, gifts & background features** to search those options separately. **Read** opens the description in place. Oracle and Pious reveal the Theros piety field. Iconoclast excludes both.
+
+When a background or feat needs a setting, use the prompt to enable its rules. You can turn them off in **Background**. Enabling Eberron also reveals the Dragonmarked House renown field.
+
+In **Scores & Features** and **Review**, search by feature, option, class or book. Combine terms such as `skills perception` to narrow the results. Select a matching button to fill a choice, or open a granted feature to read it. Unavailable feats show their prerequisites. Press **Escape** in the search field to show everything again.
+
+Try `Human Draconic` or `Acolyte Aquan` to find a language for a specific choice. Open picks include the language catalog and named dialects. For choices that default to standard languages, the creator marks additional options **DM approval**. Confirm those choices with your DM. The 2024 starting pair and features that name a specific list still use their own lists.
 
 To create a sidekick, enable the option in step 1, choose a creature in step 2 and pick an eligible class in step 3. The creature supplies the starting scores and equipment. The preview estimates the hit points for new levels. Saving rolls those Hit Dice once and preserves the rolls on advancement.
 

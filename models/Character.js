@@ -660,6 +660,7 @@ export class Character {
     this.exhaustion = 0;
     this.revised = false;
     this.featureSelections = {};
+    this.tableSelections = {};
     this.expandedSpells = [];
     this.traitGrants = [];
     this.toolExpertise = [];
@@ -1009,6 +1010,7 @@ export class Character {
       exhaustion: this.exhaustion,
       revised: this.revised,
       featureSelections: this.featureSelections,
+      tableSelections: this.tableSelections,
       expandedSpells: this.expandedSpells,
       traitGrants: this.traitGrants,
       toolExpertise: this.toolExpertise,
@@ -1089,6 +1091,7 @@ export class Character {
     char.exhaustion = json.exhaustion || 0;
     char.revised = json.revised ?? (["XPHB", "EFA"].includes(char.classes[0]?.classSource));
     char.featureSelections = json.featureSelections || {};
+    char.tableSelections = json.tableSelections || {};
     char.expandedSpells = json.expandedSpells || [];
     for (const key of ["traitGrants", "toolExpertise"]) {
       char[key] = (json[key] || []).map(row => ({ ...row, source: SourceReference.fromJSON(row.source) }));

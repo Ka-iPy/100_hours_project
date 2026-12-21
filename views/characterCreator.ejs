@@ -1,6 +1,7 @@
-<%- include('partials/header.ejs') %>
+<%- include('partials/header.ejs', {title:'Hero builder'}) %>
 
 <link rel="stylesheet" href="/styles/creator-choices.css">
+<link rel="stylesheet" href="/styles/creation-tables.css">
 <main class="creator-page">
   <form id="characterForm" action="/createCharacter" method="POST" class="creator-wizard-layout">
 
@@ -8,7 +9,7 @@
     <aside class="creator-stepper-col">
       <div class="creator-stepper-panel">
         <div class="stepper-header">
-          <h2 class="stepper-title">Hero Builder</h2>
+          <h2 class="stepper-title"><img src="/images/vault.svg" width="30" alt="">Hero builder</h2>
           <p class="stepper-subtitle">Create your hero step-by-step</p>
           <div class="stepper-progress-container">
             <div class="stepper-progress-bar-bg">
@@ -18,11 +19,11 @@
           </div>
         </div>
 
-        <nav class="stepper-nav">
+        <nav class="stepper-nav" aria-label="Character creation steps">
           <button type="button" class="stepper-step-btn active" data-step="1" onclick="goToStep(1)">
             <span class="step-num-badge">1</span>
             <div class="step-label-container">
-              <span class="step-label-title">Ruleset & Core</span>
+              <span class="step-label-title">Basics</span>
               <span class="step-label-desc">Name & preferences</span>
             </div>
           </button>
@@ -79,19 +80,19 @@
       </div>
     </aside>
 
-    <!-- MIDDLE SECTION: Active Step Content Flanked by Full-Height Vertical Nav Buttons -->
+    <!-- Active step and persistent footer controls -->
     <div class="creator-middle-section">
-      <!-- Left Side Prev Button -->
       <button type="button" id="wizard-btn-back" class="creator-side-nav-btn btn-prev" onclick="prevStep()" disabled title="Previous Step">
-        <span class="nav-btn-icon">◀</span>
-        <span class="nav-btn-label">PREV</span>
+        <span class="nav-btn-icon">←</span>
+        <span class="nav-btn-label">Back</span>
       </button>
 
       <!-- Main Content Panel -->
-      <main class="creator-main-panel">
+      <section class="creator-main-panel">
         <div class="creator-main-header">
-          <h2 id="wizard-step-title" class="creator-step-title">1. Ruleset & Basic Info</h2>
+          <h2 id="wizard-step-title" class="creator-step-title">Character basics</h2>
           <span id="wizard-step-indicator" class="label-small">Step 1 / 8</span>
+          <a id="creator-exit" href="/hall" title="Exit to the Hall"><span aria-hidden="true">×</span> Exit</a>
         </div>
 
         <div id="creator-status" hidden role="status"></div>
@@ -104,11 +105,11 @@
           <!-- STEP 1: Basic Info -->
           <div id="step-panel-1" class="wizard-step-panel">
             <div class="creator-field mb-4">
-              <label for="name" class="font-bold block mb-1 text-gray-200">Character Name</label>
+              <label for="name" class="font-bold block mb-1 text-gray-200">Character name</label>
               <input type="text" id="name" name="name" class="w-full bg-slate-900 border border-slate-700 text-white rounded p-3" placeholder="Enter hero's name..." required>
             </div>
             <div class="creator-field">
-              <label for="ruleset" class="font-bold block mb-1 text-gray-200">Edition / Ruleset Preference</label>
+              <label for="ruleset" class="font-bold block mb-1 text-gray-200">Rules edition</label>
               <select id="ruleset" class="w-full bg-slate-900 border border-slate-700 text-white rounded p-3">
                 <option value="2014">5e · 2014 rules</option>
                 <option value="2024">5.5e · 2024 rules</option>
@@ -134,15 +135,16 @@
               <div id="creature-profile" aria-live="polite"></div>
             </div>
             <div id="origin-picker">
-            <!-- Subrace Container at Top (Sticky) -->
             <div id="subraceContainer" class="sticky -top-5 z-20 mb-3 p-3 bg-slate-900/95 backdrop-blur-md rounded-xl border border-yellow-500/50 shadow-xl hidden">
-              <label for="subrace" class="font-bold block mb-1 text-yellow-500 text-xs uppercase tracking-wider">Select Subrace / Heritage Choice</label>
+              <label for="subrace" class="font-bold block mb-1 text-yellow-500 text-xs uppercase tracking-wider">Heritage</label>
               <select id="subrace" name="subrace" class="w-full bg-slate-800 border border-slate-700 text-white rounded p-2 text-sm focus:border-yellow-500 focus:ring-1 focus:ring-yellow-500" onchange="onSubraceChange()">
                 <option value="">None</option>
               </select>
             </div>
-            <div class="mb-4">
-              <input type="text" id="race-search" class="w-full bg-slate-900 border border-slate-700 text-white rounded px-3 py-2 text-sm" placeholder="Search species, heritage or book (e.g. Variant Human, High Elf)…" oninput="filterRaces(this.value)">
+            <div class="creator-filter">
+              <label for="race-search">Race</label>
+              <output for="race-search"></output>
+              <input type="search" id="race-search" placeholder="Search races, traits or books" aria-controls="race-cards-grid">
               <input type="hidden" id="race" name="race" required>
             </div>
             <p id="heritage-info" class="choice-description" aria-live="polite"></p>
@@ -179,6 +181,11 @@
             </label>
             <div id="advancement" class="choice-group"></div>
             <input type="hidden" id="className" name="className" required>
+            <div class="creator-filter">
+              <label for="class-search">Class</label>
+              <output for="class-search"></output>
+              <input id="class-search" type="search" placeholder="Search classes, saves or books" aria-controls="class-cards-grid">
+            </div>
             <div id="class-cards-grid" class="creator-cards-grid pr-1">
               <!-- Dynamically rendered class cards -->
             </div>
@@ -194,33 +201,38 @@
                 <% }) %>
               </select>
             </div>
-            <div class="choice-group">
-              <label>Campaign <select id="campaign"><option value="">Unspecified</option>
-                <% for(const campaign of ["Eberron","Dragonlance","Planescape"]) { %><option><%= campaign %></option><% } %>
-              </select></label>
-              <label>Dragonmarked House renown <input type="number" id="renown" min="0" placeholder="Unknown"></label>
-            </div>
             <p id="sidekick-background" class="choice-group hidden">Your creature provides the starting proficiencies and traits. Choose additional training on the next step.</p>
             <div id="background-picker">
             <input type="hidden" id="background" name="background" required>
+            <div class="creator-filter">
+              <label for="background-search">Background</label>
+              <output for="background-search"></output>
+              <input id="background-search" type="search" placeholder="Search backgrounds, skills, feats or books" aria-controls="background-cards-grid">
+            </div>
             <div id="background-cards-grid" class="creator-cards-grid max-h-[300px] overflow-y-auto pr-1 mb-4">
               <!-- Dynamically rendered background cards -->
             </div>
+            <div id="setting-rules" class="choice-group" hidden>
+              <div id="setting-actions"></div>
+              <label id="renown-field" hidden>Dragonmarked House renown <input type="number" id="renown" min="0" placeholder="Unknown" disabled></label>
+            </div>
 
             <details class="choice-group">
-              <summary id="option-summary">Campaign options · none</summary>
-              <p>Choose the secrets, gifts or replacement features granted by your campaign. Check their prerequisites in the next step.</p>
+              <summary id="option-summary">Secrets, gifts &amp; background features</summary>
+              <div class="creator-filter">
+                <label for="option-search">Optional features</label>
+                <output for="option-search"></output>
+                <input id="option-search" type="search" placeholder="Search secrets, gifts, features or books" aria-controls="campaign-options">
+              </div>
               <label id="piety-field" hidden>Theros piety <input type="number" id="piety" min="0" max="1000000" placeholder="Starting score"></label>
               <div id="campaign-options"></div>
             </details>
             <p id="feat-guide" hidden>Origin feats and class feat slots appear in Scores &amp; Features.</p>
             <div id="extra-feats" class="p-4 bg-slate-900/60 rounded-xl border border-slate-800">
-              <div class="flex justify-between items-center mb-2">
-                <label class="font-bold text-yellow-500 text-sm">Extra feats (custom, no limit)</label>
-                <span id="feat-counter" class="text-xs text-gray-400 font-semibold">0 selected</span>
-              </div>
-              <div class="mb-3">
-                <input type="text" id="feat-search" class="w-full bg-slate-800 border border-slate-700 text-white rounded px-3 py-1.5 text-xs" placeholder="Search feats (e.g., Alert, Magic Initiate, Tough)..." oninput="filterFeats(this.value)">
+              <div class="creator-filter">
+                <label for="feat-search">Extra feats (custom, no limit) · <span id="feat-counter">0 selected</span></label>
+                <output for="feat-search"></output>
+                <input type="search" id="feat-search" placeholder="Search feats, settings or books" aria-controls="feat-cards-grid">
               </div>
               <div id="feat-cards-grid" class="creator-cards-grid max-h-[220px] overflow-y-auto pr-1">
                 <!-- Dynamically rendered feat cards -->
@@ -231,11 +243,17 @@
 
           <!-- STEP 5: Ability Scores (Point Buy, Standard Array, Manual) -->
           <div id="step-panel-5" class="wizard-step-panel hidden">
+            <div class="creator-filter feature-filter" hidden>
+              <label for="feature-search">Search features</label>
+              <output for="feature-search"></output>
+              <input id="feature-search" type="search" placeholder="Feature, feat, skill or option" aria-controls="feature-picker">
+            </div>
+            <div class="feature-overview">
             <p id="sidekick-stats" class="choice-group hidden">Base scores come from your creature. Level improvements are included in the bonuses below.</p>
             <div id="score-modes" class="flex gap-2 mb-4">
-              <button type="button" class="rpg-btn rpg-btn-secondary text-xs active" id="btn-mode-pointbuy" onclick="setAbilityMode('pointbuy')">Point Buy (27 pts)</button>
-              <button type="button" class="rpg-btn rpg-btn-secondary text-xs" id="btn-mode-array" onclick="setAbilityMode('array')">Standard Array</button>
-              <button type="button" class="rpg-btn rpg-btn-secondary text-xs" id="btn-mode-manual" onclick="setAbilityMode('manual')">Manual Roll</button>
+              <button type="button" class="rpg-btn rpg-btn-secondary text-xs active" id="btn-mode-pointbuy" onclick="setAbilityMode('pointbuy')">Point buy</button>
+              <button type="button" class="rpg-btn rpg-btn-secondary text-xs" id="btn-mode-array" onclick="setAbilityMode('array')">Standard array</button>
+              <button type="button" class="rpg-btn rpg-btn-secondary text-xs" id="btn-mode-manual" onclick="setAbilityMode('manual')">Manual roll</button>
             </div>
             <p id="array-guide" hidden>Assign each score once. Choosing a score swaps it with the ability that has it.</p>
             <div id="pointbuy-tracker" class="p-3 bg-slate-900/60 rounded border border-slate-800 mb-4 flex justify-between items-center text-sm font-bold text-yellow-400">
@@ -262,8 +280,8 @@
                 </div>
               <% }) %>
             </div>
-            <h3 class="mt-4 font-bold text-yellow-500">Features and proficiencies</h3>
-            <div id="feature-picker" class="text-sm space-y-1"></div>
+            </div>
+            <div id="feature-picker" class="feature-preview text-sm space-y-1"></div>
           </div>
 
           <!-- STEP 6: Equipment -->
@@ -299,32 +317,37 @@
 
           <!-- STEP 8: Review & Cerberus -->
           <div id="step-panel-8" class="wizard-step-panel hidden space-y-4">
-            <div class="p-4 bg-slate-900/60 rounded-xl border border-slate-800">
+            <div class="creator-filter feature-filter" hidden>
+              <label for="review-feature-search">Search features</label>
+              <output for="review-feature-search"></output>
+              <input id="review-feature-search" type="search" placeholder="Feature, feat, skill or option" aria-controls="cerberus-review-box">
+            </div>
+            <div class="feature-overview p-4 bg-slate-900/60 rounded-xl border border-slate-800">
               <h3 class="font-bold text-lg text-yellow-500 mb-2">Character Summary</h3>
               <div id="review-summary-grid" class="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
                 <!-- Dynamically populated summary -->
               </div>
             </div>
             <div class="p-4 bg-purple-950/30 rounded-xl border border-purple-800/40">
-              <h3 class="font-bold text-sm text-purple-400 mb-1">Features and modifiers</h3>
-              <p class="text-xs text-gray-400 mb-2">Real-time analysis of auto-granted traits, stat increases, and proficiencies.</p>
-              <div id="cerberus-review-box" class="text-xs text-gray-300 space-y-1">
+              <h3 class="feature-overview font-bold text-sm text-purple-400 mb-1">Features and modifiers</h3>
+              <p class="feature-overview text-xs text-gray-400 mb-2">Real-time analysis of auto-granted traits, stat increases, and proficiencies.</p>
+              <div id="cerberus-review-box" class="feature-preview text-xs text-gray-300 space-y-1">
                 <!-- Dynamically populated Cerberus watchdog breakdown -->
               </div>
             </div>
           </div>
         </div>
-      </main>
+      </section>
 
-      <!-- Right Side Next / Submit Button -->
       <div class="creator-side-nav-right">
+        <button type="button" id="inspect-choice" aria-haspopup="dialog" hidden>Details</button>
         <button type="button" id="wizard-btn-next" class="creator-side-nav-btn btn-next" onclick="nextStep()" title="Next Step">
-          <span class="nav-btn-label">NEXT</span>
-          <span class="nav-btn-icon">▶</span>
+          <span class="nav-btn-label">Next</span>
+          <span class="nav-btn-icon">→</span>
         </button>
         <button type="submit" id="wizard-btn-submit" class="creator-side-nav-btn btn-submit hidden" title="Create Character">
-          <span class="nav-btn-label">CREATE</span>
-          <span class="nav-btn-icon">✨</span>
+          <span class="nav-btn-label">Create</span>
+          <span class="nav-btn-icon">✓</span>
         </button>
       </div>
     </div>
@@ -339,6 +362,9 @@
     </aside>
 
   </form>
+  <dialog id="choice-details" aria-label="Selection details">
+    <form method="dialog"><button class="rpg-btn rpg-btn-secondary">Close ×</button></form>
+  </dialog>
 
   <div id="characterPreview" class="creator-preview hidden">
     <h2>Character Preview</h2>
@@ -348,10 +374,18 @@
 
 <script type="module">
   import { Tags, Parser } from '/utils/parser.js';
+  import { showClassFeatures, featRequirements } from '/js/creator_features.js';
+  import { formatEntries } from '/utils/featureSelectability.js';
+  window.showClassFeatures = showClassFeatures;
+  window.featRequirements = featRequirements;
+  window.formatEntries = formatEntries;
+  import * as creatorSearch from '/js/creator_search.js';
+  window.creatorSearch = creatorSearch;
   window.Tags = Tags;
   window.Parser = Parser;
 </script>
 
+<script src="/js/creation_tables.js"></script>
 <script src="/js/advancement.js"></script>
 <script src="/js/sidekick.js"></script>
 <script src="/js/spell_limits.js"></script>
@@ -385,6 +419,7 @@
   let selectedClassObj = null;
   let selectedSubclassObj = null;
   let selectedBackgroundObj = null;
+  let campaign = '';
 
   let selectedFeats = [];
   let selectedCantrips = [];
@@ -413,6 +448,7 @@
       ? creature.name + " · " + creature.source + " · " + creature.dice + "d" + creature.faces + " base" +
         (speech ? " · Warrior only" : "") : "Choose a creature in step 2.";
     if (!sidekickPicker.active) return;
+    updateStepHints();
     for (const ability of ABILITIES) {
       const score = creature?.scores[ability] || 10;
       document.getElementById("stat_" + ability).value = score;
@@ -422,6 +458,7 @@
   }
   function sidekickMode(active) {
     useSidekick.checked = active;
+    document.getElementById('renown').disabled = active || document.getElementById('renown-field').hidden;
     document.getElementById('piety').disabled = active || document.getElementById('piety-field').hidden;
     for (const id of ["creature-picker","sidekick-summary","sidekick-background","sidekick-stats"])
       document.getElementById(id).classList.toggle("hidden", !active);
@@ -434,7 +471,7 @@
     };
     if (active) {
       step(2, "Creature", "Stat block and traits");
-      step(4, "Campaign", "Alignment and setting");
+      step(4, "Alignment", "Creature alignment");
       savedScores ??= { mode: abilityMode, values: ABILITIES.map(a => document.getElementById("stat_" + a).value) };
       setAbilityMode("manual");
       creatureChanged(sidekickPicker.selected);
@@ -459,6 +496,7 @@
     sidekickPicker.forClass(selectedClassObj?.name);
     featureSelections = {};
     drafts.clear();
+    updateStepHints();
     renderClassCards();
   }
   useSidekick.addEventListener("change", () => sidekickMode(useSidekick.checked));
@@ -470,7 +508,51 @@
   }
 
   // Exposed Navigation Methods
+  const inspector = document.getElementById('inspector-panel');
+  const inspectorHome = inspector.parentElement;
+  const detailsDialog = document.getElementById('choice-details');
+  const detailsButton = document.getElementById('inspect-choice');
+  detailsButton.addEventListener('click', () => {
+    detailsDialog.append(inspector);
+    detailsDialog.showModal();
+    inspector.scrollTop = 0;
+  });
+  detailsDialog.addEventListener('close', () => inspectorHome.append(inspector));
+  matchMedia('(max-width: 960px)').addEventListener('change', () => detailsDialog.close());
+
+  function updateStepHints() {
+    const hints = [
+      document.getElementById('name').value.trim() || 'Name & preferences',
+      sidekickPicker.active ? sidekickPicker.selected?.name || 'Stat block and traits' :
+        selectedSubraceObj && selectedRaceObj ? heritageName(selectedRaceObj, selectedSubraceObj) : selectedRaceObj?.name || 'Species & heritage',
+      selectedClassObj?.name || 'Class & level',
+      sidekickPicker.active ? 'Creature alignment' : selectedBackgroundObj?.name || 'Origin & alignment'
+    ];
+    hints.forEach((hint, i) => {
+      const label = document.querySelector('[data-step="' + (i + 1) + '"] .step-label-desc');
+      label.textContent = hint;
+      label.title = hint;
+    });
+  }
+  document.getElementById('name').addEventListener('input', updateStepHints);
+
+  function refreshInspector() {
+    updateStepHints();
+    detailsButton.hidden = true;
+    inspectorHome.hidden = sidekickPicker.active && [2, 4].includes(window.currentStep);
+    if (inspectorHome.hidden) return;
+    const selection = {
+      2: selectedSubraceObj ? [selectedSubraceObj, 'Subrace'] : [selectedRaceObj, 'Race'],
+      3: selectedSubclassObj ? [selectedSubclassObj, 'Subclass'] : [selectedClassObj, 'Class'],
+      4: [selectedBackgroundObj, 'Background']
+    }[window.currentStep];
+    if (!selection) return;
+    if (selection[0]) return inspectEntity(...selection);
+    inspector.innerHTML = '<div class="inspector-empty"><img src="/images/vault.svg" width="44" alt=""><p>Choose an option to see its traits and features here.</p></div>';
+  }
+
   window.updateWizardUI = function() {
+    refreshInspector();
     // Navigation invalidates any response still in flight for the previous step.
     ++previewRequest;
     activePreview?.abort();
@@ -511,14 +593,14 @@
     }
 
     const stepTitles = {
-      1: '1. Ruleset & Basic Info',
-      2: sidekickPicker.active ? '2. Choose a creature' : '2. Select Race & Heritage',
-      3: '3. Select Class & Level',
-      4: sidekickPicker.active ? '4. Campaign & Alignment' : '4. Select Background & Alignment',
-      5: '5. Ability Scores & Features',
-      6: '6. Starting Equipment',
-      7: '7. Spellcasting Selection',
-      8: '8. Review your character'
+      1: 'Character basics',
+      2: sidekickPicker.active ? 'Choose a creature' : 'Race & heritage',
+      3: 'Class & level',
+      4: sidekickPicker.active ? 'Alignment' : 'Background & alignment',
+      5: 'Scores & features',
+      6: 'Starting equipment',
+      7: 'Spells',
+      8: 'Review character'
     };
     document.getElementById('wizard-step-title').textContent = stepTitles[window.currentStep] || '';
     document.getElementById('wizard-step-indicator').textContent = `Step ${window.currentStep} / ${maxSteps}`;
@@ -537,6 +619,7 @@
     if (currentStep === 2 && !sidekickPicker.active && !document.querySelector("#race-cards-grid > *")) renderRaceCards();
     if (currentStep === 3 && !document.querySelector("#class-cards-grid > *")) renderClassCards();
     if (currentStep === 4 && !sidekickPicker.active && !document.querySelector("#background-cards-grid > *")) renderBackgroundCards();
+    if (currentStep === 4 && !sidekickPicker.active) renderSettingRules();
     if (currentStep === 4 && !sidekickPicker.active && !isRevised && !document.querySelector("#feat-cards-grid > *")) renderFeatCards();
     if (window.currentStep === 5) refreshChoices();
     if (window.currentStep === 6) loadEquipmentStep();
@@ -611,7 +694,7 @@
         card.classList.toggle('selected', active);
         card.setAttribute('aria-pressed', String(active));
       }
-      filterRaces(document.getElementById("race-search").value);
+      bindCardSearch("race-search", grid, 0);
       return;
     }
     grid.dataset.rules = rules;
@@ -624,11 +707,13 @@
         const card = optionCard(grid, { name, source }, isChosen(race, child), () => selectRace(race, child));
         card.dataset.race = race.name + '|' + race.source;
         card.dataset.child = child ? heritageKey(child) : '';
-        card.dataset.search = [name, race.name, child?.name, source, race.source].join(' ').toLowerCase();
         card.dataset.heritage = child && child.name !== 'Variant' ? 'true' : 'false';
+        const traits = (child?.entries || race.entries || []).map(entry => entry.name)
+          .filter(label => label && !/^(Age|Size|Languages?|Alignment|Speed|Creature Type|Ability Score Increase)$/i.test(label));
+        card.dataset.search = creatorSearch.normalize([name, race.name, child?.name, source, race.source, ...traits].join(' '));
         const snippet = child?.name === "Variant" ? variantSummary() :
-          child ? flattenEntries(child.entries) || "Standard traits" :
-          children.length ? "Heritages · " + children.map(c => c.name || "Standard").join(", ") : flattenEntries(race.entries);
+          !child && children.length ? "Heritages · " + children.map(c => c.name || "Standard").join(", ") :
+          traits.slice(0, 4).join(" · ") || (child ? race.name + " heritage" : "Standard traits");
         card.innerHTML = `<div class="card-title-row"><span class="card-name">${name}</span>
           <span class="source-tag">${source} · ${editionLabel(race)}</span></div>
           <div class="card-snippet">${snippet}</div>`;
@@ -637,22 +722,13 @@
       add(null);
       for (const child of children) add(child);
     }
-    filterRaces(document.getElementById("race-search").value);
+    bindCardSearch("race-search", grid, 0);
   }
 
   function variantSummary() {
     return revisedMode() ? "Legacy Human · choose a skill and an Origin feat. Your background supplies ability increases." :
       "Choose two different abilities for +1 each, one skill and one feat.";
   }
-
-  window.filterRaces = function(query) {
-    const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-    for (const card of document.querySelectorAll('#race-cards-grid .creator-option-card')) {
-      const visible = terms.length ? terms.every(term => card.dataset.search.includes(term)) :
-        card.dataset.heritage !== 'true' || card.classList.contains('selected');
-      card.style.display = visible ? 'flex' : 'none';
-    }
-  };
 
   function selectRace(race, child) {
     selectedRaceObj = race;
@@ -678,7 +754,7 @@
     const child = selectedSubraceObj;
     const info = document.getElementById("heritage-info");
     info.textContent = child?.name === "Variant" ? "Variant Human · " + variantSummary() :
-      child ? select.selectedOptions[0].textContent : select.options.length > 1 ? "Choose a heritage for " + selectedRaceObj.name : "";
+      !child && select.options.length > 1 ? "Choose a heritage for " + selectedRaceObj.name : "";
     calculateRacialASIs();
     inspectEntity(child || selectedRaceObj, child ? 'Subrace' : 'Race');
     renderRaceCards();
@@ -706,7 +782,7 @@
 
       card.innerHTML = `
         <div class="card-title-row">
-          <span class="card-name">${c.name}</span>
+          <span class="card-name"><svg class="vault-icon" aria-hidden="true"><use href="/images/classes.svg#${c.name.split(" ")[0].toLowerCase()}"/></svg>${c.name}</span>
           <span class="source-tag">${c.source}</span>
         </div>
         <div class="text-xs text-indigo-400 font-bold mt-1">Hit Die: d${c.hd?.faces || 8}</div>
@@ -719,8 +795,10 @@
           c.name === "Warrior Sidekick" ? "Attacker or defender" :
           c.name === "Expert Sidekick" ? "Skills and assistance" : "Mage, healer or prodigy";
       }
+      card.dataset.search = creatorSearch.normalize([c.name, c.source, primary, saves, editionLabel(c)].join(' '));
       grid.appendChild(card);
     });
+    bindCardSearch('class-search', grid, 0);
   }
 
   function selectClass(cData) {
@@ -788,9 +866,7 @@
   window.onSubclassChange = function() {
     const val = document.getElementById('subclass').value;
     selectedSubclassObj = val ? safeParse(val) : null;
-    if (selectedSubclassObj) {
-      inspectEntity(selectedSubclassObj, 'Subclass');
-    }
+    refreshInspector();
   };
 
   window.onLevelChange = function() {
@@ -799,28 +875,79 @@
       updateSubclasses(selectedClassObj);
       if (selectedSubclassObj) document.getElementById("subclass").value = JSON.stringify(selectedSubclassObj);
     }
+    refreshInspector();
     spellRequest++;
   };
 
+  function bindCardSearch(id, grid, scrollTop) {
+    creatorSearch.bindSearch(id, query => {
+      let shown = 0;
+      for (const card of grid.children) {
+        card.hidden = !query.active && card.dataset.heritage === 'true'
+          ? !card.classList.contains('selected')
+          : !query.matches(card.dataset.search);
+        if (!card.hidden) shown++;
+      }
+      grid.scrollTop = 0;
+      return { shown, total: grid.childElementCount };
+    });
+    grid.scrollTop = scrollTop;
+  }
+
   function renderBackgroundCards() {
     const grid = document.getElementById('background-cards-grid');
-    if (!grid) return;
-    grid.innerHTML = '';
+    const scrollTop = grid.scrollTop;
+    grid.replaceChildren();
 
     rawBackgrounds.forEach(b => {
       if (!allowedOrigin(b)) return;
       const card = optionCard(grid, b, selectedBackgroundObj === b, selectBackground);
+      card.dataset.search = creatorSearch.backgroundText(b, editionLabel(b), allFeats);
 
-      const snippet = b.entries ? flattenEntries(b.entries) : 'Background feature and proficiencies.';
       card.innerHTML = `
         <div class="card-title-row">
           <span class="card-name">${b.name}</span>
           <span class="source-tag">${b.source} · ${editionLabel(b)}</span>
         </div>
-        <div class="card-snippet">${snippet}</div>
+        <div class="card-snippet"></div>
       `;
+      card.querySelector('.card-snippet').textContent = creatorSearch.backgroundSummary(b, allFeats);
       grid.appendChild(card);
     });
+    bindCardSearch('background-search', grid, scrollTop);
+  }
+
+  function renderSettingRules(container = document.getElementById('setting-actions'), held = []) {
+    const onBackground = container.id === 'setting-actions';
+    const requirements = creatorSearch.settingRequirements(selectedBackgroundObj, [...selectedFeats, ...held], allFeats);
+    container.replaceChildren();
+    const add = (message, label, setting) => {
+      const row = document.createElement('div');
+      row.className = 'setting-action';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.onclick = () => {
+        campaign = setting;
+        renderSettingRules();
+        if (!onBackground) refreshChoices();
+      };
+      row.append(message, button);
+      container.append(row);
+    };
+    if (onBackground) {
+      const renown = document.getElementById('renown');
+      const visible = campaign === 'Eberron' || !!renown.value;
+      renown.disabled = !visible;
+      document.getElementById('renown-field').hidden = !visible;
+      document.getElementById('setting-rules').hidden = !campaign && !requirements.size && !visible;
+      if (campaign) add(campaign + ' rules enabled', 'Turn off', '');
+    }
+    for (const [setting, names] of requirements) {
+      if (campaign === setting) continue;
+      add(setting + ' rules needed for ' + new Intl.ListFormat('en').format(names) + '.',
+        (campaign ? 'Switch to ' : 'Enable ') + setting + ' rules', setting);
+    }
   }
 
   function renderCampaignOptions() {
@@ -842,7 +969,7 @@
       document.getElementById('piety-field').hidden = !piety;
       document.getElementById('piety').disabled = sidekickPicker.active || !piety;
       document.getElementById('piety').placeholder = gifts.includes('Pious') ? 'Default 3' : 'Default 0';
-      document.getElementById('option-summary').textContent = 'Campaign options · ' + charCreationOptions.length + ' selected';
+      document.getElementById('option-summary').textContent = 'Secrets, gifts & background features · ' + charCreationOptions.length + ' selected';
       for (const { option, input, note } of controls) {
         const conflict = option.name === 'Iconoclast' ? piety :
           ['Oracle','Pious'].includes(option.name) && gifts.includes('Iconoclast');
@@ -867,7 +994,6 @@
         const same = o => o.name === option.name && o.source === option.source;
         input.checked = charCreationOptions.some(same);
         const note = document.createElement('small');
-        controls.push({ option, input, note });
         input.onchange = () => {
           if (input.checked) charCreationOptions.push({ name: option.name, source: option.source });
           else charCreationOptions = charCreationOptions.filter(o => !same(o));
@@ -893,10 +1019,27 @@
         const row = document.createElement('div');
         row.append(label, info);
         group.append(row, description);
+        controls.push({ option, input, note, group, row, description,
+          text: creatorSearch.normalize([title, option.name, option.source,
+            ...(option.entries || []).map(entry => entry.name)].join(' ')) });
       }
       container.append(group);
     }
     summary();
+    creatorSearch.bindSearch('option-search', query => {
+      let shown = 0;
+      const visible = new Set();
+      for (const { row, group, description, text } of controls) {
+        row.hidden = !query.matches(text);
+        description.hidden = row.hidden || row.querySelector('button').getAttribute('aria-expanded') !== 'true';
+        if (!row.hidden) {
+          visible.add(group);
+          shown++;
+        }
+      }
+      for (const { group } of headings) creatorSearch.filterSection(group, query.active, visible.has(group));
+      return { shown, total: controls.length };
+    });
   }
 
   function selectBackground(bData) {
@@ -908,6 +1051,7 @@
     document.getElementById('background').value = JSON.stringify(bData);
 
     renderBackgroundCards();
+    renderSettingRules();
     inspectEntity(bData, 'Background');
   }
 
@@ -924,10 +1068,22 @@
     return text;
   }
 
-  function inspectEntity(data, type) {
+  function inspectEntity(data, type, classRow) {
     const panel = document.getElementById('inspector-panel');
     if (!data || !panel) return;
+    detailsButton.hidden = ![2, 3, 4].includes(window.currentStep);
+    updateStepHints();
+    panel.scrollTop = 0;
 
+    if (type === 'Subrace' && selectedRaceObj) {
+      const replaced = new Set((data.entries || []).map(entry => entry.data?.overwrite).filter(Boolean));
+      const inherited = (selectedRaceObj.entries || []).filter(entry => !replaced.has(entry.name));
+      data = {
+        ...selectedRaceObj, ...data,
+        name: heritageName(selectedRaceObj, data),
+        entries: [...(data.entries || []), ...inherited]
+      };
+    }
     const name = data.name || data.sourceName || 'Option Detail';
     const source = data.source || 'PHB';
 
@@ -979,9 +1135,13 @@
 
     if (type === 'Class') {
       const saves = data.proficiency ? data.proficiency.map(p => p.toUpperCase()).join(', ') : 'None';
-      const armors = data.startingProficiencies?.armor ? data.startingProficiencies.armor.map(a => cleanTags(a)).join(', ') : 'None';
-      const weapons = data.startingProficiencies?.weapons ? data.startingProficiencies.weapons.map(w => typeof w === 'string' ? cleanTags(w) : (w.proficiency || 'Custom')).join(', ') : 'None';
-      const tools = data.startingProficiencies?.tools ? data.startingProficiencies.tools.map(t => cleanTags(t)).join(', ') : 'None';
+      const proficiencies = entries => entries?.map(entry => {
+        const text = typeof entry === 'string' ? entry : entry.proficiency || 'Custom';
+        return window.Tags.cleanTags(text);
+      }).join(', ') || 'None';
+      const armors = proficiencies(data.startingProficiencies?.armor);
+      const weapons = proficiencies(data.startingProficiencies?.weapons);
+      const tools = proficiencies(data.startingProficiencies?.tools);
       const caster = data.spellcastingAbility ? data.spellcastingAbility.toUpperCase() : 'Non-caster';
 
       detailsHTML = `
@@ -1008,24 +1168,16 @@
         </div>
       `;
     } else if (type === 'Feat') {
-      let prereqText = '';
-      if (data.prerequisite) {
-        prereqText = data.prerequisite.map(p => {
-          if (p.ability) return 'Prereq: ' + p.ability.map(a => Object.keys(a).join('/').toUpperCase()).join(', ');
-          if (p.level) return 'Prereq: Level ' + p.level;
-          if (p.spellcasting) return 'Prereq: Spellcasting ability';
-          return '';
-        }).filter(Boolean).join(' | ');
-      }
+      const prereqText = featRequirements(data.prerequisite);
       const entryText = data.entries ? flattenEntries(data.entries) : (data.description || 'Feat benefits & rules.');
       detailsHTML = `
         <div class="space-y-2 text-xs text-gray-300">
-          ${prereqText ? `<div class="text-amber-400 font-semibold">${prereqText}</div>` : ''}
+          ${prereqText ? `<div class="text-amber-400 font-semibold">Requires ${window.Tags.cleanTags(prereqText)}</div>` : ''}
           <div class="border-t border-slate-800 pt-2 mt-2 leading-relaxed">${entryText}</div>
         </div>
       `;
-    } else {
-      const entryText = data.entries ? flattenEntries(data.entries) : (data.description || 'Racial traits & heritage details.');
+    } else if (type !== 'Subclass') {
+      const entryText = flattenEntries(data.entries) || data.description || 'No description available for this printing.';
       detailsHTML = `<div class="text-xs text-gray-300 leading-relaxed">${entryText}</div>`;
     }
 
@@ -1040,6 +1192,13 @@
         <div>${detailsHTML}</div>
       </div>
     `;
+    if (type === 'Class' || type === 'Subclass') {
+      const row = classRow || advancement.rows()[0];
+      const features = document.createElement('div');
+      features.className = 'inspector-features';
+      panel.append(features);
+      showClassFeatures(features, data, row.level, row.variants || []);
+    }
   }
 
   function flattenEntries(entries) {
@@ -1048,6 +1207,7 @@
     if (Array.isArray(entries)) {
       return entries.map(e => {
         if (typeof e === 'string') return cleanTags(e);
+        if (e.rows) return '<div class="trait-table">' + cleanTags(formatEntries(e)) + '</div>';
         let out = '';
         if (e.name) out += '<div class="font-bold text-yellow-500 mt-2">' + cleanTags(e.name) + '</div>';
         if (e.entry) out += '<div>' + cleanTags(e.entry) + '</div>';
@@ -1055,7 +1215,7 @@
         if (e.items) {
           out += '<ul class="list-disc pl-4 space-y-1 my-1">' + e.items.map(it => {
             if (typeof it === 'string') return '<li>' + cleanTags(it) + '</li>';
-            if (it.name) return '<li><strong>' + cleanTags(it.name) + ':</strong> ' + flattenEntries(it.entry || it.entries) + '</li>';
+            if (it.name) return '<li><strong>' + cleanTags(it.name) + '</strong> ' + flattenEntries(it.entry || it.entries) + '</li>';
             return '<li>' + flattenEntries(it) + '</li>';
           }).join('') + '</ul>';
         }
@@ -1068,11 +1228,13 @@
   // Feat Cards Renderer & Filter
   function renderFeatCards() {
     const grid = document.getElementById('feat-cards-grid');
-    if (!grid) return;
-    grid.innerHTML = '';
+    const scrollTop = grid.scrollTop;
+    grid.replaceChildren();
 
     allFeats.forEach(f => {
       const card = optionCard(grid, f, selectedFeats.includes(f), toggleFeat);
+      card.dataset.search = creatorSearch.normalize([f.name, f.source,
+        ...creatorSearch.settingRequirements(null, [f], allFeats).keys()].join(' '));
 
       const snippet = f.entries ? flattenEntries(f.entries) : (f.category ? `Category: ${f.category}` : 'Feat choice');
       card.innerHTML = `
@@ -1084,19 +1246,8 @@
       `;
       grid.appendChild(card);
     });
+    bindCardSearch('feat-search', grid, scrollTop);
   }
-
-  window.filterFeats = function(query) {
-    const q = query.toLowerCase();
-    document.querySelectorAll('#feat-cards-grid .creator-option-card').forEach((card, idx) => {
-      const f = allFeats[idx];
-      if (f && (f.name.toLowerCase().includes(q) || f.source.toLowerCase().includes(q))) {
-        card.style.display = 'flex';
-      } else {
-        card.style.display = 'none';
-      }
-    });
-  };
 
   function toggleFeat(fData) {
     const idx = selectedFeats.findIndex(sf => sf.name === fData.name && sf.source === fData.source);
@@ -1108,7 +1259,7 @@
     const counter = document.getElementById('feat-counter');
     if (counter) counter.textContent = `${selectedFeats.length} selected`;
     renderFeatCards();
-    filterFeats(document.getElementById("feat-search").value);
+    renderSettingRules();
     inspectEntity(fData, 'Feat');
   }
 
@@ -1342,7 +1493,7 @@
       if (!spellContextData || !spellContextData.isCaster) {
         info.innerHTML = `
           <div class="p-4 bg-slate-900/60 rounded-xl border border-slate-800 text-sm space-y-1">
-            <div class="font-bold text-gray-300">🛡️ Non-Spellcasting Class</div>
+            <div class="font-bold text-gray-300">Non-Spellcasting Class</div>
             <p class="text-xs text-gray-400"><strong>${row.name}</strong> (level ${level}) does not prepare spells at this level. You may proceed to Review.</p>
           </div>
         `;
@@ -1381,13 +1532,13 @@
       if (gainsSpellcastingLater) {
         acqDescription = `<div class="text-xs text-sky-300 mt-1">⏳ <strong>${row.name}</strong> gains spellcasting at <strong>level 2</strong> — you have no spells to prepare at this level.</div>`;
       } else if (acqType === 'spellbook') {
-        acqDescription = `<div class="text-xs text-amber-300 mt-1">📖 <strong>Spellbook:</strong> Choose <strong>${numSelectable}</strong> spells for your spellbook. Prepare up to <strong>${numPrepared}</strong> of them below.</div>`;
+        acqDescription = `<div class="text-xs text-amber-300 mt-1"><strong>Spellbook:</strong> Choose <strong>${numSelectable}</strong> spells for your spellbook. Prepare up to <strong>${numPrepared}</strong> of them below.</div>`;
       } else if (acqType === 'prepared_formula') {
-        acqDescription = `<div class="text-xs text-sky-300 mt-1">📋 <strong>Prepared Caster:</strong> Choose <strong>${numSelectable}</strong> spells to prepare from all ${row.name} spells (Level + ${abilityLabel} mod).</div>`;
+        acqDescription = `<div class="text-xs text-sky-300 mt-1"><strong>Prepared Caster:</strong> Choose <strong>${numSelectable}</strong> spells to prepare from all ${row.name} spells (Level + ${abilityLabel} mod).</div>`;
       } else if (acqType === 'prepared_list') {
-        acqDescription = `<div class="text-xs text-violet-300 mt-1">✨ <strong>Prepared Spells:</strong> Choose <strong>${numSelectable}</strong> prepared spells from the ${row.name} spell list.</div>`;
+        acqDescription = `<div class="text-xs text-violet-300 mt-1"><strong>Prepared Spells:</strong> Choose <strong>${numSelectable}</strong> prepared spells from the ${row.name} spell list.</div>`;
       } else {
-        acqDescription = `<div class="text-xs text-emerald-300 mt-1">🎵 <strong>Known Spells:</strong> Choose <strong>${numSelectable}</strong> spells you know permanently.</div>`;
+        acqDescription = `<div class="text-xs text-emerald-300 mt-1"><strong>Known Spells:</strong> Choose <strong>${numSelectable}</strong> spells you know permanently.</div>`;
       }
 
       info.innerHTML = `
@@ -1503,7 +1654,7 @@
         const response = await fetch('/api/lookup?' + query);
         if (!response.ok) throw new Error();
         const data = await response.json();
-        text.textContent = data.description.replace(/{@\w+ ([^{}]+)}/g, (_, value) => value.split('|')[0]);
+        text.textContent = window.Tags ? window.Tags.stripTags(data.description) : data.description.replace(/{@\w+ ([^{}]+)}/g, (_, value) => value.split('|')[0]);
       } catch {
         delete details.dataset.loaded;
         text.textContent = 'Unable to load this printing. Close and reopen to retry.';
@@ -1529,7 +1680,7 @@
     const timeStr = spellTimeShort(spell);
     const compStr = spellComponentsShort(spell);
     const chips = [];
-    if (timeStr) chips.push(`<span class="spell-meta-chip">⚡ ${timeStr}</span>`);
+    if (timeStr) chips.push(`<span class="spell-meta-chip">${timeStr}</span>`);
     if (compStr) chips.push(`<span class="spell-meta-chip">✦ ${compStr}</span>`);
     if (spell.ritual) chips.push(`<span class="spell-meta-chip spell-meta-chip--ritual">Ritual</span>`);
     if (spell.concentration) chips.push(`<span class="spell-meta-chip spell-meta-chip--concentration">Conc.</span>`);
@@ -1713,13 +1864,20 @@
   // The server keeps unfinished groups in the draft without applying their grants.
   const worn = { wearArmor: true, wearShield: true };
   let featureSelections = {};
+  let tableSelections = {};
   let variants = [];
   const advancement = createAdvancement(rawClasses, rawSubclasses, () => ({
     name: selectedClassObj?.name, source: selectedClassObj?.source,
     level: Math.max(1, Math.min(20, parseInt(document.getElementById('level').value) || 1)),
     subclass: selectedSubclassObj?.name, subclassSource: selectedSubclassObj?.source,
     selectedSpells, selectedCantrips, variants, ...wizardPicks,
-  }), loadSpellsStep);
+  }), loadSpellsStep, row => {
+    if (!row) return refreshInspector();
+    const subclass = rawSubclasses.find(sc => sc.className === row.name && sc.classSource === row.source &&
+      sc.name === row.subclass && sc.source === row.subclassSource);
+    const cls = rawClasses.find(c => c.name === row.name && c.source === row.source);
+    inspectEntity(subclass || cls, subclass ? 'Subclass' : 'Class', row);
+  });
   let spellPreview;
   async function spellDetails(row) {
     if (sidekickPicker.active ? !sidekickPicker.selected : !selectedRaceObj || !selectedBackgroundObj) return;
@@ -1763,6 +1921,8 @@
   async function refreshChoices() {
     const step = window.currentStep;
     const box = document.getElementById(step === 5 ? 'feature-picker' : 'cerberus-review-box');
+    const search = document.getElementById(step === 5 ? 'feature-search' : 'review-feature-search');
+    const variantGroups = [];
     const button = document.getElementById('wizard-btn-submit');
     const request = ++previewRequest;
     activePreview?.abort();
@@ -1774,7 +1934,7 @@
     const budgetPanel = document.getElementById('choice-budget');
     budgetPanel.hidden = true;
     button.title = 'Checking choices';
-    button.querySelector('.nav-btn-label').textContent = 'CHECKING';
+    button.querySelector('.nav-btn-label').textContent = 'Checking';
     try {
       if (issue) throw new Error(issue[1]);
       const payload = getFormPayload();
@@ -1787,12 +1947,13 @@
       if (request !== previewRequest) return;
       if (!response.ok) throw new Error(result.error);
       featureSelections = result.selections;
+      tableSelections = result.tableSelections;
       const invalidBooks = result.classSpells.filter(book => !book.ok);
       const blockers = result.warnings.filter(w => !w.manual).length + invalidBooks.length;
       const pending = result.completion.pending;
       const unfinished = result.completion.status === 'draft';
       button.title = unfinished ? 'Save draft and finish choices later' : advanceId ? 'Update character' : 'Create character';
-      button.querySelector('.nav-btn-label').textContent = unfinished ? 'SAVE DRAFT' : advanceId ? 'UPDATE' : 'CREATE';
+      button.querySelector('.nav-btn-label').textContent = unfinished ? 'Save draft' : advanceId ? 'Update' : 'Create';
       variants = result.variants;
       spellPreview = { body: JSON.stringify(payload), books: result.classSpells };
       for (const key of drafts.keys()) {
@@ -1816,6 +1977,8 @@
         const heading = document.createElement("summary");
         heading.textContent = (classes.length > 1 ? row.name + " · " : "") + "Optional class features · " + row.variants.length + " enabled";
         panel.append(heading);
+        const entries = [];
+        variantGroups.push({ panel, entries });
         for (const option of group.options) {
           const label = document.createElement("label");
           const input = document.createElement("input");
@@ -1831,6 +1994,8 @@
           description.className = "choice-description";
           description.textContent = option.description;
           panel.append(label, description);
+          entries.push({ label, description, text: creatorSearch.normalize(
+            [row.name, 'Optional class features', option.name, option.source, 'level ' + option.level].join(' ')) });
         }
         box.append(panel);
       }
@@ -1840,9 +2005,17 @@
       if (result.sidekick) line(result.sidekick.estimated ?
         "New levels use a d" + result.sidekick.faces + " estimate. Each new Hit Die is rolled once when you save." :
         "Saved level rolls · " + result.sidekick.rolls.join(", "));
-      if (step === 8) document.getElementById('review-feats').textContent = result.feats.join(', ') || 'None';
-      else if (result.feats.length) line('Feats — ' + result.feats.join(', '));
-      if (!sidekickPicker.active && charCreationOptions.length) line('Campaign options · ' + charCreationOptions.map(o => o.name).join(', '));
+      const held = result.heldFeats.map(ref => allFeats.find(f => f.name === ref.name && f.source === ref.source));
+      const featNames = result.feats.map(name => held.some(f => f?.name === name) ? name + ' (inactive)' : name);
+      if (step === 8) document.getElementById('review-feats').textContent = featNames.join(', ') || 'None';
+      else if (featNames.length) line('Feats — ' + featNames.join(', '));
+      if (!sidekickPicker.active) {
+        const actions = document.createElement('div');
+        actions.className = 'setting-actions';
+        renderSettingRules(actions, held);
+        if (actions.childElementCount) box.append(actions);
+        if (charCreationOptions.length) line('Optional features · ' + charCreationOptions.map(o => o.name).join(', '));
+      }
       if (result.languages.length) line('Languages — ' + result.languages.join(', '));
       if (result.traits.length) line(result.traits.join(' · '));
       const summaryList = (title, entries) => {
@@ -1927,6 +2100,14 @@
       const meter = document.getElementById('choice-meter');
       const jump = document.getElementById('next-choice');
       const budget = document.getElementById('choice-budget');
+      function focusGroup(row) {
+        if (search.value) {
+          search.value = '';
+          search.dispatchEvent(new Event('input'));
+        }
+        row.group.scrollIntoView({ block: 'center' });
+        (row.selects.find(s => !s.value) || row.selects[0])?.focus({ preventScroll: true });
+      }
       function updateBudget() {
         if (rendering) return;
         const tracked = step === 8 ? rows.concat(originPicks, spellSlots) : rows;
@@ -1952,8 +2133,7 @@
           badge.onclick = () => {
             if (target.step) return goToStep(target.step);
             if (!target.group) return openBook(target.book);
-            target.group.scrollIntoView({ block: 'center' });
-            (target.selects.find(s => !s.value) || target.selects[0])?.focus({ preventScroll: true });
+            focusGroup(target);
           };
           dashboard.append(badge);
         }
@@ -1988,8 +2168,7 @@
         const row = rows.find(r => r.filled < r.count && r.ready) || rows.find(r => r.filled < r.count);
         if (!row && originPicks.length) return goToStep(originPicks[0].step);
         if (!row) return openBook(spellSlots.find(r => r.filled < r.count || r.invalid)?.book);
-        row.group.scrollIntoView({ block: 'center' });
-        row.selects.find(s => !s.value)?.focus({ preventScroll: true });
+        focusGroup(row);
       };
       for (const [key, item] of [['wearArmor', result.armor], ['wearShield', result.shield]]) {
         if (!item || advanceId) continue;
@@ -2014,7 +2193,12 @@
         tally.setAttribute('aria-live', 'polite');
         legend.append(tally);
         const hint = document.createElement('small');
-        hint.textContent = source + (level ? ' · Level ' + level : '');
+        hint.textContent = [source, choice.book, level && 'Level ' + level].filter(Boolean).join(' · ');
+        if (/language/i.test(featureName) && featureName !== 'Language training') {
+          hint.textContent += ' · ' + availableOptions.length + ' options';
+          if (source === 'Starting languages') hint.textContent += ' · Standard languages only';
+          if (featureName === 'Favored Enemy language') hint.textContent += ' · Choose a language your favored enemy speaks, if any';
+        }
         if (featureName.includes(' or feat')) hint.textContent += ' · Spend 2 ability points or take 1 feat';
         else if (featureName === 'Ability Score Improvement') {
           const points = availableOptions[0]?.name.match(/\+\d+/g)?.reduce((n, v) => n + Number(v), 0);
@@ -2042,22 +2226,16 @@
           const names = new Set(rule.names);
           return { ...rule, names, output, extra: rule.used - picks.filter(p => names.has(p)).length };
         });
-        let search;
-        if (availableOptions.length > 40) {
-          search = document.createElement('input');
-          search.type = 'search';
-          search.className = 'choice-search';
-          search.placeholder = 'Search ' + availableOptions.length + ' options';
-          search.setAttribute('aria-label', 'Filter ' + featureName);
-          search.addEventListener('input', update);
-          group.append(search);
-        }
+        const matches = document.createElement('div');
+        matches.className = 'feature-matches';
+        group.append(matches);
         const details = document.createElement('p');
         details.className = 'choice-description';
         const category = /feat|ability score|epic boon/i.test(featureName) ? 'Advancement & feats' :
           /tool|skill|expertise|language|proficien/i.test(featureName) ? 'Training' :
           /spell|cantrip|arcanum/i.test(featureName) ? 'Magic' : 'Features';
-        const row = { count, group, category, selects, ready: availableOptions.length >= count, filled: 0 };
+        const row = { count, group, category, selects, matches, featureName, source, book: choice.book, level,
+          ready: availableOptions.length >= count, filled: 0 };
         rows.push(row);
         function update() {
           // Follow prerequisite chains when an earlier selection is removed.
@@ -2079,20 +2257,18 @@
           group.dataset.complete = String(row.filled === count);
           tally.textContent = row.filled + ' / ' + count + (row.filled === count ? ' ✓' : ' · ' + (count - row.filled) + ' left');
           updateBudget();
-          const query = search?.value.toLowerCase().trim();
           for (const select of selects) {
             for (const option of select.options) {
               if (!option.value) continue;
               const row = availableOptions[option.index - 1];
               const full = limits.some(l => l.taken >= l.count && l.names.has(option.value) && !l.names.has(select.value));
-              option.hidden = !!query && !option.selected && !option.text.toLowerCase().includes(query);
               option.disabled = !eligible(row) || full ||
                 (!row.repeatable && option.value !== select.value && selected.includes(option.value));
             }
           }
-          details.textContent = availableOptions.filter(o => selected.includes(o.name))
-            .map(o => o.description).filter(Boolean).join('\n')
-            .replace(/{@\w+ ([^{}]+)}/g, (_, tag) => tag.split('|')[2] || tag.split('|')[0]);
+          const joinedDetails = availableOptions.filter(o => selected.includes(o.name))
+            .map(o => o.description).filter(Boolean).join('\n');
+          details.textContent = window.Tags ? window.Tags.stripTags(joinedDetails) : joinedDetails;
           return selected;
         }
 
@@ -2104,7 +2280,7 @@
           for (const o of availableOptions) {
             const requirement = o.requires ? ' · requires ' + o.requires.map(group => group.join(' + ')).join(' or ') : o.hint ? ' · ' + o.hint : '';
             const min = Math.max(0, ...limits.filter(l => l.names.has(o.name)).map(l => l.level));
-            select.add(new Option(o.name + (o.source ? ' · ' + o.source : '') + (min ? ' · Level ' + min + '+' : '') +
+            select.add(new Option((o.label || o.name) + (o.source ? ' · ' + o.source : '') + (min ? ' · Level ' + min + '+' : '') +
               (o.repeatable ? ' · repeatable' : '') + requirement, o.name));
           }
           select.value = availableOptions.some(o => o.name === picks[i]) ? picks[i] : '';
@@ -2116,6 +2292,7 @@
             else delete featureSelections[id];
             if (selected.length === count) drafts.delete(id);
             if (wasComplete || selected.length === count) refreshChoices();
+            else if (search.value) search.dispatchEvent(new Event('input'));
           });
           selects.push(select);
           group.append(select);
@@ -2126,21 +2303,33 @@
         group.append(details);
         box.append(group);
       }
+      const notes = document.createElement('div');
+      notes.className = 'feature-notes';
+      box.append(notes);
+      creatorSearch.bindFeatures(search, rows, variantGroups, notes, result);
+      const story = document.createElement('section');
+      box.append(story);
+      renderCreationTables(story, result.creationTables, tableSelections, true, () => {
+        const json = document.getElementById('characterJson');
+        if (json) json.textContent = JSON.stringify(getFormPayload(), null, 2);
+      });
       rendering = false;
       if (blockers) {
         button.title = 'Resolve required choices before saving';
-        button.querySelector('.nav-btn-label').textContent = 'REVIEW';
+        button.querySelector('.nav-btn-label').textContent = 'Review';
       } else button.disabled = false;
       updateBudget();
       const json = document.getElementById('characterJson');
       if (json) json.textContent = JSON.stringify(getFormPayload(), null, 2);
     } catch (error) {
       if (request === previewRequest) {
+        search.parentElement.hidden = true;
+        search.closest('.wizard-step-panel').classList.remove('filtering-features');
         for (const key of ABILITIES) document.getElementById('asi_' + key).textContent = '—';
         document.getElementById('choice-budget').hidden = true;
         button.disabled = true;
         button.title = error.message;
-        button.querySelector('.nav-btn-label').textContent = 'REVIEW';
+        button.querySelector('.nav-btn-label').textContent = 'Review';
         box.textContent = error.message + ' ';
         if (step === 8) document.getElementById('review-feats').textContent = 'Awaiting review';
         if (!issue || issue[0] !== step) {
@@ -2169,12 +2358,12 @@
       ...(advanceId ? { advanceId, revision: savedRevision } : {}),
       ...worn,
       ruleset: document.getElementById("ruleset").value,
-      campaign: document.getElementById("campaign").value,
+      campaign,
       renown: document.getElementById("renown").valueAsNumber,
       piety: document.getElementById("piety-field").hidden ? null : document.getElementById("piety").valueAsNumber,
       variants,
       ...advancement.payload(),
-      featureSelections,
+      featureSelections, tableSelections,
       saveDraft: !!document.querySelector('#step-panel-' + window.currentStep + ' .choice-group[data-complete="false"]') || drafts.size > 0,
       role: document.getElementById("sidekick-role").value,
       className: selectedClassObj ? selectedClassObj.name : '',
@@ -2202,6 +2391,7 @@
       const creature = sidekickPicker.selected;
       if (creature) payload.sidekick = { name: creature.name, source: creature.source };
       Object.assign(payload, { race: "", background: "", raceSource: undefined, backgroundSource: undefined,
+        ...(!advanceId && { campaign: "", renown: null }),
         charCreationOptions: [], piety: null, feats: [], startingGold: false, equipmentChoices: [] });
     }
     if (!sidekickPicker.active && selectedSubraceObj) {
@@ -2216,6 +2406,25 @@
 
     return payload;
   }
+
+  // Ignore searches, navigation and the step-dependent draft flag.
+  function creatorSnapshot() {
+    const { saveDraft, ...inputs } = getFormPayload();
+    return JSON.stringify([sidekickPicker.active, inputs]);
+  }
+  let initialSnapshot;
+  const exitLink = document.getElementById('creator-exit');
+  if (advanceId) {
+    exitLink.href = '/character/' + encodeURIComponent(advanceId);
+    exitLink.title = 'Exit to the character sheet';
+  }
+  exitLink.addEventListener('click', event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (initialSnapshot && creatorSnapshot() !== initialSnapshot &&
+        !window.confirm('Exit the character creator? Unsaved changes will be lost.')) {
+      event.preventDefault();
+    }
+  });
 
   // Step 8: Dynamic Review Step
   function renderReviewStep() {
@@ -2306,7 +2515,7 @@
       field('ruleset').dispatchEvent(new Event('change'));
       field('level').value = inputs.level;
       field('sidekick-role').value = inputs.role;
-      field('campaign').value = inputs.campaign;
+      campaign = inputs.campaign || '';
       field('renown').value = inputs.renown ?? '';
       field('piety').value = inputs.piety ?? '';
       const alignment = field('alignment');
@@ -2338,6 +2547,7 @@
       }
       setAbilityMode(inputs.abilityMode, ABILITIES.map(key => inputs.stats[key]));
       featureSelections = inputs.featureSelections;
+      tableSelections = inputs.tableSelections || {};
       variants = inputs.variants;
       selectedFeats = inputs.feats.map(f => lookup(allFeats, f.name, f.source)).filter(Boolean);
       field('feat-counter').textContent = selectedFeats.length + ' selected';
@@ -2352,6 +2562,7 @@
       status.textContent = ['Editing ' + inputs.name + ' · Current inventory will be kept.', ...notes].join(' ');
       form.inert = false;
       goToStep(3);
+      initialSnapshot = creatorSnapshot();
     } catch (error) {
       status.textContent = error.message + ' ';
       const back = document.createElement('a');
@@ -2379,7 +2590,11 @@
     explainEdition();
     editionField.addEventListener("change", (event) => {
       explainEdition();
-      document.getElementById("race-search").value = "";
+      for (const id of ['race-search', 'class-search', 'background-search', 'option-search', 'feature-search', 'review-feature-search', 'feat-search']) {
+        const input = document.getElementById(id);
+        input.value = '';
+        input.dispatchEvent(new Event('input'));
+      }
       document.getElementById("heritage-info").textContent = "";
       document.getElementById("inspector-panel").replaceChildren();
       if (!advanceId) {
@@ -2421,11 +2636,13 @@
       }
       for (const grid of document.querySelectorAll(".creator-cards-grid")) grid.replaceChildren();
       if (selectedRaceObj) onSubraceChange();
+      updateStepHints();
     });
     setAbilityMode(abilityMode, readScores());
     window.updateWizardUI();
     renderCampaignOptions();
     if (advanceId) resumeCreator();
+    else initialSnapshot = creatorSnapshot();
   });
 </script>
 

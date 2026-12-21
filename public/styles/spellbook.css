@@ -1,15 +1,17 @@
-@import url("https://fonts.googleapis.com/css2?family=MedievalSharp&display=swap");
 html:has(#spellbook-overlay[open]) { overflow: hidden; }
 :is(#spellbook-overlay, #sb-reader, #sb-reference) {
-  --ink: #f8f3ff;
-  --muted: #c9bedb;
+  /* Shared by the card canvas, CSS effects and spell detail sigils. */
+  --sb-school-ms: 1450;
+  --sb-school-duration: calc(var(--sb-school-ms) * 1ms);
+  --ink: var(--ivory);
+  --muted: var(--muted);
   --line: #685534;
   --accent: #f2ce80;
-  --paper: #110d24;
+  --paper: var(--canvas);
   --gold: #e8c691;
 
   box-sizing: border-box;
-  font: 14px/1.5 Inter, system-ui, sans-serif;
+  font: 14px/1.5 var(--body);
   padding: 0;
   margin: auto;
   border: 0;
@@ -19,9 +21,9 @@ html:has(#spellbook-overlay[open]) { overflow: hidden; }
 #spellbook-overlay::backdrop {
   background:
     url("/images/spellbook-sky.svg") center / cover,
-    radial-gradient(ellipse at 18% 38%, #38245d80, transparent 42%),
+    radial-gradient(ellipse at 18% 38%, #22535480, transparent 42%),
     radial-gradient(ellipse at 86% 68%, #16404d80, transparent 45%),
-    radial-gradient(ellipse, #211432, #05040e 86%);
+    radial-gradient(ellipse, #152e32, #061214 86%);
 }
 /* Fixed, non-interactive layers stay clear of Turn.js measurements and the page corners. */
 #spellbook-overlay[open]::before,
@@ -48,6 +50,8 @@ html:has(#spellbook-overlay[open]) { overflow: hidden; }
   to { opacity: .87; }
 }
 #spellbook-overlay {
+  overflow-y: auto;
+  overscroll-behavior: contain;
   width: min(1160px, 96vw);
   height: min(920px, 97dvh);
   max-width: none;
@@ -80,12 +84,12 @@ html:has(#spellbook-overlay[open]) { overflow: hidden; }
   gap: 10px;
 }
 .sb-top, .sb-tools, #sb-status { color: #f5eada; }
-#sb-title { margin: 0; font: 32px Georgia, serif; }
+#sb-title { margin: 0; font: 32px var(--heading); }
 #sb-title::before { content: "✧"; margin-right: 12px; color: var(--gold); }
 #spellbook-overlay :is(.sb-tools input, .sb-tools select, .sb-tools button, #sb-close, #sb-status button) {
-  background: #171327;
+  background: var(--surface);
   color: #edeae6;
-  border: 1px solid #51435b;
+  border: 1px solid #496262;
   border-radius: 5px;
   min-width: 0;
   padding: 8px 10px;
@@ -104,7 +108,7 @@ html:has(#spellbook-overlay[open]) { overflow: hidden; }
 #sb-toggle { display: none; }
 #spellbook-overlay #sb-search::placeholder { color: #b9c4cf; }
 #sb-status { margin: auto; text-align: center; }
-#sb-message { display: block; margin-bottom: 16px; font: 24px Georgia,serif; }
+#sb-message { display: block; margin-bottom: 16px; font: 24px var(--heading); }
 
 #sb-book { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #sb-book nav { justify-content: center; color: var(--gold); padding-top: 10px; }
@@ -137,7 +141,7 @@ html:has(#spellbook-overlay[open]) { overflow: hidden; }
         radial-gradient(1.5px 1.5px at 120px 250px, #fff, transparent),
         radial-gradient(1px 1px at 280px 80px, #fff, transparent),
         url('/images/ancient_leather.png') center/cover no-repeat !important;
-    border: 2px solid #d4af37 !important;
+    border: 2px solid var(--brass) !important;
     box-shadow: none !important;
     display: flex;
     flex-direction: column;
@@ -152,14 +156,14 @@ html:has(#spellbook-overlay[open]) { overflow: hidden; }
     content: '';
     position: absolute;
     inset: 16px;
-    border: 2px solid #d4af37;
+    border: 2px solid var(--brass);
     border-radius: 4px;
     box-shadow: none !important;
     pointer-events: none;
 }
 
 .sb-cover-title {
-    font-family: 'MedievalSharp', 'Cinzel Decorative', serif;
+    font-family: var(--heading);
     font-size: clamp(1.45rem, 3vw, 3rem);
     color: #ffd700;
     text-shadow: 0 0 15px rgba(255, 215, 0, 0.6), 2px 2px 4px rgba(0, 0, 0, 0.8);
@@ -171,7 +175,7 @@ html:has(#spellbook-overlay[open]) { overflow: hidden; }
 }
 
 .sb-cover-subtitle {
-    font-family: 'Cinzel', serif;
+    font-family: var(--heading);
     font-size: 1.1rem;
     color: #e6c280;
     margin-top: 12px;
@@ -229,7 +233,7 @@ html:has(#spellbook-overlay[open]) { overflow: hidden; }
 
 #spellbook-overlay .sb-open { width: 100%; height: 100%; display: grid; place-items: center; position: relative; }
 
-.sb-cover-subtitle { position: absolute; bottom: 8%; background: #100b22; padding: 3px 14px; }
+.sb-cover-subtitle { position: absolute; bottom: 8%; background: var(--canvas); padding: 3px 14px; }
 
 .spellbook-flipbook .sb-page {
   display: flex;
@@ -241,7 +245,7 @@ html:has(#spellbook-overlay[open]) { overflow: hidden; }
 .sb-page.even { box-shadow: inset -18px 0 24px -14px #000; }
 .sb-page-header, .sb-page-number {
   color: var(--gold);
-  font: 13px Georgia, serif;
+  font: 13px var(--heading);
   letter-spacing: .12em;
   padding: 10px 0;
   margin: 0 5%;
@@ -260,7 +264,7 @@ html:has(#spellbook-overlay[open]) { overflow: hidden; }
   border-radius: 4px;
   border: 1px solid #b893504a;
   padding: 6px 12px;
-  background: linear-gradient(105deg, #141125 20%, var(--shade, #211932));
+  background: linear-gradient(105deg, var(--surface) 20%, var(--shade, var(--raised)));
   isolation: isolate;
 }
 
@@ -277,9 +281,12 @@ html:has(#spellbook-overlay[open]) { overflow: hidden; }
 }
 .sb-spell-card > span:not(.sb-glyph) { width: 100%; position: relative; }
 .sb-spell-card :is(.sb-spell-name, .sb-spell-meta, .sb-spell-stats) { padding-right: 15%; }
-.sb-spell-name { font: bold clamp(16px,4.3cqw,22px)/1.15 Georgia,serif; color: #ffdc89; }
-.sb-spell-name small { font: 11px/1.7 system-ui,sans-serif; margin-left: 9px; color: #dac49d; }
-.sb-spell-meta { font: italic 14px Georgia,serif; color: #d7c3ed; }
+/* Let the description yield space first when a name wraps. */
+.sb-spell-name, .sb-spell-meta { flex-shrink: 0; }
+.sb-spell-desc { flex-shrink: 5; }
+.sb-spell-name { font: bold clamp(16px,4.3cqw,22px)/1.15 var(--heading); color: #ffdc89; }
+.sb-spell-name small { font: 11px/1.2 system-ui,sans-serif; margin-left: 9px; color: #dac49d; }
+.sb-spell-meta { font: italic 14px var(--heading); color: var(--muted); }
 .sb-spell-stats { display: flex; flex-wrap: nowrap; gap: 10px; font-size: 12px; }
 .sb-spell-stats b { color: var(--gold); }
 @container (width < 405px) {
@@ -292,9 +299,9 @@ html:has(#spellbook-overlay[open]) { overflow: hidden; }
   .sb-spell-meta { font-size: 13px; }
 }
 .sb-spell-stats span, .sb-spell-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sb-spell-desc { color: #d5d1e2; font: 14px/1.35 Georgia,serif; }
+.sb-spell-desc { color: #d5d1e2; font: 14px/1.35 var(--heading); }
 .sb-spell-desc,.sb-spell-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.sb-end { margin: auto; z-index: 1; font: 40px Georgia,serif; color: var(--gold); }
+.sb-end { margin: auto; z-index: 1; font: 40px var(--heading); color: var(--gold); }
 @container (height < 590px) { .sb-spell-desc { -webkit-line-clamp: 1; } }
 @container (height < 520px) { .sb-spell-desc { display: none; } }
 @container (height < 420px) {
@@ -302,15 +309,15 @@ html:has(#spellbook-overlay[open]) { overflow: hidden; }
   .sb-page-header, .sb-page-number { padding: 5px 0; }
   .sb-spell-name { font-size: 16px; }
 }
-#sb-reader { width: min(620px,92vw); max-height: 86dvh; background: var(--paper); border: 1px solid var(--gold); border-radius: 6px; }
+:is(#sb-reader, #sb-reference) { width: min(620px,92vw); max-height: 86dvh; background: var(--paper); border: 1px solid var(--gold); border-radius: 6px; }
 #sb-reader::backdrop { background: #04030fc4; }
-#sb-reader form { z-index: 1; text-align: right; padding: 12px 5%; color: var(--gold); position: sticky; top: 0; background: var(--paper); border-bottom: 1px solid var(--line); }
-#sb-detail { padding: clamp(20px,3vw,44px) 8%; overflow-wrap: anywhere; }
-#sb-detail .sb-glyph { width: clamp(64px, 18%, 90px); float: right; margin-left: 14px; }
-#sb-name, #sb-reference-title { margin: 0; font: clamp(28px,3vw,40px)/1.12 Georgia,serif; color: var(--accent); }
-#sb-detail p { font: 18px/1.6 Georgia,serif; margin: .8em 0; }
-#sb-detail .sb-type { font-size: 17px; font-style: italic; margin: 6px 0 22px; color: var(--muted); }
-#sb-detail dl {
+:is(#sb-reader, #sb-reference) form { z-index: 1; text-align: right; padding: 12px 5%; color: var(--gold); position: sticky; top: 0; background: var(--paper); border-bottom: 1px solid var(--line); }
+.sb-detail { padding: clamp(20px,3vw,44px) 8%; overflow-wrap: anywhere; }
+.sb-detail .sb-glyph { width: clamp(64px, 18%, 90px); float: right; margin-left: 14px; }
+#sb-name, #sb-reference-title { margin: 0; font: clamp(28px,3vw,40px)/1.12 var(--heading); color: var(--accent); }
+.sb-detail p { font: 18px/1.6 var(--heading); margin: .8em 0; }
+.sb-detail .sb-type { font-size: 17px; font-style: italic; margin: 6px 0 22px; color: var(--muted); }
+.sb-detail dl {
   display: grid;
   grid-template-columns: auto minmax(0,1fr);
   gap: 6px 20px;
@@ -319,15 +326,13 @@ html:has(#spellbook-overlay[open]) { overflow: hidden; }
   margin-bottom: 20px;
   border-block: 1px solid var(--line);
 }
-#sb-detail dt { font-weight: 600; color: var(--muted); }
-#sb-detail dd { margin: 0; }
-#sb-detail h4 { font: bold 20px Georgia,serif; color: var(--accent); margin: 24px 0 0; }
-#sb-detail .sb-link { color: var(--accent); display: inline; text-decoration: underline dotted; text-underline-offset: 3px; }
-#sb-reference { background: var(--paper); width: min(540px,92vw); max-height: 80dvh; padding: 24px; border-radius: 6px; }
+.sb-detail dt { font-weight: 600; color: var(--muted); }
+.sb-detail dd { margin: 0; }
+.sb-detail h4 { font: bold 20px var(--heading); color: var(--accent); margin: 24px 0 0; }
+.sb-detail .sb-link { color: var(--accent); display: inline; text-decoration: underline dotted; text-underline-offset: 3px; }
 #sb-reference::backdrop { background: #101820af; }
-#sb-reference form { float: right; margin-left: 10px; }
 #sb-reference-title { font-size: 28px; margin-bottom: 15px; }
-#sb-reference div { white-space: pre-line; font: 17px/1.6 Georgia,serif; }
+#sb-reference div { white-space: pre-line; font: 17px/1.6 var(--heading); }
 @media (max-width: 960px) {
   .sb-tools { grid-template-columns: minmax(0,1fr) auto auto; }
   #sb-toggle { display: block; }
@@ -343,9 +348,9 @@ html:has(#spellbook-overlay[open]) { overflow: hidden; }
   #spellbook-overlay[open] { gap: 9px; padding: 4px; }
   #sb-title { font-size: 23px; }
   #sb-spell-count { font-size: 12px; }
-  #sb-detail { padding: 8px 6% 24px; }
-  #sb-detail dl { gap: 6px 12px; font-size: 13px; }
-  #sb-detail p { font-size: 17px; }
+  .sb-detail { padding: 8px 6% 24px; }
+  .sb-detail dl { gap: 6px 12px; font-size: 13px; }
+  .sb-detail p { font-size: 17px; }
   #sb-toggle[aria-expanded=true] + #sb-filters { grid-template-columns: 1fr 1fr; }
   #sb-filters button { grid-column: 1/-1; }
   #spellbook-overlay :is(.sb-tools input,.sb-tools button,.sb-tools select) { font-size: 13px; padding-inline: 6px; }
@@ -353,93 +358,77 @@ html:has(#spellbook-overlay[open]) { overflow: hidden; }
 }
 
 #sb-book { min-height: 410px; }
+@media (max-width: 520px) {
+  .sb-tools { grid-template-columns: minmax(0,1fr) auto }
+  #sb-search { grid-column: 1/-1 }
+  #spellbook-overlay .sb-tools input#sb-search { font-size: 16px }
+  #sb-title::before { display: none }
+  .sb-top { gap: 4px }
+}
+@media (max-height: 560px) {
+  .sb-top { position: sticky; top: 0; background: var(--canvas); z-index: 3; padding: 4px }
+}
 
-/* The spell and its detail dialog share a palette, a page pattern and a moving part. */
+/* Card effects and reader sigils share each school’s palette. */
 [data-school="abjuration"] {
   --school: #8fd8ff; --aura: #2476b4; --shade: #142e4a;
-  --pattern: url("/images/spellbook/wards.svg");
   --motion: sb-unfurl;
 }
 [data-school="conjuration"] {
   --school: #78f1de; --aura: #12887c; --shade: #0e343d;
-  --pattern: url("/images/spellbook/portals.svg");
   --motion: sb-summon;
 }
 [data-school="divination"] {
   --school: #ffe18a; --aura: #bf8b27; --shade: #37293b;
-  --pattern: url("/images/spellbook/omens.svg");
   --motion: sb-gaze;
 }
 [data-school="enchantment"] {
   --school: #ffaad3; --aura: #c13c87; --shade: #451d3a;
-  --pattern: url("/images/spellbook/petals.svg");
   --motion: sb-flutter;
 }
 [data-school="evocation"] {
   --school: #ff997e; --aura: #e54524; --shade: #481d23;
-  --pattern: url("/images/spellbook/embers.svg");
   --motion: sb-flame;
 }
 [data-school="illusion"] {
   --school: #cea8ff; --aura: #8950e7; --shade: #302354;
-  --pattern: url("/images/spellbook/veil.svg");
   --motion: sb-reveal;
 }
 [data-school="necromancy"] {
   --school: #ace590; --aura: #629f3c; --shade: #1d342d;
-  --pattern: url("/images/spellbook/thorns.svg");
   --motion: sb-awaken;
 }
 [data-school="transmutation"] {
   --school: #f6bc95; --aura: #247977; --shade: #16383d;
-  --pattern: url("/images/spellbook/crystals.svg");
   --motion: sb-crystallize;
 }
 
-.sb-spell-card::before, #sb-detail::before {
-  content: "";
-  pointer-events: none;
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--pattern, none) right top;
-  mask-image: linear-gradient(100deg, transparent 18%, #0003 45%, black);
-  opacity: .21;
-}
-.sb-spell-card:is(:hover, :focus-visible, :active, .highlighted)::before { opacity: .42; }
 #spellbook-overlay .sb-spell-card:is(:hover, :focus-visible, :active, .highlighted),
-#sb-reader[data-school] {
+:is(#sb-reader, #sb-reference)[data-school] {
   --accent: var(--school, #f2ce80);
   --gold: var(--accent);
   --line: color-mix(in srgb, var(--accent) 40%, transparent);
   border-color: var(--accent);
   background:
     radial-gradient(ellipse at top right, color-mix(in srgb, var(--aura, #966f39) 38%, transparent), transparent 60%),
-    linear-gradient(115deg, #110d24 20%, var(--shade, #211932));
+    linear-gradient(115deg, var(--canvas) 20%, var(--shade, var(--raised)));
   box-shadow: inset 3px 0 var(--accent), 0 0 14px color-mix(in srgb, var(--aura, #966f39) 30%, transparent);
 }
 .sb-spell-card:is(:hover, :focus-visible, :active, .highlighted) .sb-spell-name { color: var(--accent); }
-.sb-spell-card:is(:hover, :focus-visible, :active, .highlighted) .sb-glyph,
-#sb-reader[open] .sb-glyph {
+:is(#sb-reader, #sb-reference)[open] .sb-glyph {
   opacity: 1;
   filter: drop-shadow(0 0 5px var(--aura, #a87b34));
 }
-#sb-reader[data-school] {
+:is(#sb-reader, #sb-reference)[data-school] {
   box-shadow: 0 18px 60px #0009, 0 0 40px color-mix(in srgb, var(--aura, #966f39) 26%, transparent);
   scrollbar-color: var(--line) var(--paper);
 }
-#sb-detail { position: relative; isolation: isolate; }
-#sb-detail::before {
-  opacity: .38;
-  mask-image: radial-gradient(ellipse 80% 300px at 92% 0%, black, transparent),
-    linear-gradient(90deg, #0006, #0001 10%, #0001 87%, #0007);
-}
-#sb-reader .sb-type { color: var(--accent); }
-#sb-reader form { background: linear-gradient(90deg, var(--paper), var(--shade, #211932)); }
+:is(#sb-reader, #sb-reference) .sb-type { color: var(--accent); }
+:is(#sb-reader, #sb-reference) form { background: linear-gradient(90deg, var(--paper), var(--shade, var(--raised))); }
 
-.sb-glyph .sb-glass { fill: var(--shade, #211932); }
+.sb-glyph .sb-glass { fill: var(--shade, var(--raised)); }
 .sb-glyph .sb-metal { fill: currentColor; stroke-width: 1.5; }
-.sb-glyph .sb-cut { stroke: var(--shade, #211932); stroke-width: 2; }
+.sb-glyph .sb-cut { stroke: var(--shade, var(--raised)); stroke-width: 2; }
 .sb-rune { transform-origin: center; }
 [data-school="conjuration"] .sb-rune,
 [data-school="illusion"] .sb-rune,
@@ -447,11 +436,8 @@ html:has(#spellbook-overlay[open]) { overflow: hidden; }
 [data-school="evocation"] .sb-rune { transform-origin: 50px 88px; }
 @media (prefers-reduced-motion: no-preference) {
   .sb-spell-card { transition: border-color .16s, box-shadow .16s; }
-  .sb-spell-card .sb-glyph, .sb-spell-card::before { transition: opacity .22s; }
-  .sb-spell-card:is(:hover, :focus-visible, :active) .sb-rune,
-  #sb-reader[open] .sb-rune { animation: var(--motion, none) 1.15s ease-out; }
-  .sb-spell-card:is(:hover, :focus-visible, :active) .sb-sparks,
-  #sb-reader[open] .sb-sparks { animation: sb-sparks 1.15s ease-out; }
+  :is(#sb-reader, #sb-reference)[open] .sb-rune { animation: var(--motion, none) var(--sb-school-duration) ease-out; }
+  :is(#sb-reader, #sb-reference)[open] .sb-sparks { animation: sb-sparks var(--sb-school-duration) ease-out; }
 }
 @keyframes sb-unfurl {
   from { transform: translateX(16px) rotate(-35deg); opacity: .25; }
@@ -490,4 +476,62 @@ html:has(#spellbook-overlay[open]) { overflow: hidden; }
 @keyframes sb-crystallize {
   from { transform: translateY(16px) scale(0) rotate(-90deg); }
   65% { transform: translateY(-5px) scale(1.12) rotate(8deg); }
+}
+
+.sb-card-effect {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* Illusion briefly defocuses only the supporting text. */
+@media (prefers-reduced-motion: no-preference) {
+  .sb-spell-card[data-school="illusion"] { --sb-school-duration: 950ms; }
+  .sb-spell-card[data-school="abjuration"] { --sb-school-duration: 1050ms; }
+  .sb-spell-card:is(:hover, :focus-visible, :active) {
+    text-shadow: 0 1px 2px #090517, 0 0 4px #090517;
+  }
+  .sb-spell-card[data-school="illusion"]:is(:hover, :focus-visible, :active)
+    :is(.sb-spell-meta, .sb-spell-stats, .sb-spell-desc) {
+    animation: sb-defocus var(--sb-school-duration) ease-in-out;
+  }
+  .sb-spell-card:is([data-school="abjuration"], [data-school="transmutation"]):is(:hover, :focus-visible, :active)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    /* Keep the brightest parts away from the left-aligned spell text. */
+    mask-image: linear-gradient(105deg, #0007 20%, #000a 52%, #000 80%);
+    animation: var(--card-effect, none) var(--sb-school-duration) ease-in-out both;
+  }
+
+  .sb-spell-card[data-school="abjuration"]::after {
+    --card-effect: sb-glass-sweep;
+    background: linear-gradient(116deg, transparent 29%, #8fe5ff29 39%, #eaffff6b 44%,
+      #d8f5ff08 44.5% 47%, #fff5 47.5% 48%, #9bdfff2b 48.5%, transparent 60%);
+  }
+  .sb-spell-card[data-school="transmutation"]::after {
+    --card-effect: sb-facets;
+    background: url("/images/spellbook/crystals.svg") center / 80px 80px,
+      conic-gradient(from 45deg, #ffb67977, #63ffed22, #ffb67966, #63ffed22, #ffb67977) center / 80px 80px;
+  }
+}
+
+@keyframes sb-defocus {
+  0%, 100% { filter: blur(0); }
+  35% { filter: blur(2.7px); }
+  60% { filter: blur(1.6px); }
+}
+@keyframes sb-glass-sweep {
+  from { transform: translateX(-75%); }
+  to { transform: translateX(80%); }
+}
+@keyframes sb-facets {
+  from { clip-path: polygon(50% 50%, 50% 50%, 50% 50%, 50% 50%); opacity: 0; }
+  48% { opacity: .68; }
+  to { clip-path: polygon(50% -65%, 165% 50%, 50% 165%, -65% 50%); opacity: 0; }
 }

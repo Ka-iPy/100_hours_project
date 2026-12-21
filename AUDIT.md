@@ -6,6 +6,12 @@ Reviewed commit `beedd0c` on 2026-12-14 with Node 26.7.0. The findings and timin
 
 **Best measured speedup.** Two in-memory lookup indexes cut median data loading from 1.93 s to 0.55 s. For users already signed in, prioritize the Hall scan and the creator's initial render.
 
+## Character creation tables
+
+Cerberus now offers optional narrative rolls from active backgrounds, character creation options, feats and subclass features. The creator and Background sheet editor use the same source and roll checks.
+
+- [ ] **TODO — Spell tables.** Inventory tables embedded in spell descriptions, distinguish permanent choices from per-cast effects, and add spell-specific selection, rolling and persistence tests.
+
 ## Implementation update
 
 - Added owner checks, atomic JSON writes, revision checks for the sheet, safer migration defaults, account uniqueness checks in one process, and session and logout fixes. The new regression suite uses temporary saves.

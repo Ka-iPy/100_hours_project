@@ -25,11 +25,13 @@ import {
   SOURCE_CATEGORIES,
 } from "./TracedModifier.js";
 import { formatEntries, grantedFeatures } from "../utils/featureSelectability.js";
+import { Tags } from "../utils/parser.js";
 import { FeatureResolver } from "./FeatureResolver.js";
 import {
   categorizeFeature,
 } from "../utils/featureCategory.js";
 import SpellListResolver from "./SpellListResolver.js";
+import { creationTables, setTableSelections } from "./rules/CreationTables.js";
 import { Cerberus } from "./Cerberus.js";
 
 const abilityName = (key) => Object.keys(ABILITY_ABBREVS).find((name) => ABILITY_ABBREVS[name] === key) || key;
@@ -139,12 +141,16 @@ export class CharacterBuilder {
     if (character.spellbooks[primary]) {
       character.spellbooks = { [primary]: character.spellbooks[primary], ...character.spellbooks };
     }
+    character.creationTables = creationTables(character, this.loader, this.catalog);
+    setTableSelections(character, character.creationTables,
+      options.tableSelections === undefined ? options.previous?.tableSelections || {} : options.tableSelections,
+      options.preview || options.reconsider || options.tableSelections === undefined);
     if (options.preview) {
       this.calculateDerivedStats(character);
       return character;
     }
     // Cerberus Watchdog recursive evaluation
-    character.cerberusReport = Cerberus.watchCharacter(character, this.loader);
+    character.cerberusReport = Cerberus.watchCharacter(character, this.loader, character.creationTables);
     // The report is diagnostic. FeatureResolver already placed each structured
     // grant in the book belonging to its source, including on previews.
     this.calculateDerivedStats(character);
@@ -287,7 +293,7 @@ export class CharacterBuilder {
         options.push(...extraSpellOption(this.loader, classData, level));
         classLevel.variants = options.map(f => f.name).filter(n => variants.includes(n));
         classLevel.variantOptions = options.map(f => ({ name: f.name, level: f.level, source: f.source,
-          description: f.description || this.formatEntries(f.entries).replace(/\{@\w+ ([^{}]+)\}/g, (_, tag) => tag.split("|")[2] || tag.split("|")[0]) }));
+          description: f.description || Tags.stripTags(this.formatEntries(f.entries)) }));
         this.applyClassFeatures(character, classLevel, classData, features);
 
         if (subclass) {

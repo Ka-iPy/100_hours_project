@@ -3,12 +3,14 @@
 <html lang="en">
 
 <head>
+  <link rel="stylesheet" href="/styles/creation-tables.css">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>
     <%= character.name %> — Character Profile
   </title>
-  <link rel="stylesheet" href="/styles/styles.css">
+  <link rel="icon" href="/images/vault.svg">
+  <link rel="stylesheet" href="/styles/styles.css?v=4">
   <link rel="stylesheet" href="/styles/character.css">
   <link rel="stylesheet" href="/styles/rules.css">
 </head>
@@ -19,7 +21,7 @@
     <div id="sheet-container" data-theme="<%= character.theme || 'classic' %>">
       <header class="banner">
         <div class="toolbar wrap no-print">
-          <a href="/hall" class="hall-link">← Hall</a>
+          <a href="/hall" class="hall-link"><img src="/images/vault.svg" width="28" alt=""> Hall</a>
           <button type="button" id="edit-toggle">Edit sheet</button>
           <a href="/createCharacter?advance=<%= encodeURIComponent(character.id) %>" id="advance-link" class="primary">
             <%= character.creation?.remaining ? 'Resume draft · ' + character.creation.remaining + ' left' : 'Advance character' %>
@@ -39,7 +41,7 @@
       <div class="landscape">
         <div class="identity wrap">
           <button id="portrait-container" type="button" disabled aria-label="Change portrait">
-            <img id="portrait-img" src="<%= character.portrait || '/images/aasimar_artificer.png' %>" alt="">
+            <img id="portrait-img" src="<%= character.portrait || '/images/vault.svg' %>" alt="">
             <span id="portrait-change-badge" class="hidden">Change</span>
           </button>
           <div>
@@ -450,6 +452,7 @@
           </div>
 
           <!-- Custom Sections appended to Features Tab -->
+          <section id="sheet-story" hidden></section>
           <div id="custom-sections-features" class="space-y-6"></div>
 
         </section>
@@ -661,6 +664,8 @@
     window.characterId = "<%= character.id %>";
     window.characterName = document.querySelector('[name="name"]').value;
     window.characterRuleset = "<%= character.revised ? 2024 : 2014 %>";
+    window.storyTables = <%- JSON.stringify(locals.creationTables || []).replace(/</g, "\\u003c") %>;
+    window.storySelections = <%- JSON.stringify(character.tableSelections || {}).replace(/</g, "\\u003c") %>;
     window.characterRevision = <%= character.revision %>;
     window.initialEquipmentCount = parseInt("<%= (equipment || []).length %>") || 0;
     window.initialFeatureCount = parseInt("<%= (features || []).length %>") || 0;
@@ -674,6 +679,7 @@
     window.Parser = Parser;
   </script>
   <script src="/js/main.js"></script>
+  <script src="/js/creation_tables.js"></script>
   <script src="/js/character.js"></script>
   <% if (showCombat) { %>
   <script src="/js/encounter.js"></script>

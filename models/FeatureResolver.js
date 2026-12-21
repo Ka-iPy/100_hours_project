@@ -3,6 +3,7 @@ import { choosePlans } from "./rules/ArtificerPlans.js";
 import { checkReplacements, checkUnlocks } from "./rules/AdvancementLimits.js";
 import { chooseElement, featChoices, featLimit, importAdvancements } from "./rules/FeatRules.js";
 import { chooseTraining, lineageOptions } from "./rules/Origins.js";
+import { grantKnownLanguages, languageCatalog, languageRows, startingLanguages } from "./rules/Languages.js";
 import { originBenefits } from "./rules/OriginPassives.js";
 import { chooseRunes } from "./rules/Runes.js";
 import { chooseMasteries } from "./rules/Mastery.js";
@@ -20,9 +21,6 @@ import { featureGroups, selectionId } from "../utils/featureSelectability.js";
 const abilities = Object.values(ABILITY_ABBREVS);
 const fullName = key => Object.keys(ABILITY_ABBREVS).find(a => ABILITY_ABBREVS[a] === key);
 const skills = "acrobatics|animal handling|arcana|athletics|deception|history|insight|intimidation|investigation|medicine|nature|perception|performance|persuasion|religion|sleight of hand|stealth|survival".split("|");
-const languages = "common dwarvish elvish giant gnomish goblin halfling orc".split(" ");
-const standard = [...languages, "common sign language", "draconic"];
-const rare = ["abyssal", "celestial", "deep speech", "druidic", "infernal", "primordial", "sylvan", "thieves' cant", "undercommon"];
 const artisanTools = ["alchemist's supplies", "brewer's supplies", "calligrapher's supplies", "carpenter's tools",
   "cartographer's tools", "cobbler's tools", "cook's utensils", "glassblower's tools", "jeweler's tools",
   "leatherworker's tools", "mason's tools", "painter's supplies", "potter's tools", "smith's tools",
@@ -64,6 +62,7 @@ export class FeatureResolver {
     this.character = character;
     this.builder = builder;
     this.loader = builder.loader;
+    this.languages = languageCatalog(this.loader, character.revised);
     this.selections = { ...selections };
     this.importedSlots = new Set();
     this.preview = preview;
@@ -86,6 +85,8 @@ export class FeatureResolver {
     const availableOptions = options.map(o => {
       if (typeof o === "string") return { name: o };
       const entry = { name: o.name, source: o.source, description: o.description };
+      if (o.label) entry.label = o.label;
+      if (o.hint) entry.hint = o.hint;
       if (o.repeatable) entry.repeatable = true;
       const conditions = o.entity?.prerequisite;
       if (conditions?.length && !conditions.every(p => p.optionalfeature)) {
@@ -178,26 +179,36 @@ export class FeatureResolver {
           toolProficiencies: row.anyTool ? [{ any: row.anyTool }] : [] }, source);
       }
       for (const choice of row.choose || []) {
-        const pool = choice.from.flatMap(key => ({ anySkill: skills, anyTool: tools, anyLanguage: [...standard,...rare] })[key] || []);
+        const pool = choice.from.flatMap(key => {
+          if (key === "anyLanguage") return this.languageOptions();
+          if (key === "anySkill") return skills.filter(s => !prof.skills[s]?.proficient);
+          if (key === "anyTool") return tools.filter(t => !prof.tools.includes(t));
+          return [];
+        });
         if (pool.length) this.choose(source, "Proficiencies", choice.count || 1,
-          pool.filter(s => !prof.skills[s]?.proficient && !prof.tools.includes(s) && !prof.languages.includes(s)),
-          s => skills.includes(s) ? prof.addSkillProficiency(s, "proficient", source)
-            : [...standard, ...rare].includes(s) ? prof.addLanguage(s, source) : addTool(s));
+          pool,
+          s => typeof s !== "string" ? prof.addLanguage(s.name, source)
+            : skills.includes(s) ? prof.addSkillProficiency(s, "proficient", source) : addTool(s));
       }
     }
-    const specs = [
-      ["Skills", data.skillProficiencies, "any", skills, s => !prof.skills[s]?.proficient, s => prof.addSkillProficiency(s, "proficient", source)],
-      ["Languages", data.languageProficiencies, "anyStandard", languages, s => !prof.languages.includes(s), s => prof.addLanguage(s, source)],
-
-    ];
-    for (const [label, entries, key, defaults, eligible, grant] of specs) {
-      for (const entry of entries || []) {
-        const from = entry.choose?.from || (entry[key] && defaults) ||
-          (label === "Languages" && entry.any && [...standard, ...rare]);
-        if (Array.isArray(from) && from.every(s => typeof s === "string")) {
-          const pool = from.filter(eligible);
-          if (pool.length) this.choose(source, label, Math.min(entry.choose?.count || entry[key] || entry.any || 1, pool.length), pool, grant);
-        }
+    for (const entry of data.skillProficiencies || []) {
+      const from = entry.choose?.from || (entry.any && skills);
+      if (Array.isArray(from) && from.every(s => typeof s === "string")) {
+        const pool = from.filter(s => !prof.skills[s]?.proficient);
+        if (pool.length) this.choose(source, "Skills", Math.min(entry.choose?.count || entry.any || 1, pool.length),
+          pool, s => prof.addSkillProficiency(s, "proficient", source));
+      }
+    }
+    for (const entry of data.languageProficiencies || []) {
+      if (entry.choose?.from) {
+        this.extraLanguages(source, entry.choose.count || 1, { from: entry.choose.from });
+        // Feylost has one restricted pick. Haunted One also grants a free pick.
+        if (data.name === "Haunted One" && data.source === "VRGR")
+          this.extraLanguages(source, 1, { label: "Additional language" });
+      } else if (data.name === "Cult of the Dragon Initiate" && data.source === "FRHoF" && entry.any) {
+        this.extraLanguages(source, entry.any, { books: ["XPHB", "FRHoF"] });
+      } else if (entry.anyStandard || entry.any) {
+        this.extraLanguages(source, entry.anyStandard || entry.any, { preferStandard: !!entry.anyStandard });
       }
     }
   }
@@ -256,6 +267,14 @@ export class FeatureResolver {
     const skill = key => prof.addSkillProficiency(key, "proficient", source);
     const armor = key => prof.addArmorProficiency(key, source);
     const martial = () => prof.addWeaponProficiency("martial", source);
+    if (name === "Blessings of Knowledge" || name === "Master of Intrigue") this.extraLanguages(source, 2);
+    if (name === "Draconic Disciple" || name === "Draconic Gift") this.extraLanguages(source, 1);
+    if (name === "Knightly Envoy" && data.source === "FRHoF")
+      this.extraLanguages(source, 1, { books: ["XPHB", "FRHoF"] });
+    if (name === "Giant Power") {
+      if (prof.languages.includes("giant")) this.extraLanguages(source, 1);
+      else prof.addLanguage("giant", source);
+    }
     if (["Tool Proficiency","Tools of the Trade"].includes(name) && data.className === "Artificer") {
       const tools = { Alchemist: "alchemist's supplies", Armorer: "smith's tools", Artillerist: "woodcarver's tools",
         "Battle Smith": "smith's tools", Cartographer: "cartographer's tools" };
@@ -295,9 +314,9 @@ export class FeatureResolver {
       const options = ["history","insight","performance","persuasion"];
       if (sub === "Cavalier") options.push("animal handling");
       const available = options.filter(s => !prof.skills[s]?.proficient);
-      const tongues = [...standard,...rare].filter(s => !prof.languages.includes(s));
+      const tongues = this.languageOptions();
       this.choose(source, "Skill or language", 1, [...available,...tongues],
-        key => available.includes(key) ? skill(key) : prof.addLanguage(key, source));
+        key => available.includes(key) ? skill(key) : prof.addLanguage(key.name, source));
     }
     if (data.className === "Cleric") {
       if (["Death","Tempest","War","Zeal (PSA)","Twilight"].includes(sub)) martial();
@@ -321,9 +340,12 @@ export class FeatureResolver {
         book.addKnown({ name: spell.name, source: spell.source, level, school: spell.school, arcanum: true }, source);
       }, feature);
     }
-    if (name === "Thieves' Cant" || name === "Druidic") {
-      prof.addLanguage(name.toLowerCase(), source);
-      if (revised && name === "Thieves' Cant") this.extraLanguages(source, 1);
+    if (revised && name === "Thieves' Cant") this.extraLanguages(source, 1, { books: ["XPHB"] });
+    if (cls.className === "Ranger" && !revised && name.startsWith("Favored Enemy") &&
+        cls.features.some(f => f.name === "Favored Enemy" && f.active)) {
+      const none = "No spoken language";
+      this.choose(source, "Favored Enemy language", 1, [none, ...this.languageOptions()],
+        option => { if (option !== none) prof.addLanguage(option.name, source); });
     }
     if (name === "Primal Knowledge" && revised) {
       this.proficiencies({ skillProficiencies: [{ choose: { from: owner.startingProficiencies.skills[0].choose.from } }] }, source);
@@ -342,10 +364,17 @@ export class FeatureResolver {
     }
   }
 
-  extraLanguages(source, count) {
+  languageOptions({ from, preferStandard, standardOnly, books } = {}) {
     const prof = this.character.proficiencies;
-    this.choose(source, "Languages", count, [...standard, ...rare].filter(l => !prof.languages.includes(l)),
-      l => prof.addLanguage(l, source));
+    return this.languages.filter(l => !prof.languages.includes(l.name) &&
+      (!from || from.includes(l.name)) && (!standardOnly || l.standard) && (!books || books.includes(l.source)))
+      .map(l => preferStandard && !l.standard ? { ...l, hint: [l.hint, "DM approval"].filter(Boolean).join(" · ") } : l);
+  }
+
+  extraLanguages(source, count, options = {}) {
+    const pool = this.languageOptions(options);
+    if (pool.length) this.choose(source, options.label || "Languages", Math.min(count, pool.length), pool,
+      language => this.character.proficiencies.addLanguage(language.name, source));
   }
 
   selectedBenefit(group, option, source, casting) {
@@ -409,21 +438,24 @@ export class FeatureResolver {
         this.choose(source, "Weapon proficiency", row.choose.count || 1, pool, item => prof.addWeaponProficiency(item.name.toLowerCase(), source));
       }
     }
+    if (data.name === "Human (Ixalan)" && data.source === "PSX" && data.languageProficiencies?.[0]?.other)
+      this.extraLanguages(source, 1, { label: "Native language", from: ["itzocan", "coalition pidgin", "vampire"] });
+    data.languageProficiencies = languageRows(data);
+    grantKnownLanguages(prof, data.languageProficiencies, source);
     for (const [field, type, pool] of [
-      ["skillProficiencies", "Skills", skills], ["languageProficiencies", "Languages", [...standard, ...rare]],
+      ["skillProficiencies", "Skills", skills],
       ["toolProficiencies", "Tools", tools],
     ]) {
       let replacements = 0;
       const has = name => type === "Skills" ? prof.skills[name]?.proficient :
-        (type === "Tools" ? prof.tools : prof.languages).includes(name);
+        prof.tools.includes(name);
       const add = name => type === "Skills" ? prof.addSkillProficiency(name, "proficient", source) :
-        type === "Tools" ? prof.addToolProficiency(name, source) : prof.addLanguage(name, source);
+        prof.addToolProficiency(name, source);
       for (const row of data[field] || []) {
         for (const [name, grant] of Object.entries(row)) {
           if (grant !== true) continue;
-          if (name === "other" && type === "Languages") replacements++;
-          else if (!has(name)) add(name);
-          else if (type !== "Languages") replacements++;
+          if (!has(name)) add(name);
+          else replacements++;
         }
       }
       if (replacements && !(type === "Skills" && data.name === "Boon of Skill" && data.source === "XPHB")) {
@@ -510,12 +542,10 @@ export class FeatureResolver {
     ].map(spell => ({ ...spell, className: c.name }))) };
     const warlock = char.classes.find(c => c.className === "Warlock");
     if (warlock) this.context.warlockCantrips = new Set(this.builder.resolver.getAvailableCantrips("Warlock", warlock.classSource).map(c => c.name));
-    if (char.revised) {
-      const origin = new SourceReference({ category: "variantRule", sourceName: "Starting languages", sourceId: "languages|XPHB" });
-      char.proficiencies.addLanguage("common", origin);
-      this.choose(origin, "Languages", 2, standard.filter(l => !char.proficiencies.languages.includes(l)),
-        lang => char.proficiencies.addLanguage(lang, origin));
-    }
+    const origin = char.revised && new SourceReference({ category: "variantRule", sourceName: "Starting languages", sourceId: "languages|XPHB" });
+    if (origin) char.proficiencies.addLanguage("common", origin);
+    startingLanguages(char, this.loader, race, subrace);
+    if (origin) this.extraLanguages(origin, 2, { standardOnly: true });
     chooseSidekickOrigin(this, block);
     for (const bg of char.backgrounds) {
       if (char.encounter.blockedOrigins?.includes(bg.sourceId)) continue;
@@ -633,7 +663,7 @@ export class FeatureResolver {
       if (cls && !data.subclassShortName) this.classBenefits(feature, cls, owner);
       if (cls && data.subclassShortName) this.subclassTraining(feature, data);
       const explorer = name === "Deft Explorer" && ["XPHB","TCE"].includes(data.source);
-      if (explorer) this.extraLanguages(source, 2);
+      if (explorer) this.extraLanguages(source, 2, data.source === "XPHB" ? { books: ["XPHB"] } : {});
       for (const row of data.expertise || []) {
         for (const [skill, grant] of Object.entries(row)) {
           if (grant === true) char.proficiencies.addSkillProficiency(skill, "expertise", source);

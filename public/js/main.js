@@ -14,13 +14,23 @@ function clean5eTags(str) {
     if (tagName === 'dice' || tagName === 'damage') return `<code class="md-dice">${label}</code>`;
     if (tagName === 'bold' || tagName === 'b') return `<strong>${label}</strong>`;
     if (tagName === 'italic' || tagName === 'i') return `<em>${label}</em>`;
-    if (tagName === 'spell') return `<span class="md-tag md-tag-spell">✨ ${label}</span>`;
-    if (tagName === 'item') return `<span class="md-tag md-tag-item">⚔️ ${label}</span>`;
-    if (tagName === 'condition') return `<span class="md-tag md-tag-condition">💫 ${label}</span>`;
-    if (tagName === 'skill') return `<span class="md-tag md-tag-skill">🎯 ${label}</span>`;
+    if (tagName === 'spell') return `<span class="md-tag md-tag-spell">${label}</span>`;
+    if (tagName === 'item') return `<span class="md-tag md-tag-item">${label}</span>`;
+    if (tagName === 'condition') return `<span class="md-tag md-tag-condition">${label}</span>`;
+    if (tagName === 'skill') return `<span class="md-tag md-tag-skill">${label}</span>`;
     if (tagName === 'variantrule' || tagName === 'action' || tagName === 'status') return `<span class="md-tag md-tag-rule">${label}</span>`;
     
-    // For any 5etools tag with display text override (e.g. {@tag foo|source|display text})
+    // Delegate display-text extraction to shared Tags.stripTags (utils/parser.js) when loaded.
+    if (window.Tags && typeof window.Tags.stripTags === 'function') {
+      return window.Tags.stripTags(raw);
+    }
+    const labelIdx = { quickref: 4, card: 3, deity: 3, subclass: 4, classfeature: 5, subclassfeature: 7 }[tagName];
+    if (labelIdx !== undefined) {
+      const override = parts[labelIdx] ? parts[labelIdx].trim() : '';
+      return override && !override.includes('=') ? override : label;
+    }
+    if (['book', 'adventure', 'area', 'filter', 'link', '5etools'].includes(tagName)) return label;
+    // For other 5etools tags with display text override (e.g. {@tag foo|source|display text})
     if (parts.length >= 3 && parts[2].trim() && !parts[2].includes('=')) return parts[2].trim();
     return label;
   });
@@ -39,7 +49,7 @@ function renderMarkdown(str) {
   text = text.replace(/^>\s*\[!([A-Z]+)\]\s*(.*)$/gm, (match, type, title) => {
     const calloutType = type.toLowerCase();
     const displayTitle = title ? title.trim() : (type.charAt(0).toUpperCase() + type.slice(1).toLowerCase());
-    return `<div class="obsidian-callout callout-${calloutType}"><div class="callout-title"><span class="callout-icon">📌</span> ${displayTitle}</div><div class="callout-content">`;
+    return `<div class="obsidian-callout callout-${calloutType}"><div class="callout-title">${displayTitle}</div><div class="callout-content">`;
   });
 
   // Close callout divs if line doesn't start with >

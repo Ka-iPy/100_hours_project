@@ -1,6 +1,6 @@
 // The first class owns starting equipment and saves. Each later class has its
 // own spell and feature choices. The name sequence records interleaved levels.
-function createAdvancement(classes, subclasses, primary, switchBook) {
+function createAdvancement(classes, subclasses, primary, switchBook, inspectClass) {
   const panel = document.getElementById("advancement");
   const tabs = document.getElementById("spell-books");
   const extra = [];
@@ -77,6 +77,7 @@ function createAdvancement(classes, subclasses, primary, switchBook) {
           delete row.subclassSource;
         }
         render();
+        inspectClass(row);
       };
       group.append(legend, control(row.name + " levels", levels));
       const subs = available(row);
@@ -91,7 +92,7 @@ function createAdvancement(classes, subclasses, primary, switchBook) {
           const sub = subs[select.value];
           row.subclass = sub?.name;
           row.subclassSource = sub?.source;
-          // Keep existing picks available for review after a subclass unlock.
+          inspectClass(row);
         };
         group.append(control(row.name + " subclass", select));
       }
@@ -99,6 +100,7 @@ function createAdvancement(classes, subclasses, primary, switchBook) {
         extra.splice(i, 1);
         activeBook = 0;
         render();
+        inspectClass();
       }));
       panel.append(group);
     }
@@ -113,6 +115,7 @@ function createAdvancement(classes, subclasses, primary, switchBook) {
       if (!c || total >= 20) return;
       extra.push({ name: c.name, source: c.source, level: 1, selectedSpells: [], selectedCantrips: [], variants: [], ...wizardSelections() });
       render();
+      inspectClass(extra.at(-1));
       panel.querySelector("fieldset:last-of-type input")?.focus();
     });
     insert.disabled = true;

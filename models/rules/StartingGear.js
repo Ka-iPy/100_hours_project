@@ -4,6 +4,7 @@ import { Equipment } from "../Character.js";
 import { SourceReference } from "../TracedModifier.js";
 import { invalid } from "./ConditionEngine.js";
 import { gearPool } from "./GearPools.js";
+import { Tags } from "../../utils/parser.js";
 
 const labels = {
   weaponSimple: "Simple weapon", weaponMartial: "Martial weapon", weaponSimpleMelee: "Simple melee weapon",
@@ -11,7 +12,7 @@ const labels = {
   toolArtisan: "Artisan’s tools", focusSpellcastingArcane: "Arcane focus", focusSpellcastingDruidic: "Druidic focus",
   focusSpellcastingHoly: "Holy symbol",
 };
-const clean = text => text?.replace(/\{@\w+ ([^}]+)\}/g, (_, tag) => tag.split("|")[2] || tag.split("|")[0]);
+const clean = text => typeof text === "string" ? Tags.stripTags(text) : text;
 const reference = item => item.name + "|" + item.source;
 const info = item => ({ name: item.name, source: item.source, type: item.type, value: item.value, weight: item.weight });
 const groupNames = { "holy symbol": "focusSpellcastingHoly", "druidic focus": "focusSpellcastingDruidic",

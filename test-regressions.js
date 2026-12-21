@@ -9,6 +9,8 @@ import ejs from "ejs";
 
 import loader from "./data/loader.js";
 import SpellListResolver from "./models/SpellListResolver.js";
+import { Tags } from "./utils/parser.js";
+import { formatEntries } from "./utils/featureSelectability.js";
 
 const directory = mkdtempSync(join(tmpdir(), "vault-test-"));
 process.env.CHARACTER_DIR = directory;
@@ -246,6 +248,19 @@ try {
       if (context?.maxSpellLevel && context.numSelectable) assert.ok(context.spells.length, sc.name);
     }
   }
+  assert.equal(Tags.stripTags("{@quickref difficult terrain||3}"), "difficult terrain");
+  assert.equal(Tags.stripTags("{@quickref Cover||3||total cover}"), "total cover");
+  assert.equal(Tags.stripTags("{@book school of magic|PHB|10|The Schools of Magic}"), "school of magic");
+  assert.equal(Tags.stripTags("{@adventure Chapter 1|BGDIA|1}"), "Chapter 1");
+  assert.equal(Tags.stripTags("{@card Ghost|Tarokka Deck|CoS}"), "Ghost");
+  assert.equal(Tags.stripTags("{@deity Silvanus|Faerûnian|SCAG}"), "Silvanus");
+  assert.equal(Tags.stripTags("{@subclass Alchemist|Artificer|EFA|EFA}"), "Alchemist");
+  assert.equal(Tags.stripTags("{@classFeature Flash of Genius|Artificer|TCE|7|TCE}"), "Flash of Genius");
+  assert.equal(Tags.stripTags("{@subclassFeature Cutting Words|Bard|PHB|Lore|PHB|3|PHB}"), "Cutting Words");
+  assert.equal(Tags.stripTags("{@scaledamage 4d4|3-9|1d4}"), "1d4");
+  assert.equal(Tags.stripTags("{@note Additional {@filter animal form choices|bestiary|Miscellaneous=Familiar} may be available.}"), "Additional animal form choices may be available.");
+  assert.match(Tags.stripTags(formatEntries(loader.getSpell("Guardian of Nature", "XGE").entries)), /is difficult terrain for your enemies\./);
+
   console.log("Character persistence, access, summaries and subclass checks passed");
 } finally {
   rmSync(directory, { recursive: true, force: true });

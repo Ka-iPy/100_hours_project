@@ -1,57 +1,66 @@
-<%- include('partials/header.ejs') %>
-  <link rel="stylesheet" href="/styles/spellbook.css">
-
-  <main class="hall-page">
-    <div class="hall-header">
-      <div>
-        <div class="obsidian-tag">📁 /vault/characters/</div>
-        <h1 style="margin-top: 4px;">Welcome back, <%= username %></h1>
-      </div>
-      <div class="hall-nav">
-        <button class="rpg-btn rpg-btn-secondary" onclick="openSpellbook()">📖 Grimoire Spellbook</button>
-        <a href="/createCharacter" class="rpg-btn rpg-btn-primary">⚡ New Character Note</a>
-        <form action="/logout" method="POST"><button class="rpg-btn rpg-btn-secondary">Logout</button></form>
-      </div>
+<%- include('partials/header', { title: 'Character hall' }) %>
+<link rel="stylesheet" href="/styles/spellbook.css">
+<header class="hall-bar">
+  <nav class="hall-width">
+    <a class="vault-brand" aria-label="Character Vault" href="/hall"><img src="/images/vault.svg" width="36" alt="">Character Vault</a>
+    <button type="button" class="rpg-btn rpg-btn-secondary" onclick="openSpellbook()">
+      <svg class="vault-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20"/></svg>
+      Spellbook
+    </button>
+    <span><%= username %></span>
+    <form action="/logout" method="POST"><button class="quiet">Sign out</button></form>
+  </nav>
+</header>
+<main>
+  <section class="hall-banner">
+    <div class="hall-width">
+      <h1>Character hall</h1>
+      <a href="/createCharacter" class="rpg-btn rpg-btn-primary">＋ New character</a>
     </div>
-
-    <h2 class="hall-section-title">Character Notes (<%= characters ? characters.length : 0 %>)</h2>
-
-    <% if (characters && characters.length > 0) { %>
-      <div class="hall-grid">
-        <% characters.forEach(function(char) { %>
-          <div class="hall-card">
-            <a href="/character/<%= char.id %>" class="hall-card-link">
-              <div class="hall-card-name" style="display: flex; align-items: center; gap: 8px;">
-                <span>📄</span>
-                <span><%= char.name %></span>
-              </div>
-              <div class="hall-card-meta" style="margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px;">
-                <span class="obsidian-tag">Level <%= char.level %></span>
-                <% if (char.className) { %>
-                  <span class="obsidian-tag">#<%= char.className.toLowerCase() %></span>
-                <% } %>
-                <% const raceTag = char.subrace || char.race; %>
-                <% if (raceTag) { %>
-                  <span class="obsidian-tag">#<%= raceTag.toLowerCase().replace(/\s+/g, '-') %></span>
-                <% } %>
-              </div>
-            </a>
-            <div class="hall-card-actions">
-              <button type="button" data-id="<%= char.id %>" data-name="<%= char.name %>" onclick="confirmDelete(this.dataset)"
-                class="rpg-btn rpg-btn-danger" style="font-size: 0.75rem; padding: 4px 10px;">
-                Delete
-              </button>
-            </div>
-          </div>
-        <% }); %>
+  </section>
+  <div class="hall-width roster">
+    <% if (characters?.length) { %>
+      <div class="roster-tools">
+        <h2>Your characters <span id="match-count" role="status"><%= characters.length %></span></h2>
+        <input type="search" id="roster-search" placeholder="Search by name, class or race" aria-label="Search by name, class or race">
       </div>
+      <% for (const char of characters) { %>
+        <div class="roster-row">
+          <a href="/character/<%= char.id %>">
+            <svg class="vault-icon" aria-hidden="true"><use href="/images/classes.svg#<%= char.className?.split(" ")[0].toLowerCase() || 'fighter' %>"/></svg>
+            <strong><%= char.name %></strong>
+            <span>Level <%= char.level %> · <%= char.className %></span>
+            <span><%= [char.subrace !== 'Standard' && char.subrace, char.race].filter(Boolean).join(' ') %></span>
+          </a>
+          <button type="button" data-id="<%= char.id %>" data-name="<%= char.name %>" onclick="confirmDelete(this.dataset)"
+                  aria-label="Delete <%= char.name %>" title="Delete character" class="quiet">
+            <svg class="vault-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6H21M9 6V3H15V6M6 6L7 21H17L18 6M10 10V17M14 10V17"/></svg>
+          </button>
+        </div>
+      <% } %>
+      <p id="roster-empty" hidden>No matching characters. Try another name, class or race.</p>
+      <script>
+        const rows = document.querySelectorAll('.roster-row');
+        document.getElementById('roster-search').addEventListener('input', event => {
+          const query = event.target.value.toLowerCase().trim();
+          let count = 0;
+          for (const row of rows) {
+            row.hidden = !row.textContent.toLowerCase().includes(query);
+            if (!row.hidden) count++;
+          }
+          document.getElementById('match-count').textContent = count + ' of ' + rows.length;
+          document.getElementById('roster-empty').hidden = count > 0;
+        });
+      </script>
     <% } else { %>
       <div class="hall-empty">
-        <p>No character notes found in vault. Click <strong>"⚡ New Character Note"</strong> to create your first hero file.</p>
+        <img src="/images/vault.svg" width="56" alt="">
+        <h2>Your hall is empty</h2>
+        <p>Choose New character to build your first hero.</p>
       </div>
     <% } %>
-  </main>
-
+  </div>
+</main>
   <dialog id="spellbook-overlay" aria-labelledby="sb-title">
     <header class="sb-top">
       <h2 id="sb-title">Spellbook</h2>
@@ -90,12 +99,11 @@
   </dialog>
   <dialog id="sb-reader" aria-labelledby="sb-name">
     <form method="dialog"><button>Back to book ×</button></form>
-    <article id="sb-detail"></article>
+    <article class="sb-detail" id="sb-detail"></article>
   </dialog>
   <dialog id="sb-reference" aria-labelledby="sb-reference-title">
     <form method="dialog"><button>Close ×</button></form>
-    <h3 id="sb-reference-title"></h3>
-    <div role="status"></div>
+    <article class="sb-detail" aria-live="polite"></article>
   </dialog>
 
   <script>

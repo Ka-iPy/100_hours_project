@@ -1,3 +1,10 @@
+// Links must resolve an exact printing, independently of the current search results.
+export function findSpellPrinting(catalog, { name, source, ruleset }) {
+    const title = name.trim().toLowerCase();
+    const book = source?.trim().toUpperCase() || (ruleset === "2024" ? "XPHB" : "PHB");
+    return catalog.find(spell => spell.name.toLowerCase() === title && spell.source?.toUpperCase() === book);
+}
+
 // Keep different printings separate and preserve catalog order for equally good matches.
 function words(text) {
     return text.normalize("NFKD").toLowerCase().replace(/\p{M}|['’]/gu, "")

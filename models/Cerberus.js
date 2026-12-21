@@ -1,6 +1,7 @@
 import { isFeatureSelectable, featureGroups, formatEntries, selectionId, grantedFeatures } from "../utils/featureSelectability.js";
 import { categorizeFeature, FEATURE_CATEGORIES } from "../utils/featureCategory.js";
 import { selectionLabel, spellQuery, spellReference, spellRows } from "./rules/AdditionalSpells.js";
+import { creationTables } from "./rules/CreationTables.js";
 import { Tags, Parser } from "../utils/parser.js";
 
 /**
@@ -151,12 +152,13 @@ export class Cerberus {
   /**
    * Recursively evaluate full character state or entity choices
    */
-  static watchCharacter(character, loader) {
+  static watchCharacter(character, loader, tables = creationTables(character, loader)) {
     const fullReport = {
       characterName: character.name || "Unnamed Character",
       raceReport: null,
       subraceReport: null,
       backgroundReports: [],
+      creationTables: tables,
       classReports: [],
       featReports: [],
       aggregatedAutoGrants: {

@@ -12,6 +12,16 @@ document.addEventListener('DOMContentLoaded', () => {
     let featureCount = window.initialFeatureCount || 0;
     let isEditing = false;
 
+    const story = document.getElementById('sheet-story');
+    function showStory(editing) {
+        renderCreationTables(story, window.storyTables, window.storySelections, editing, (key, before, after) => {
+            if (!key) return;
+            const field = form.elements.namedItem('traits[' + key + ']');
+            if (field && (!field.value || field.value === before)) field.value = after;
+        });
+    }
+    showStory(false);
+
     // Portrait upload logic
     const portraitContainer = document.getElementById('portrait-container');
     const portraitUpload = document.getElementById('portrait-upload');
@@ -241,6 +251,7 @@ document.addEventListener('DOMContentLoaded', () => {
         form.querySelectorAll('textarea[readonly]').forEach(el => el.removeAttribute('readonly'));
         isEditing = true;
         form.classList.add('editing');
+        showStory(true);
         filter.value = '';
         filterTraits();
         trained.checked = false;
@@ -589,6 +600,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         data.abilityTotals = true;
         data.revision = window.characterRevision;
+        data.tableSelections = window.storySelections;
         form.querySelectorAll('input[name^="deathSave"]').forEach(cb => data[cb.name] = cb.checked);
 
         data.savingThrows = {};
@@ -684,7 +696,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (TOOLTIP_TAG_TYPES.includes(tag)) {
             return `<button type="button" class="rpg-tooltip-trigger" data-type="${tag}" data-name="${name}" data-source="${source}">${name}</button>`;
         }
-        return name;
+        return window.Tags ? null : name;
     };
 
     function parseDndTags(text) {

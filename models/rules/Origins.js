@@ -19,6 +19,7 @@ export function speciesFor(loader, options, revised) {
     for (const key of ["darkvision", "blindsight", "tremorsense", "truesight"]) if (child[key]) delete base[key];
     if (replaced.has("Damage Resistance")) delete base.resist;
     if (replaced.has("Skill Versatility")) delete base.skillProficiencies;
+    if (replaced.has("Languages") && child.languageProficiencies) delete base.languageProficiencies;
   }
   if (revised) {
     delete base.ability;
@@ -69,11 +70,19 @@ export function chooseTraining(resolver, data, source) {
   // A list of templates represents alternatives. Keys within a single
   // template are cumulative. Resolve the template before its nested choices.
   const result = { ...data };
+  // The second template applies only to someone who knows the fixed language.
+  const fallback = { "Clan Crafter|SCAG": "dwarvish", "Cult of the Dragon Initiate|FRHoF": "draconic" }[data.name + "|" + data.source];
+  if (fallback) {
+    const known = resolver.character.proficiencies.languages.includes(fallback);
+    result.languageProficiencies = [data.languageProficiencies[known ? 1 : 0]];
+  }
+  const custom = data.name === "Custom Background" && data.source === "PHB";
+  if (custom) result.languageProficiencies = [];
   for (const [key, label] of [
     ["toolProficiencies", "Tool training"], ["languageProficiencies", "Language training"],
     ["skillToolLanguageProficiencies", "Training package"],
   ]) {
-    const entries = data[key];
+    const entries = result[key];
     if (!entries || entries.length < 2) continue;
     const options = entries.map((entry, i) => {
       const fields = Object.entries(entry).map(([field, value]) => {
@@ -82,7 +91,13 @@ export function chooseTraining(resolver, data, source) {
         const name = field.replace(/^any/, "").replace(/([A-Z])/g, " $1").trim().toLowerCase();
         return value + " " + name + (value > 1 ? "s" : "");
       });
-      return { name: (i + 1) + ". " + fields.join(" + "), entry };
+      const name = (i + 1) + ". " + fields.join(" + ");
+      if (key === "languageProficiencies" && data.name === "Human (Ixalan)" && data.source === "PSX")
+        return { name, label: entry.other ? "Common, a native language and one other" : "Common and one other language", entry };
+      // Retain the saved package key while correcting the two-tool option.
+      if (custom && key === "skillToolLanguageProficiencies" && i === 2)
+        return { name, label: "3. 2 tools", entry: { anyTool: 2 } };
+      return { name, entry };
     });
     result[key] = [];
     resolver.choose(source, label, 1, options, option => { result[key] = [option.entry]; });

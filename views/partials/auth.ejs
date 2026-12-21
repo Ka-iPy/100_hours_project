@@ -1,0 +1,19 @@
+<% const title = registering ? 'Create account' : 'Sign in' %>
+<%- include('header', { title }) %>
+<main class="gateway">
+  <div>
+    <a class="vault-brand" href="/"><img src="/images/vault.svg" alt="" width="36">Character Vault</a>
+    <h1 class="gateway-title"><%= title %></h1>
+    <% if (messages.error?.length) { %><p class="flash-msg" role="alert"><%= messages.error %></p><% } %>
+    <% if (messages.success?.length) { %><p role="status"><%= messages.success %></p><% } %>
+    <form action="<%= registering ? '/signup' : '/login' %>" method="POST">
+      <label>Username<input type="text" name="username" autocomplete="username" required></label>
+      <label>Password<input type="password" name="password" autocomplete="<%= registering ? 'new' : 'current' %>-password" required></label>
+      <button class="rpg-btn rpg-btn-primary"><%= title %> →</button>
+    </form>
+    <p><%= registering ? 'Already have an account?' : 'New here?' %>
+      <a href="<%= registering ? '/login' : '/signup' %>"><%= registering ? 'Sign in' : 'Create account' %></a>
+    </p>
+  </div>
+</main>
+<%- include('footer') %>

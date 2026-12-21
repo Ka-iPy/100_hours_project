@@ -1,3 +1,4 @@
+import { syncTableTraits } from "./CreationTables.js";
 import { completedBuild } from "./AdvancementLimits.js";
 import { carrySlots, restoreSheetEdits } from "./SheetEdits.js";
 import { hitPointLimit } from "./HitPoints.js";
@@ -115,6 +116,7 @@ export function creatorInput(char, loader) {
       additionalClasses, levelOrder: char.levelOrder, role: record?.role || "Mage",
       piety: char.encounter.piety, campaign: char.encounter.campaigns?.[0] || "", renown: char.encounter.renown ?? null,
       stats, abilityMode: valid ? abilityMode : "manual", featureSelections: creatorSelections(char),
+      tableSelections: char.tableSelections,
       saveDraft: record?.status === "draft",
       feats: record?.feats || [], equipmentChoices: record?.equipmentChoices || [],
       charCreationOptions: char.charCreationOptions.map(c => ({ name: c.sourceName, source: sourceBook(c) })),
@@ -138,10 +140,12 @@ export function carryProgress(next, previous) {
   const base = completedBuild(previous);
   if (base?.levelOrder.some((name, index) => next.levelOrder[index] !== name))
     invalid("Add new levels after the existing class progression");
-  const identity = ["id", "revision", "player", "playerID", "experience", "traits", "portrait", "moniker",
+  const identity = ["id", "revision", "player", "playerID", "experience", "portrait", "moniker",
     "theme", "customSections", "stickers", "inspiration", "currency", "equipment", "customProficiencies",
     "otherProficiencies", "exhaustion", "conditions", "tempHitPoints", "usedHitDice", "resources"];
   for (const key of identity) next[key] = previous[key];
+  next.traits = { ...previous.traits };
+  syncTableTraits(next, next.creationTables || [], previous.tableSelections, next.tableSelections);
   if (next.gear?.additions?.length) next.equipment = [...next.equipment, ...next.gear.additions];
   for (const key of Object.keys(previous).filter(k => k.startsWith("deathSave"))) next[key] = previous[key];
   next.encounter = { ...previous.encounter, restChoices: { ...previous.encounter.restChoices, ...next.encounter.restChoices },

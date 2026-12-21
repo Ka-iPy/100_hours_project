@@ -1,5 +1,6 @@
 import { gzipSync } from "node:zlib";
 
+import { creationTables, setTableSelections, tableText } from "../models/rules/CreationTables.js";
 import { editAbilities, editFeature, editSlot, editSpells, editTotals } from "../models/rules/SheetEdits.js";
 import { act, inspect, refresh } from "../models/rules/RulesEngine.js";
 import { actionRequest, replay } from "../models/rules/ActionHistory.js";
@@ -118,7 +119,7 @@ export default {
       refresh(character, loader);
       const helpers = buildCharacterViewHelpers(character);
       const showCombat = process.env.ENABLE_COMBAT_UI === "true";
-      res.render("character", { character, rules: inspect(character, loader, { combat: showCombat }), coverage, showCombat, ...helpers });
+      res.render("character", { character, creationTables: creationTables(character, loader), rules: inspect(character, loader, { combat: showCombat }), coverage, showCombat, ...helpers });
     } catch (err) {
       res.status(500).render("error", { message: err.message });
     }
@@ -195,6 +196,9 @@ export default {
           ...updates.traits,
         };
       }
+
+      if (updates.tableSelections !== undefined)
+        setTableSelections(character, creationTables(character, loader), updates.tableSelections);
 
       if (updates.currency) {
         for (const coin of Object.keys(character.currency)) {
@@ -529,6 +533,10 @@ ${[...helpers.otherProfs, ...helpers.grants].join("\n") || "*None.*"}
 ---
 
 ## Personality & Biography
+${creationTables(character, loader).flatMap(table => {
+  const text = tableText(table, character.tableSelections);
+  return text && !table.trait ? [`- **${table.name} (${table.origin} · ${table.source}):** ${text.replaceAll("\n", " / ")}`] : [];
+}).join("\n")}
 - **Personality Traits:** ${character.traits?.personalityTrait || "—"}
 - **Ideals:** ${character.traits?.ideal || "—"}
 - **Bonds:** ${character.traits?.bond || "—"}
@@ -662,6 +670,7 @@ async function buildCharacter(req, res, preview, advanceId) {
       ruleset: req.body.ruleset, campaign: req.body.campaign, renown: req.body.renown, piety: req.body.piety,
       wearArmor: req.body.wearArmor, wearShield: req.body.wearShield,
       featureSelections: req.body.featureSelections,
+      tableSelections: req.body.tableSelections,
       feats: selectedFeats,
       charCreationOptions,
       abilityScores: stats,
@@ -682,6 +691,7 @@ async function buildCharacter(req, res, preview, advanceId) {
       const { cantrips, spells } = classSpells[0];
       const spellLimits = { cantrips, spells };
       return res.json({
+        creationTables: character.creationTables, tableSelections: character.tableSelections,
         spellLimits, classSpells, startingGold: character.gear?.gold,
         chosenItems: character.gear?.choices?.reduce((n, group) => n + (group.picks?.filter(Boolean).length || 0), 0) || 0,
         completion: { status: character.creation.status, pending: character.creation.pending, remaining: character.creation.remaining },
@@ -695,8 +705,13 @@ async function buildCharacter(req, res, preview, advanceId) {
         pools: Object.values(character.resources).map(r => ({ name: r.name, max: r.calculateMax(), rest: r.rechargeType })),
         breakdown: breakdown(character),
         review: character.features.filter(f => coverage(f)[0] === "unsupported").map(f => f.name),
+        grantedFeatures: character.features.filter(f => f.active && !f.selectable).map(f => ({
+          name: f.displayName || f.name, description: f.description, source: f.source?.sourceName || "Character sheet",
+          book: f.source?.sourceId?.split("|").at(-1), level: f.source?.characterLevel || f.source?.level,
+        })),
         choices: character.featureChoices.map(({ id, featureName, source, count, availableOptions, warning, replacements, limits }) =>
-          ({ id, featureName, source: source.sourceName, level: source.characterLevel || source.level, count, availableOptions, warning, replacements, limits })),
+          ({ id, featureName, source: source.sourceName, book: source.sourceId?.split("|").at(-1),
+            level: source.characterLevel || source.level, count, availableOptions, warning, replacements, limits })),
         selections: creatorSelections(character),
         scores: Object.fromEntries(ABILITIES.map(key => [key, character.abilityScores.getTotal(key)])),
         armor: character.equipment.find(e => ["LA", "MA", "HA"].includes(e.item.type?.split("|")[0]))?.item.name,
@@ -707,6 +722,9 @@ async function buildCharacter(req, res, preview, advanceId) {
         initiative: character.calculateInitiative(), speed: character.calculateSpeed(),
         passive: character.passivePerception,
         feats: character.feats.map(f => f.name),
+        heldFeats: character.feats.filter(f => f.active === false).map(f => ({
+          name: f.name, source: f.source?.sourceId?.split("|").at(-1),
+        })),
         languages: character.proficiencies.languages,
         traits: character.traitGrants.map(t => t.key + " " + t.value + " (" + t.source.sourceName + ")"),
       });

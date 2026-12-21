@@ -11,7 +11,7 @@ function range(cell, sides) {
   return [number(result[1]), number(result[2] ?? result[1])];
 }
 
-export function rollTables(entity) {
+export function rollTables(entity, { dice = false } = {}) {
   const tables = [];
   function walk(node, parent) {
     if (!node || typeof node !== "object") return;
@@ -35,7 +35,7 @@ export function rollTables(entity) {
       const sorted = outcomes.sort((a,b) => a.low - b.low);
       if (sorted[0].low !== count + offset || sorted.at(-1).high !== count * sides + offset ||
           sorted.some((o, i) => i && sorted[i-1].high + 1 !== o.low)) return;
-      tables.push({ name: node.caption || node.colLabels[1] || label, expression: column.toLowerCase(), outcomes });
+      tables.push({ name: node.caption || node.colLabels[1] || label, expression: column.toLowerCase(), outcomes, ...(dice && { count, sides, offset }) });
     }
     for (const key of ["entries","items","entry","entriesHigherLevel"]) walk(node[key],label);
   }
