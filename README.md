@@ -40,6 +40,8 @@ See the [full automation backlog](AUTOMATION_BACKLOG.md) for remaining work and 
 
 ## Getting Started
 
+For offline play, see the [desktop build and profile guide](DESKTOP.md) or the [Android project and build guide](ANDROID.md).
+
 ### Prerequisites
 
 - Node.js **≥ 20** (project developed on Node 26)

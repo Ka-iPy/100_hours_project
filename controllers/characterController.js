@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 
 import { creationTables, setTableSelections, tableText } from "../models/rules/CreationTables.js";
@@ -30,6 +31,26 @@ async function ownedCharacter(req, id) {
 
 // The wizard contains only shared catalog data. Never cache session-specific HTML here.
 let wizardPage;
+let wizardCatalog;
+function getWizardCatalog() {
+  if (wizardCatalog) return wizardCatalog;
+  const origin = row => ({ ...row, revised: revisedPublication(row) });
+  const data = JSON.stringify({
+    rawRaces: loader.getRaces().filter(r => !r.traitTags?.includes("NPC Race")).map(origin),
+    rawSubraces: loader.getSubraces().map(origin),
+    rawClasses: loader.getClasses().map(cls => ({ ...cls, subclassLevel: subclassUnlock(cls) })),
+    rawSubclasses: loader.getSubclasses(),
+    rawBackgrounds: loader.getBackgrounds().map(origin),
+    creationOptions: loader.getCharCreationOptions(),
+    allFeats: loader.getFeats(),
+  });
+  // Parse the data as JSON instead of compiling thousands of object literals.
+  const script = "const wizardData = JSON.parse(" + JSON.stringify(data) + ");";
+  const version = createHash("sha256").update(script).digest("hex").slice(0, 20);
+  wizardCatalog = { script, version, gzip: gzipSync(script) };
+  return wizardCatalog;
+}
+
 function sendWizard(req, res) {
   res.type("html").vary("Accept-Encoding");
   if (req.acceptsEncodings("gzip")) {
@@ -40,26 +61,19 @@ function sendWizard(req, res) {
 }
 
 export default {
+  getCreatorCatalog: async (req, res) => {
+    await loader.loadAll();
+    const { version, gzip, script } = getWizardCatalog();
+    res.type("js").vary("Accept-Encoding");
+    if (req.query.v === version) res.set("Cache-Control", "private, max-age=31536000, immutable");
+    if (!req.acceptsEncodings("gzip")) return res.send(script);
+    return res.set("Content-Encoding", "gzip").send(gzip);
+  },
+
   getCharacterCreator: async (req, res, next) => {
     if (wizardPage) return sendWizard(req, res);
     await loader.loadAll();
-    const safeStringify = (obj) => JSON.stringify(obj).replace(/<\/script>/gi, "<\\/script>");
-
-    const origin = row => safeStringify({ ...row, revised: revisedPublication(row) });
-    const races = loader
-      .getRaces()
-      .filter((r) => !r.traitTags?.includes("NPC Race"))
-      .map(origin);
-
-    const subraces = loader.getSubraces().map(origin);
-
-    const classes = loader.getClasses().map(cls => safeStringify({ ...cls, subclassLevel: subclassUnlock(cls) }));
-
-    const subclasses = loader.getSubclasses().map((sc) => safeStringify(sc));
-
-    const backgrounds = loader.getBackgrounds().map(origin);
-
-    const feats = loader.getFeats().map((feat) => safeStringify(feat));
+    const { version } = getWizardCatalog();
 
     const alignments = [
       "Lawful Good",
@@ -83,13 +97,7 @@ export default {
     ];
 
     res.render("characterCreator", {
-      races,
-      subraces,
-      classes,
-      subclasses,
-      backgrounds,
-      feats,
-      creationOptions: loader.getCharCreationOptions().map(safeStringify),
+      catalogVersion: version,
       alignments,
       abilities,
     }, (err, html) => {

@@ -6,7 +6,15 @@
   "scripts": {
     "test": "node scripts/test.js",
     "dev": "nodemon server.js",
-    "start": "node server"
+    "start": "node server",
+    "desktop:install": "npm --prefix desktop ci",
+    "desktop": "npm --prefix desktop start",
+    "desktop:pack": "npm --prefix desktop run pack",
+    "desktop:build": "npm --prefix desktop run build --",
+    "android:install": "npm --prefix mobile ci",
+    "android:sync": "npm --prefix mobile run sync",
+    "android:open": "npm --prefix mobile run open",
+    "android:test": "npm --prefix mobile test"
   },
   "keywords": [],
   "author": "",

@@ -8,7 +8,11 @@
       Spellbook
     </button>
     <span><%= username %></span>
-    <form action="/logout" method="POST"><button class="quiet">Sign out</button></form>
+    <% if (locals.desktop) { %>
+      <form action="/profiles" method="POST"><button class="quiet">Profiles</button></form>
+    <% } else { %>
+      <form action="/logout" method="POST"><button class="quiet">Sign out</button></form>
+    <% } %>
   </nav>
 </header>
 <main>

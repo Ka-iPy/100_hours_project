@@ -391,15 +391,9 @@
 <script src="/js/spell_limits.js"></script>
 <script src="/js/wizard_spells.js"></script>
 <script src="/js/starting_gear.js"></script>
+<script src="/createCharacter/catalog.js?v=<%= catalogVersion %>"></script>
 <script>
-  // Raw Data Passed from Express
-  const rawRaces = [<%- races.join(',') %>];
-  const rawSubraces = [<%- subraces.join(',') %>];
-  const rawClasses = [<%- classes.join(',') %>];
-  const rawSubclasses = [<%- subclasses.join(',') %>];
-  const rawBackgrounds = [<%- backgrounds.join(',') %>];
-  const creationOptions = [<%- creationOptions.join(',') %>];
-  const allFeats = [<%- feats.join(',') %>];
+  const { rawRaces, rawSubraces, rawClasses, rawSubclasses, rawBackgrounds, creationOptions, allFeats } = wizardData;
 
   // Wizard Step Navigation State
   window.currentStep = 1;
@@ -620,7 +614,7 @@
     if (currentStep === 3 && !document.querySelector("#class-cards-grid > *")) renderClassCards();
     if (currentStep === 4 && !sidekickPicker.active && !document.querySelector("#background-cards-grid > *")) renderBackgroundCards();
     if (currentStep === 4 && !sidekickPicker.active) renderSettingRules();
-    if (currentStep === 4 && !sidekickPicker.active && !isRevised && !document.querySelector("#feat-cards-grid > *")) renderFeatCards();
+    if (currentStep === 4 && !sidekickPicker.active && !document.getElementById("extra-feats").hidden && !document.querySelector("#feat-cards-grid > *")) renderFeatCards();
     if (window.currentStep === 5) refreshChoices();
     if (window.currentStep === 6) loadEquipmentStep();
     if (window.currentStep === 7) loadSpellsStep();
@@ -648,8 +642,17 @@
   };
 
   // Card Renderers & Selections
+  const optionCards = new WeakMap();
+  function markSelected(data, selected) {
+    const card = optionCards.get(data);
+    if (!card?.isConnected) return;
+    card.classList.toggle('selected', selected);
+    card.setAttribute('aria-pressed', String(selected));
+  }
+
   function optionCard(grid, data, selected, choose) {
     const card = document.createElement('button');
+    optionCards.set(data, card);
     card.type = 'button';
     card.className = 'creator-option-card';
     card.classList.toggle('selected', !!selected);
@@ -883,10 +886,11 @@
     creatorSearch.bindSearch(id, query => {
       let shown = 0;
       for (const card of grid.children) {
-        card.hidden = !query.active && card.dataset.heritage === 'true'
+        const hidden = !query.active && card.dataset.heritage === 'true'
           ? !card.classList.contains('selected')
           : !query.matches(card.dataset.search);
-        if (!card.hidden) shown++;
+        if (card.hidden !== hidden) card.hidden = hidden;
+        if (!hidden) shown++;
       }
       grid.scrollTop = 0;
       return { shown, total: grid.childElementCount };
@@ -1047,10 +1051,11 @@
       selectedEquipmentChoices = selectedEquipmentChoices.filter(row => row.groupIndex < classGearGroups);
       equipmentRequest++;
     }
+    markSelected(selectedBackgroundObj, false);
     selectedBackgroundObj = bData;
+    markSelected(bData, true);
     document.getElementById('background').value = JSON.stringify(bData);
 
-    renderBackgroundCards();
     renderSettingRules();
     inspectEntity(bData, 'Background');
   }
@@ -1236,14 +1241,16 @@
       card.dataset.search = creatorSearch.normalize([f.name, f.source,
         ...creatorSearch.settingRequirements(null, [f], allFeats).keys()].join(' '));
 
-      const snippet = f.entries ? flattenEntries(f.entries) : (f.category ? `Category: ${f.category}` : 'Feat choice');
+      const intro = f.entries?.find(entry => typeof entry === "string");
+      const snippet = intro ? Tags.cleanTags(intro).slice(0, 140) : featRequirements(f.prerequisite) || 'Feat choice';
       card.innerHTML = `
         <div class="card-title-row">
           <span class="card-name">${f.name}</span>
           <span class="source-tag">${f.source}</span>
         </div>
-        <div class="card-snippet">${snippet}</div>
+        <div class="card-snippet"></div>
       `;
+      card.querySelector('.card-snippet').textContent = snippet;
       grid.appendChild(card);
     });
     bindCardSearch('feat-search', grid, scrollTop);
@@ -1258,7 +1265,7 @@
     }
     const counter = document.getElementById('feat-counter');
     if (counter) counter.textContent = `${selectedFeats.length} selected`;
-    renderFeatCards();
+    markSelected(fData, idx < 0);
     renderSettingRules();
     inspectEntity(fData, 'Feat');
   }

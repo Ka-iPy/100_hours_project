@@ -1,0 +1,22 @@
+<%- include('partials/header', {title: 'Player profiles'}) %>
+<main class="gateway profiles">
+  <div>
+    <div class="vault-brand"><img src="/images/vault.svg" width="36" alt="">Character Vault</div>
+    <h1 class="gateway-title">Player profiles</h1>
+    <p><%= locals.mobile ? 'Choose a player to open their characters. Switch players from the Hall.' : 'Each player opens in a separate window with their own characters.' %></p>
+    <% if (players.length) { %>
+      <form action="/open-profile" method="post" class="profile-list" aria-label="Open a profile">
+        <% for (const player of players) { %>
+          <button class="rpg-btn rpg-btn-secondary" name="id" value="<%= player.id %>"><%= player.username %><span aria-hidden="true">↗</span></button>
+        <% } %>
+      </form>
+    <% } %>
+    <% if (error) { %><p class="flash-msg" role="alert"><%= error %></p><% } %>
+    <form action="/open-profile" method="post">
+      <label>New player name<input name="name" type="text" required maxlength="48" autocomplete="off"></label>
+      <button class="rpg-btn rpg-btn-primary">Create and open profile →</button>
+    </form>
+    <small>Saved on this device. Anyone using this app can open these profiles.</small>
+  </div>
+</main>
+<%- include('partials/footer') %>

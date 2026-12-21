@@ -1,0 +1,4 @@
+/www/
+/.gradle/
+*.jks
+*.keystore

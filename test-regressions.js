@@ -31,7 +31,20 @@ try {
     };
     controller.getCharacterCreator({ acceptsEncodings: () => "gzip" }, res, reject).catch(reject);
   });
-  checkScripts(gunzipSync(page).toString());
+  const wizardHTML = gunzipSync(page).toString();
+  checkScripts(wizardHTML);
+  const version = wizardHTML.match(/catalog\.js\?v=([a-f0-9]+)/)?.[1];
+  assert.ok(version);
+  const headers = {};
+  const catalog = await controller.getCreatorCatalog({ query: { v: version }, acceptsEncodings: () => "gzip" }, {
+    type() { return this; }, vary() { return this; },
+    set(name, value) { headers[name] = value; return this; },
+    send: data => data,
+  });
+  assert.match(headers["Cache-Control"], /immutable/);
+  const data = new Script(gunzipSync(catalog).toString() + "\nwizardData").runInNewContext();
+  assert.equal(data.rawBackgrounds.length, loader.getBackgrounds().length);
+  assert.equal(data.allFeats.length, loader.getFeats().length);
   let id;
   async function request(action, body = {}, owner = "owner") {
     const result = { code: 200 };

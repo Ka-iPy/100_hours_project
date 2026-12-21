@@ -1,0 +1,23 @@
+{
+  "name": "character-vault-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@capacitor/android": "9.2.0",
+    "@capacitor/core": "9.2.0",
+    "@capawesome/capacitor-nodejs": "0.4.0",
+    "ejs": "5.0.1",
+    "express": "5.2.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.0",
+    "esbuild": "0.28.2"
+  },
+  "scripts": {
+    "build": "node build.js",
+    "sync": "npm run build && cap sync android",
+    "open": "cap open android",
+    "test": "npm run build && node test.js"
+  }
+}

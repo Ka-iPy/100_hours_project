@@ -701,7 +701,7 @@ blockquote {
 
 body:has(.creator-page) {
   padding: clamp(12px, 2vw, 28px);
-  background: linear-gradient(90deg, var(--canvas) 0%, #0b1719ef 60%, #0b17194d), url(/images/watchtower.svg) 52% center / cover fixed;
+  background: linear-gradient(90deg, var(--canvas) 0%, #0b1719ef 60%, #0b17194d), url(/images/watchtower.svg) 52% center / cover;
 }
 
 .creator-page {
@@ -1375,7 +1375,7 @@ body:has(.creator-page) {
   border-radius: 8px;
   padding: 14px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: background-color .15s, border-color .15s;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1598,3 +1598,7 @@ body:has(.creator-page) {
   .creator-middle-section { grid-row: 2; }
   .creator-main-body :is(input[type="text"], select) { font-size: 1rem; }
 }
+
+.profiles .profile-list { gap: .5rem; margin-bottom: 1.5rem; max-height: 34vh; overflow: auto; padding: 4px }
+.profiles .profile-list button { justify-content: space-between; overflow-wrap: anywhere; text-align: left }
+.profiles small { display: block; margin-top: 1rem; color: var(--muted) }

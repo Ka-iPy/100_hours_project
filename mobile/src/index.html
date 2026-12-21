@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>Character Vault</title>
+  <style>
+    @font-face { font-family: Vault; src: url(serif.woff2) }
+    body { margin: 0; display: grid; place-items: center; min-height: 100vh; background: #0b1719; color: #faf1dc; font: 1rem system-ui; text-align: center }
+    main { padding: 2rem; max-width: 26rem }
+    h1 { font: 600 2rem Vault, serif }
+    p { color: #afc1bd; line-height: 1.5 }
+    button { font: inherit; color: #0b1719; background: #efc181; border: 0; border-radius: 6px; padding: .8rem 1.5rem }
+  </style>
+  <script defer src="boot.js"></script>
+</head>
+<body>
+  <main>
+    <img src="vault.svg" width="64" alt="">
+    <h1>Character Vault</h1>
+    <p role="status">Loading your offline library…</p>
+    <button hidden>Try again</button>
+  </main>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "appId": "org.charactervault.app",
+  "appName": "Character Vault",
+  "webDir": "www",
+  "plugins": {
+    "Nodejs": { "nodeDir": "nodejs", "startMode": "auto" }
+  }
+}

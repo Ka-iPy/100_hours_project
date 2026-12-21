@@ -1,0 +1,43 @@
+{
+  "name": "character-vault",
+  "desktopName": "org.charactervault.app.desktop",
+  "productName": "Character Vault",
+  "version": "1.0.0",
+  "description": "Local character sheets and character builder",
+  "license": "ISC",
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder",
+    "pack": "electron-builder --dir"
+  },
+  "dependencies": {
+    "ejs": "5.0.1",
+    "express": "5.2.1"
+  },
+  "devDependencies": {
+    "electron": "44.6.0",
+    "electron-builder": "26.15.3"
+  },
+  "build": {
+    "appId": "org.charactervault.app",
+    "icon": "icon.png",
+    "directories": { "output": "../dist" },
+    "files": [
+      "*.js", "icon.png",
+      {
+        "from": "..",
+        "to": "vault",
+        "filter": [
+          "app.js", "views/**/*", "public/**/*", "utils/**/*.js", "models/**/*.js",
+          "controllers/{api,character,main}Controller.js", "routes/{api,main}Routes.js",
+          "data/loader.js", "data/*.json", "!data/users.json", "data/{bestiary,class,spells}/**/*.json"
+        ]
+      }
+    ],
+    "linux": { "target": "AppImage", "category": "Game", "syncDesktopName": true },
+    "win": { "target": "nsis" },
+    "mac": { "target": "dmg", "category": "public.app-category.role-playing-games" }
+  }
+}
