@@ -13,13 +13,14 @@ import { recordCampaign } from "../models/rules/Story.js";
 import { revisedPublication } from "../models/rules/Publications.js";
 import { loadSidekicks } from "../models/rules/SidekickCatalog.js";
 import { classChoices, revisedClass, spellSelections, subclassUnlock } from "../models/rules/Progression.js";
-import { breakdown } from "../models/rules/ModifierEngine.js";
+import { breakdown, movementSpeeds } from "../models/rules/ModifierEngine.js";
 import { SKILL_ABILITIES } from "../models/rules/ConditionEngine.js";
 import { searchRules } from "../models/rules/CatalogEngine.js";
 import { coverage } from "../models/rules/Coverage.js";
 import { CharacterBuilder } from "../models/CharacterBuilder.js";
 import { Character, Equipment, TracedFeature, Spellbook } from "../models/Character.js";
 import loader from "../data/loader.js";
+import { catalogLinks } from "../utils/catalog_links.js";
 import { carryProgress, creationRecord, creatorInput, creatorSelections } from "../models/rules/CreationRecord.js";
 
 async function ownedCharacter(req, id) {
@@ -34,15 +35,18 @@ let wizardPage;
 let wizardCatalog;
 function getWizardCatalog() {
   if (wizardCatalog) return wizardCatalog;
-  const origin = row => ({ ...row, revised: revisedPublication(row) });
+  const withLinks = row => ({ ...row, references: catalogLinks(row) });
+  const classLinks = row => catalogLinks(row).filter(group =>
+    !["classfeature", "subclassfeature"].includes(group.type));
+  const origin = row => ({ ...withLinks(row), revised: revisedPublication(row) });
   const data = JSON.stringify({
     rawRaces: loader.getRaces().filter(r => !r.traitTags?.includes("NPC Race")).map(origin),
     rawSubraces: loader.getSubraces().map(origin),
-    rawClasses: loader.getClasses().map(cls => ({ ...cls, subclassLevel: subclassUnlock(cls) })),
-    rawSubclasses: loader.getSubclasses(),
+    rawClasses: loader.getClasses().map(cls => ({ ...cls, subclassLevel: subclassUnlock(cls), references: classLinks(cls) })),
+    rawSubclasses: loader.getSubclasses().map(row => ({ ...row, references: classLinks(row) })),
     rawBackgrounds: loader.getBackgrounds().map(origin),
-    creationOptions: loader.getCharCreationOptions(),
-    allFeats: loader.getFeats(),
+    creationOptions: loader.getCharCreationOptions().map(withLinks),
+    allFeats: loader.getFeats().map(withLinks),
   });
   // Parse the data as JSON instead of compiling thousands of object literals.
   const script = "const wizardData = JSON.parse(" + JSON.stringify(data) + ");";
@@ -127,7 +131,9 @@ export default {
       refresh(character, loader);
       const helpers = buildCharacterViewHelpers(character);
       const showCombat = process.env.ENABLE_COMBAT_UI === "true";
-      res.render("character", { character, creationTables: creationTables(character, loader), rules: inspect(character, loader, { combat: showCombat }), coverage, showCombat, ...helpers });
+      const rules = inspect(character, loader, { combat: showCombat });
+      res.render("character", { character, creationTables: creationTables(character, loader),
+        rules, speeds: movementSpeeds(character, rules.rows), coverage, showCombat, ...helpers });
     } catch (err) {
       res.status(500).render("error", { message: err.message });
     }
@@ -496,7 +502,8 @@ ${abilityRows}
 ## Combat Attributes
 - **Armor Class (AC):** ${character.armorClass.calculate()}
 - **Initiative:** ${helpers.fmt(character.initiative.calculate())}
-- **Speed:** ${character.speed.calculate()} ft
+- **Speed:** ${movementSpeeds(character).map(({ mode, feet, sources }) =>
+    mode + " " + feet + " ft" + (sources.length ? " (" + sources.join(", ") + ")" : "")).join(" · ")}
 - **Hit Points:** ${character.currentHitPoints ?? character.maxHitPoints ?? 0} / ${character.maxHitPoints || 0} HP (Temp HP: ${character.tempHitPoints || 0})
 - **Hit Dice:** ${helpers.hitDieStr || "—"}
 - **Passive Perception:** ${character.passivePerception || 10}
@@ -727,7 +734,7 @@ async function buildCharacter(req, res, preview, advanceId) {
         creatureGear: creature ? character.equipment.map(e => e.item.name + (e.quantity > 1 ? " × " + e.quantity : "")) : undefined,
         sidekick: creature ? { ...character.sidekick, estimated: Number(level) > (previous?.sidekick?.rolls.length || 0) } : undefined,
         hp: character.maxHitPoints, ac: character.calculateArmorClass(),
-        initiative: character.calculateInitiative(), speed: character.calculateSpeed(),
+        initiative: character.calculateInitiative(), speed: character.calculateSpeed(), speeds: movementSpeeds(character),
         passive: character.passivePerception,
         feats: character.feats.map(f => f.name),
         heldFeats: character.feats.filter(f => f.active === false).map(f => ({
@@ -983,6 +990,7 @@ function buildCharacterViewHelpers(c) {
   // Equipment
   const equipment = (c.equipment || []).map((e) => ({
     name: e.item?.name || e.name || "?",
+    source: e.item?.source || "",
     quantity: e.quantity || 1,
     equipped: e.equipped,
     type: e.item?.type || "",
@@ -1051,6 +1059,7 @@ function buildCharacterViewHelpers(c) {
         w.type === "R" ? dexMod : finesse ? Math.max(strMod, dexMod) : strMod;
       return {
         name: w.name,
+        source: w.source,
         atkBonusStr: fmt(atkMod + profBonus),
         damage: (w.dmg1 || "") + " " + (w.dmgType || ""),
       };

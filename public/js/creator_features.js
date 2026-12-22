@@ -24,6 +24,7 @@ export async function showClassFeatures(container, entity, level, variants) {
       const description = document.createElement("p");
       description.textContent = feature.description;
       details.append(summary, description);
+      showReferences(details, feature.references);
       container.append(details);
     }
   } catch {
@@ -61,4 +62,40 @@ export function featRequirements(paths = []) {
     }
     return parts.filter(Boolean).join(", ");
   }).filter(Boolean).join(" or ");
+}
+
+export function showReferences(panel, groups) {
+  if (!groups?.length) return;
+  const section = document.createElement('details');
+  section.className = 'inspector-references';
+  const title = document.createElement('summary');
+  title.textContent = 'Related rules (' + groups.reduce((n, group) => n + group.refs.length, 0) + ')';
+  section.append(title);
+  for (const { type, refs } of groups) {
+    for (const { name, source, hash } of refs) {
+      const details = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = name + ' · ' + source;
+      const text = document.createElement('p');
+      details.append(summary, text);
+      details.ontoggle = async () => {
+        if (!details.open || details.dataset.loaded) return;
+        details.dataset.loaded = 'true';
+        text.textContent = 'Loading…';
+        try {
+          const query = new URLSearchParams({ type, name, source });
+          if (hash) query.set('hash', hash);
+          const response = await fetch('/api/lookup?' + query);
+          if (!response.ok) throw new Error();
+          const row = await response.json();
+          text.textContent = Tags.stripTags(row.description || row.detail || row.sourceFull || source);
+        } catch {
+          delete details.dataset.loaded;
+          text.textContent = 'Unable to load this printing. Close and reopen to retry.';
+        }
+      };
+      section.append(details);
+    }
+  }
+  panel.append(section);
 }

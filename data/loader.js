@@ -4,7 +4,7 @@ import { fileURLToPath } from "url";
 
 import { indexSpells } from "../models/rules/SpellCatalog.js";
 import { variantIndex } from "../utils/item_variants.js";
-import { resolveCopies } from "../utils/catalog_copies.js";
+import { applyCopyChanges, resolveCopies } from "../utils/catalog_copies.js";
 import Parser from "../utils/parser.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -45,11 +45,14 @@ class DataLoader {
     this.items = [];
     this.magicVariants = [];
     this.itemBases = [];
+    this.itemEntries = [];
+    this.itemGroups = [];
     this.skills = [];
     this.referenceIndex = new Map();
     this.languages = [];
     this.spellSourceLookup = null;
 
+    this.featGrants = new WeakMap();
     this.featOrigins = new Map(); // featName -> { type: 'race'|'background', name: string, source: string }
     this.subclassFeatureParents = new Map(); // featureName|className|subclassShortName -> { className: string, subclassShortName: string, source: string }
     this.subraceParents = new Map(); // subraceName|raceName|raceSource -> { raceName: string, raceSource: string }
@@ -76,6 +79,7 @@ class DataLoader {
     optionalfeature: "optionalFeatures",
     spell: "spells",
     item: "items",
+    magicvariant: "magicVariants",
     skill: "skills",
     language: "languages",
     class: "classes",
@@ -89,21 +93,22 @@ class DataLoader {
   _PAGE_TO_HASH_BUILDER = {
     race: (e) => `${e.name}|${e.source}`.toLowerCase(),
     subrace: (e) =>
-      `${e.name || e.raceName || "Standard"}|${e.source || e.raceSource || ""}`.toLowerCase(),
+      `${e.name || "Standard"}|${e.source}|${e.raceName}|${e.raceSource}`.toLowerCase(),
     background: (e) => `${e.name}|${e.source}`.toLowerCase(),
     feat: (e) => `${e.name}|${e.source}`.toLowerCase(),
     optionalfeature: (e) => `${e.name}|${e.source}`.toLowerCase(),
     spell: (e) => `${e.name}|${e.source}`.toLowerCase(),
+    magicvariant: (e) => `${e.name}|${e.source}`.toLowerCase(),
     item: (e) => `${e.name}|${e.source}`.toLowerCase(),
     skill: (e) => `${e.name}|${e.source}`.toLowerCase(),
     language: (e) => `${e.name}|${e.source}`.toLowerCase(),
     class: (e) => `${e.name}|${e.source}`.toLowerCase(),
     subclass: (e) =>
-      `${e.name || e.subclassShortName || ""}|${e.className || ""}|${e.source || ""}`.toLowerCase(),
+      `${e.name || e.subclassShortName || ""}|${e.className}|${e.classSource}|${e.source}`.toLowerCase(),
     classFeature: (e) =>
       `${e.name}|${e.className}|${e.classSource}|${e.level}`.toLowerCase(),
     subclassFeature: (e) =>
-      `${e.name}|${e.className}||${e.subclassShortName || e.subclassName || ""}|${e.source || e.subclassSource || ""}|${e.level}`.toLowerCase(),
+      `${e.name}|${e.className}|${e.classSource}|${e.subclassShortName}|${e.subclassSource}|${e.level}`.toLowerCase(),
     charoption: (e) => `${e.name}|${e.source}`.toLowerCase(),
   };
 
@@ -138,9 +143,12 @@ class DataLoader {
           this.feats.push(f);
           if (f._versions) {
             f._versions.forEach((v) => {
-              const merged = { ...f, ...v };
-              delete merged._versions;
-              this.feats.push(merged);
+              const { _versions, ...base } = f;
+              const { _mod, ...overrides } = v;
+              const version = structuredClone(base);
+              applyCopyChanges(version, structuredClone(_mod), v.name);
+              Object.assign(version, structuredClone(overrides));
+              this.feats.push(version);
             });
           }
         });
@@ -167,7 +175,9 @@ class DataLoader {
         }
       }
 
-      const lists = JSON.parse(fs.readFileSync(path.join(spellsDir, "sources.json"), "utf8"));
+      const listsPath = path.join(spellsDir, "sources.json");
+      const lists = fs.existsSync(listsPath) ? JSON.parse(fs.readFileSync(listsPath, "utf8")) : {};
+      this.spellSourceLookup = lists;
       this.spellCatalog = indexSpells(this.spells, lists);
 
       // Supplementary descriptions for the spell browser
@@ -182,12 +192,14 @@ class DataLoader {
         );
       }
 
+      this.resolvedCopies = 0;
       // Load items
       const itemsPath = path.join(this.dataDir, "items.json");
       if (fs.existsSync(itemsPath)) {
         const itemsData = JSON.parse(fs.readFileSync(itemsPath, "utf8"));
         this.items = itemsData.item || [];
-        this.itemGroups = itemsData.itemGroup || []; // `{#itemEntry X}` ref targets
+        this.itemGroups = itemsData.itemGroup || [];
+      }
 
       const itemsBasePath = path.join(this.dataDir, "items-base.json");
       if (fs.existsSync(itemsBasePath)) {
@@ -195,6 +207,14 @@ class DataLoader {
           fs.readFileSync(itemsBasePath, "utf8"),
         );
         this.itemEntries = itemsBaseData.itemEntry || [];
+        const types = itemsBaseData.itemType || [];
+        this.resolvedCopies += resolveCopies(types, { keyField: "abbreviation" });
+        const properties = (itemsBaseData.itemProperty || []).map(row => ({
+          ...row, name: row.name || row.entries?.[0]?.name || row.abbreviation,
+        }));
+        this.referenceIndex.set("itemproperty", this._indexByName(properties, "abbreviation"));
+        this.referenceIndex.set("itemtype", this._indexByName(types, "abbreviation"));
+        this.referenceIndex.set("itemmastery", this._indexByName(itemsBaseData.itemMastery || []));
 
         // Merge base items (weapons, armor, adventuring gear) into the items
         // pool so getItemByName/getItem resolve starting equipment like
@@ -214,17 +234,21 @@ class DataLoader {
           }
         }
       }
-      }
 
       // Sheet tooltips and catalog links must use the requested printing.
-      for (const [type, file] of Object.entries({
-        skill: "skills", action: "actions", condition: "conditionsdiseases", sense: "senses",
+      for (const [file, types] of Object.entries({
+        skills: ["skill"], actions: ["action"], senses: ["sense"],
+        conditionsdiseases: ["condition", "disease", "status"],
+        variantrules: ["variantrule"],
       })) {
         const filename = path.join(this.dataDir, file + ".json");
         if (!fs.existsSync(filename)) continue;
-        const rows = JSON.parse(fs.readFileSync(filename, "utf8"))[type] || [];
-        if (type === "skill") this.skills = rows;
-        this.referenceIndex.set(type, this._indexByName(rows));
+        const data = JSON.parse(fs.readFileSync(filename, "utf8"));
+        for (const type of types) {
+          const rows = data[type] || [];
+          if (type === "skill") this.skills = rows;
+          this.referenceIndex.set(type, this._indexByName(rows));
+        }
       }
 
       // Load languages
@@ -272,20 +296,19 @@ class DataLoader {
         );
       }
 
-      this.resolvedCopies = 0;
       for (const collection of [this.races, this.subraces, this.backgrounds, this.items, this.subclasses, this.subclassFeatures]) {
         this.resolvedCopies += resolveCopies(collection);
       }
+      const templates = path.join(this.dataDir, "magicvariants.json");
+      const variants = fs.existsSync(templates) ? JSON.parse(fs.readFileSync(templates, "utf8")).magicvariant : [];
+      this.variantIndex = variantIndex(variants, this.itemBases);
+      this.magicVariants = this.variantIndex.templates;
       this.mapRelationships();
       this._pPopulateCache();
       this._dereferenceAll();
       this.findSpell = this._indexByName(this.spells);
       this.spellAliases = new Map(this.spells.filter((spell) => typeof spell.srd === "string")
         .map((spell) => [spell.srd.toLowerCase(), spell.name]));
-      const templates = path.join(this.dataDir, "magicvariants.json");
-      const variants = fs.existsSync(templates) ? JSON.parse(fs.readFileSync(templates, "utf8")).magicvariant : [];
-      this.variantIndex = variantIndex(variants, this.itemBases);
-      this.magicVariants = this.variantIndex.templates;
       this.findItem = this._indexByName(this.items);
       this._inspectLinks();
       this.isLoaded = true;
@@ -299,38 +322,25 @@ class DataLoader {
   }
 
   mapRelationships() {
-    // Map Feat Origins
-    this.races.forEach((race) => {
-      if (race.feats) {
-        race.feats.forEach((f) => {
-          const featKey = Object.keys(f)[0];
-          const featName = featKey.split("|")[0].toLowerCase();
-          if (!this.featOrigins.has(featName)) {
-            this.featOrigins.set(featName, {
-              type: "race",
-              name: race.name,
-              source: race.source,
-            });
+    // Choice descriptors like "any" are not named grants.
+    for (const [type, rows] of [["race", this.races], ["background", this.backgrounds]]) {
+      for (const row of rows) {
+        for (const grant of row.feats || []) {
+          for (const [uid, fixed] of Object.entries(grant)) {
+            if (fixed !== true) continue;
+            const [name, source = "phb"] = uid.toLowerCase().split("|");
+            const feat = this.getFeat(name, source);
+            if (feat?.source.toLowerCase() === source) {
+              if (!this.featGrants.has(feat)) this.featGrants.set(feat, []);
+              this.featGrants.get(feat).push({ type, row });
+            }
+            if (!this.featOrigins.has(name)) {
+              this.featOrigins.set(name, { type, name: row.name, source: row.source });
+            }
           }
-        });
+        }
       }
-    });
-
-    this.backgrounds.forEach((bg) => {
-      if (bg.feats) {
-        bg.feats.forEach((f) => {
-          const featKey = Object.keys(f)[0];
-          const featName = featKey.split("|")[0].toLowerCase();
-          if (!this.featOrigins.has(featName)) {
-            this.featOrigins.set(featName, {
-              type: "background",
-              name: bg.name,
-              source: bg.source,
-            });
-          }
-        });
-      }
-    });
+    }
 
     // Map Subrace Parents
     this.subraces.forEach((sr) => {
@@ -338,7 +348,7 @@ class DataLoader {
       const raceSource = sr.raceSource || (sr._copy && sr._copy.raceSource);
 
       if (raceName && raceSource) {
-        const srName = sr.name || raceName || "Standard";
+        const srName = sr.name || "Standard";
         const key = `${srName}|${raceName}|${raceSource}`.toLowerCase();
         if (!this.subraceParents.has(key)) {
           this.subraceParents.set(key, {
@@ -401,55 +411,38 @@ class DataLoader {
       for (const ent of collection) {
         const hash = builder(ent);
         this._CACHE.set(this._getCacheKey(page, ent.source, hash), ent);
+        // Keep the original shorter hashes usable for existing callers.
+        let legacy;
+        if (page === "subrace") legacy = [ent.name || ent.raceName, ent.source];
+        if (page === "subclass") legacy = [ent.name, ent.className, ent.source];
+        if (page === "subclassFeature") {
+          legacy = [ent.name, ent.className, "", ent.subclassShortName, ent.source, ent.level];
+        }
+        if (legacy) {
+          const key = this._getCacheKey(page, ent.source, legacy.join("|"));
+          if (!this._CACHE.has(key)) this._CACHE.set(key, ent);
+        }
       }
     }
   }
 
-  /**
-   * Resolve a `ref*` uid against the loaded collections. Uid fields may be
-   * missing (e.g. `"Archery"`, `"Student of War|Fighter||Battle Master||3"`),
-   * in which case matching tolerates the absent parts.
-   */
+  // Feature UIDs distinguish the parent printing from the book that
+  // published the feature. An empty parent source denotes the PHB.
   _derefLookup(prop, uid) {
     if (!uid) return null;
-    const parts = String(uid).split("|").map((p) => p.trim());
-    const name = (parts[0] || "").toLowerCase();
+    const parts = String(uid).toLowerCase().split("|").map(p => p.trim());
+    const [name] = parts;
     if (!name) return null;
-
-    const matchesName = (e) => (e.name || "").toLowerCase() === name;
+    const matchesName = e => e.name.toLowerCase() === name;
 
     switch (prop) {
-      case "classFeature": {
-        const [, className = "", classSource = "", level = ""] = parts;
-        return (
-          this.classFeatures.find(
-            (cf) =>
-              matchesName(cf) &&
-              (!className ||
-                (cf.className || "").toLowerCase() === className.toLowerCase()) &&
-              (!classSource ||
-                (cf.classSource || "").toLowerCase() === classSource.toLowerCase()) &&
-              (!level || String(cf.level) === String(level)),
-          ) || null
-        );
-      }
+      case "classFeature":
       case "subclassFeature": {
-        const [, className = "", , subclassShortName = "", source = "", level = ""] = parts;
-        return (
-          this.subclassFeatures.find(
-            (sf) =>
-              matchesName(sf) &&
-              (!className ||
-                (sf.className || "").toLowerCase() === className.toLowerCase()) &&
-              (!subclassShortName ||
-                (sf.subclassShortName || sf.subclassName || "")
-                  .toLowerCase() === subclassShortName.toLowerCase()) &&
-              (!source ||
-                (sf.source || sf.subclassSource || "")
-                  .toLowerCase() === source.toLowerCase()) &&
-              (!level || String(sf.level) === String(level)),
-          ) || null
-        );
+        const subclass = prop === "subclassFeature";
+        parts[2] ||= "phb";
+        if (subclass) parts[4] ||= "phb";
+        const source = subclass ? parts[6] || parts[4] : parts[4] || parts[2];
+        return this.getFromCache(prop, source, parts.slice(0, subclass ? 6 : 4).join("|"));
       }
       case "optionalfeature": {
         const [, source = ""] = parts;
@@ -475,26 +468,8 @@ class DataLoader {
       }
       case "itemEntry": {
         const [, source = ""] = parts;
-        const inItems = this.items.find(
-          (i) =>
-            matchesName(i) &&
-            (!source || (i.source || "").toLowerCase() === source.toLowerCase()),
-        );
-        if (inItems) return inItems;
-        const inGroups =
-          this.itemGroups?.find(
-            (g) =>
-              matchesName(g) &&
-              (!source || (g.source || "").toLowerCase() === source.toLowerCase()),
-          ) || null;
-        if (inGroups) return inGroups;
-        return (
-          this.itemEntries?.find(
-            (e) =>
-              matchesName(e) &&
-              (!source || (e.source || "").toLowerCase() === source.toLowerCase()),
-          ) || null
-        );
+        return this.itemEntries.find(e => matchesName(e) &&
+          e.source.toLowerCase() === (source || "dmg")) || null;
       }
       default:
         return null;
@@ -608,6 +583,7 @@ class DataLoader {
 
     for (let i = 0; i < this._MAX_DEREFERENCE_LOOPS; ++i) {
       let anyReplaced = false;
+      this._derefStats.failed = 0;
 
       for (const page of Object.keys(this._PAGE_TO_COLLECTION)) {
         const collection = this[this._PAGE_TO_COLLECTION[page]];
@@ -634,21 +610,10 @@ class DataLoader {
           });
 
           if (!toReplaceMetas.length) continue;
-          anyReplaced = true;
-
-          let cntReplaces = 0;
-          for (let ixReplace = 0; ixReplace < toReplaceMetas.length; ++ixReplace) {
-            const derefMeta = this._dereferenceOne(toReplaceMetas[ixReplace]);
-            cntReplaces += derefMeta.cntReplaces;
-            if (derefMeta.offsetIx) {
-              toReplaceMetas
-                .slice(ixReplace + 1)
-                .forEach((it) => (it.ix += derefMeta.offsetIx));
-            }
-          }
-
-          if (cntReplaces < toReplaceMetas.length) {
-            this._derefStats.failed += toReplaceMetas.length - cntReplaces;
+          // Splice backwards so changes never shift a pending index.
+          for (const meta of toReplaceMetas.reverse()) {
+            if (this._dereferenceOne(meta, ent)) anyReplaced = true;
+            else this._derefStats.failed++;
           }
         }
       }
@@ -657,27 +622,27 @@ class DataLoader {
     }
   }
 
-  /** Resolve a single ref object / `{#...}` string; returns {cntReplaces, offsetIx}. */
-  _dereferenceOne(meta) {
+  /** Resolve a single ref object / `{#...}` string. */
+  _dereferenceOne(meta, owner) {
     const refPropByType = DataLoader._REF_TYPE_TO_PROP;
 
     // `{#itemEntry Absorbing Tattoo|TCE}` -> {type: "refItemEntry", itemEntry: "..."}
     if (meta.string != null) {
       const m = /^\{#([a-zA-Z]+)\s+([^}]+)\}$/.exec(meta.string);
-      if (!m) return { cntReplaces: 0 };
+      if (!m) return false;
       const type = `ref${m[1][0].toUpperCase()}${m[1].slice(1)}`;
-      if (!refPropByType[type]) return { cntReplaces: 0 };
+      if (!refPropByType[type]) return false;
       meta.type = type;
       meta[refPropByType[type]] = m[2];
     }
 
     const prop = refPropByType[meta.type];
-    if (!prop) return { cntReplaces: 0 };
+    if (!prop) return false;
 
     const target = this._derefLookup(prop, meta[prop]);
-    if (!target) return { cntReplaces: 0 };
+    if (!target) return false;
 
-    const cpy = this._copyFast(target);
+    const cpy = meta.type === "refItemEntry" ? target : this._copyFast(target);
 
     switch (meta.type) {
       case "refClassFeature":
@@ -692,30 +657,24 @@ class DataLoader {
         if (!meta.preserve?.prerequisite) delete cpy.prerequisite;
         break;
       case "refItemEntry": {
-        const template = cpy.entriesTemplate || cpy.entries || [];
-        // Skip self-referential template elements (e.g. an itemGroup whose own
-        // entries begin with the `{#itemEntry X|S}` marker it is being spliced
-        // from), which would otherwise recurse indefinitely across loops.
-        const tagName = meta.type.slice(3);
-        const selfRef = `{#${tagName[0].toLowerCase()}${tagName.slice(1)} ${meta.itemEntry}}`;
-        const spliced = this._copyFast(
-          template.filter(
-            (it) => typeof it !== "string" || it !== selfRef,
-          ),
-        );
-        meta.array.splice(meta.ix, 1, ...spliced);
+        const entries = JSON.parse(JSON.stringify(cpy.entriesTemplate), (key, value) =>
+          typeof value !== "string" ? value : value.replace(
+            /{{(getFullImmRes )?item\.(\w+)}}/g,
+            (token, format, field) => format ? Parser.getFullImmRes(owner[field]) : owner[field] ?? token,
+          ));
+        meta.array.splice(meta.ix, 1, ...entries);
         this._derefStats.itemEntrySpliced++;
-        return { cntReplaces: 1, offsetIx: spliced.length - 1 };
+        return true;
       }
       default:
-        return { cntReplaces: 0 };
+        return false;
     }
 
     if (meta.name) cpy.name = meta.name;
     cpy.type ||= "entries";
     meta.array[meta.ix] = cpy;
     this._derefStats.replaced++;
-    return { cntReplaces: 1, offsetIx: 0 };
+    return true;
   }
 
   /* ------------------------------------------------------------------
@@ -769,12 +728,6 @@ class DataLoader {
 
   /** Structured link fields: `additionalSpells` uids, race/background `feats`, class/subclass feature lists. */
   _collectStructuredLinks(ent, addLink) {
-    const addUid = (prop, uid, tag) => {
-      const [name = "", source = ""] = String(uid).split("|");
-      if (!name.trim()) return;
-      addLink(tag, this.pCacheAndGet(prop, source, `${name.trim()}|${source}`.toLowerCase()));
-    };
-
     // class.classFeatures / subclass.subclassFeatures: feature uid lists
     const featureListProp = Array.isArray(ent.classFeatures)
       ? ent.classFeatures
@@ -783,45 +736,30 @@ class DataLoader {
         : null;
     if (featureListProp) {
       const prop = Array.isArray(ent.classFeatures) ? "classFeature" : "subclassFeature";
-      const tag = Array.isArray(ent.classFeatures) ? "classFeature" : "subclassFeature";
       featureListProp.forEach((item) => {
         const uid = typeof item === "string" ? item : item?.classFeature || item?.subclassFeature;
-        if (uid) addLink(tag, this._derefLookup(prop, uid));
+        if (uid) addLink(prop, this._derefLookup(prop, uid));
       });
     }
 
-    if (Array.isArray(ent.additionalSpells)) {
-      ent.additionalSpells.forEach((block) => {
-        ["known", "prepared"].forEach((prop) => {
-          const lists = block?.[prop];
-          if (!lists) return;
-          Object.values(lists).forEach((list) => {
-            (Array.isArray(list) ? list : [list]).forEach((item) => {
-              if (typeof item === "string") addUid("spell", item, "spell");
-              else if (item?.choose && typeof item.choose === "string")
-                addUid("spell", item.choose, "spell");
-            });
-          });
+    for (const block of ent.additionalSpells || []) {
+      for (const field of ["known", "prepared", "innate", "expanded"]) {
+        this._walkEntries(block[field], {
+          string: uid => {
+            if (uid.includes("=")) return; // spell selection filter
+            const [name, source = "PHB"] = uid.split("#")[0].split("|");
+            addLink("spell", this.getSpell(name.trim(), source));
+          },
         });
-        const innate = block?.innate;
-        if (innate) {
-          Object.values(innate).forEach((daily) => {
-            if (!daily || typeof daily !== "object") return;
-            Object.values(daily).forEach((list) => {
-              (Array.isArray(list) ? list : [list]).forEach((item) => {
-                if (typeof item === "string") addUid("spell", item, "spell");
-              });
-            });
-          });
-        }
-      });
+      }
     }
 
-    if (Array.isArray(ent.feats)) {
-      ent.feats.forEach((f) => {
-        const key = Object.keys(f || {})[0];
-        if (key) addUid("feat", key, "feat");
-      });
+    for (const grant of ent.feats || []) {
+      for (const [uid, fixed] of Object.entries(grant)) {
+        if (fixed !== true) continue;
+        const [name, source = "PHB"] = uid.split("|");
+        addLink("feat", this.getFeat(name, source));
+      }
     }
   }
 
@@ -843,7 +781,7 @@ class DataLoader {
       case "class":
         return this.getClass(name, source);
       case "subclass":
-        return this.getSubclass(parts[1] || "", name, parts[2] || "");
+        return this.getSubclass(parts[1] || "", name, parts[3] || "PHB", parts[2] || "PHB");
       case "optfeature":
       case "optionalfeature":
         return this.getOptionalFeatures().find(
@@ -851,8 +789,20 @@ class DataLoader {
             of.name.toLowerCase() === name.toLowerCase() &&
             (!source || of.source.toLowerCase() === source.toLowerCase()),
         ) || null;
+      case "classfeature":
+      case "subclassfeature":
+        return this._derefLookup(tag === "classfeature" ? "classFeature" : "subclassFeature", parts.join("|"));
+      case "action":
+      case "sense":
+      case "condition":
+      case "disease":
+      case "status":
+      case "variantrule":
+      case "itemproperty":
+      case "itemtype":
+      case "itemmastery":
       case "skill":
-        return this.getSkill(name, source);
+        return this.getReference(tag, name, source);
       case "language":
         return (
           this.languages?.find(
@@ -873,9 +823,11 @@ class DataLoader {
 
   /** Resolve an entity by page/name/source and return its linked details. */
   getLinkedEntities(page, name, source = "") {
-    const builder = this._PAGE_TO_HASH_BUILDER[page];
-    if (!builder) return null;
-    const ent = this.pCacheAndGet(page, source, builder({ name, source }));
+    const rows = this[this._PAGE_TO_COLLECTION[page]];
+    if (!Array.isArray(rows)) return null;
+    const ent = rows.find(row =>
+      (row.name || "Standard").toLowerCase() === name.toLowerCase() &&
+      (!source || row.source.toLowerCase() === source.toLowerCase()));
     return this.getEntityLinks(ent);
   }
 
@@ -884,7 +836,8 @@ class DataLoader {
   }
 
   getSubraceParent(subraceName, raceName, raceSource) {
-    const key = `${subraceName}|${raceName}|${raceSource}`.toLowerCase();
+    const name = !subraceName || subraceName === raceName ? "Standard" : subraceName;
+    const key = `${name}|${raceName}|${raceSource}`.toLowerCase();
     return this.subraceParents.get(key);
   }
 
@@ -952,10 +905,10 @@ class DataLoader {
 
   getSubrace(name, source = null, race = null, raceSource = null) {
     return this.subraces.find((sr) =>
-      (sr.name || "Standard").toLowerCase() === name.toLowerCase() &&
+      (sr.name || "Standard").toLowerCase() === (name || "Standard").toLowerCase() &&
       (!source || sr.source?.toLowerCase() === source.toLowerCase()) &&
-      (!race || (sr.raceName || sr._copy?.raceName) === race) &&
-      (!raceSource || (sr.raceSource || sr._copy?.raceSource) === raceSource)
+      (!race || sr.raceName?.toLowerCase() === race.toLowerCase()) &&
+      (!raceSource || sr.raceSource?.toLowerCase() === raceSource.toLowerCase())
     ) || null;
   }
 
@@ -986,27 +939,12 @@ class DataLoader {
   }
 
   getSubclass(className, subclassName, source = "PHB", classSource = null) {
-    const exact = this.subclasses.find(
-      (sc) =>
-        (!classSource || sc.classSource === classSource) &&
-        sc.className?.toLowerCase() === className.toLowerCase() &&
-        (sc.name?.toLowerCase() === subclassName.toLowerCase() ||
-          (sc.shortName || sc.subclassShortName)?.toLowerCase() ===
-          subclassName.toLowerCase()) &&
-        sc.source?.toLowerCase() === source.toLowerCase(),
-    );
-    if (exact) return exact;
-
-    // Fallback: match by className + subclassName only (ignore source)
-    return (
-      this.subclasses.find(
-        (sc) =>
-          sc.className?.toLowerCase() === className.toLowerCase() &&
-          (sc.name?.toLowerCase() === subclassName.toLowerCase() ||
-            (sc.shortName || sc.subclassShortName)?.toLowerCase() ===
-            subclassName.toLowerCase()),
-      ) || null
-    );
+    const name = subclassName.toLowerCase();
+    const matches = this.subclasses.filter(sc =>
+      (!classSource || sc.classSource.toLowerCase() === classSource.toLowerCase()) &&
+      sc.className.toLowerCase() === className.toLowerCase() &&
+      (sc.name.toLowerCase() === name || (sc.shortName || sc.subclassShortName)?.toLowerCase() === name));
+    return matches.find(sc => sc.source.toLowerCase() === source?.toLowerCase()) || matches[0] || null;
   }
 
   getFeat(name, source = null) {
@@ -1060,9 +998,10 @@ class DataLoader {
     subclassSource,
     maxLevel,
   ) {
-    const subclass = this.subclasses.find((sc) =>
-      sc.className === className && sc.classSource === classSource &&
-      sc.source === subclassSource && sc.name === subclassName);
+    const subclass = this.getSubclass(className, subclassName, subclassSource, classSource);
+    if (!subclass || subclass.source.toLowerCase() !== subclassSource?.toLowerCase()) return [];
+    className = subclass.className;
+    classSource = subclass.classSource;
     const shortName = (subclass?.shortName || subclassName).toLowerCase();
     const features = this.subclassFeatures.filter(
       (f) =>
@@ -1088,15 +1027,18 @@ class DataLoader {
       }
       return matching.sort((a, b) => a.level - b.level);
     }
-    return (matching.length ? matching : features).sort((a, b) => a.level - b.level);
+    return matching.sort((a, b) => a.level - b.level);
   }
 
-  _indexByName(entries) {
+  _indexByName(entries, aliasField = null) {
     const index = new Map();
     for (const entry of entries) {
-      const name = entry.name.toLowerCase();
-      for (const key of [name, name + "|" + entry.source.toLowerCase()]) {
-        if (!index.has(key)) index.set(key, entry);
+      const names = aliasField ? [entry.name, entry[aliasField]] : [entry.name];
+      for (const value of names) {
+        const name = value.toLowerCase();
+        for (const key of [name, name + "|" + entry.source.toLowerCase()]) {
+          if (!index.has(key)) index.set(key, entry);
+        }
       }
     }
     return (name, source) => {
@@ -1121,7 +1063,7 @@ class DataLoader {
   }
 
   getReference(type, name, source = null) {
-    return this.referenceIndex.get(type)?.(name, source) || null;
+    return this.referenceIndex.get(type.toLowerCase())?.(name, source) || null;
   }
 
   getSkill(name, source = null) {
@@ -1142,5 +1084,3 @@ class DataLoader {
 
 export const loader = new DataLoader();
 export default loader;
-
-//I forgot how to explain dis shit

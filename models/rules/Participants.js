@@ -3,7 +3,7 @@ import { hitPointLimit } from "./HitPoints.js";
 import { distance, inArea } from "./Areas.js";
 import { bounded, conditions, damageTypes, invalid, situation, weaponLight } from "./ConditionEngine.js";
 import { abilities, creatures, sizes } from "./Creatures.js";
-import { evaluate } from "./ModifierEngine.js";
+import { evaluate, movementSpeeds } from "./ModifierEngine.js";
 
 export const self = "self";
 export const roles = ["enemy", "ally", "companion", "summon"];
@@ -80,7 +80,6 @@ export function addParticipant(char, input) {
   return actor;
 }
 
-const speedKinds = ["walk", "fly", "climb", "swim", "burrow"];
 export function actorData(char, actor) {
   const hero = actor.id === self;
   const s = hero && situation(char);
@@ -109,16 +108,16 @@ export function actorData(char, actor) {
   }
   let size = data.size, type = data.type;
   if (hero) {
-    speed.walk = char.calculateSpeed();
     const rows = evaluate(char).rows;
+    for (const { mode, feet } of movementSpeeds(char, rows)) {
+      speed[mode] = mode === "walk" ? feet : Math.max(speed[mode] || 0, feet);
+    }
     for (const { kind, value, active } of rows) {
       if (!active) continue;
       if (kind === "size") size = value;
       if (kind === "creatureType") type = value;
       if (["blindsight","truesight","darkvision","tremorsense","Devil's Sight"].includes(kind))
         senses[kind] = Math.max(senses[kind] || 0, Number(value) || 0);
-      if (speedKinds.includes(kind) && kind !== "walk")
-        speed[kind] = Math.max(speed[kind] || 0, value === "Walking speed" ? speed.walk : Number(value) || 0);
     }
   } else {
     if (active("Darkvision")) senses.darkvision = Math.max(senses.darkvision || 0, char.revised ? 150 : 60);

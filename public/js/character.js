@@ -688,13 +688,15 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     // --- REGEX PARSER AND TOOLTIPS ---
-    const TOOLTIP_TAG_TYPES = ['spell', 'item', 'feat', 'condition', 'class', 'race', 'action', 'sense', 'skill'];
+    const TOOLTIP_TAG_TYPES = ['spell', 'item', 'feat', 'condition', 'class', 'race', 'action', 'sense', 'skill',
+        'background', 'status', 'disease', 'variantrule', 'itemproperty', 'itemmastery', 'itemtype',
+        'language', 'optfeature', 'optionalfeature'];
     const tooltipTrigger = (tag, rawContent) => {
         const parts = rawContent.split('|');
         const name = parts[0];
         const source = parts[1] || '';
         if (TOOLTIP_TAG_TYPES.includes(tag)) {
-            return `<button type="button" class="rpg-tooltip-trigger" data-type="${tag}" data-name="${name}" data-source="${source}">${name}</button>`;
+            return `<button type="button" class="rpg-tooltip-trigger" data-type="${tag}" data-name="${name}" data-source="${source}">${parts[2] || name}</button>`;
         }
         return window.Tags ? null : name;
     };
@@ -749,6 +751,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             preview.textContent = input.value;
             preview.dataset.name = input.value;
+            preview.dataset.source = input.value === input.defaultValue ? item.dataset.source || '' : '';
             if (isEditing) {
                 preview.classList.add('hidden');
                 input.classList.remove('hidden');
@@ -819,13 +822,14 @@ document.addEventListener('DOMContentLoaded', () => {
         reference.querySelector('button').focus();
         try {
             const params = new URLSearchParams({ type, name, source, ruleset: window.characterRuleset });
+            if (trigger.dataset.hash) params.set('hash', trigger.dataset.hash);
             const res = await fetch('/api/lookup?' + params, { signal });
             if (!res.ok) throw new Error('Not found');
             const data = await res.json();
 
             let title = data.name || name;
             let meta = '';
-            let desc = '';
+            const desc = data.description || data.detail || '';
             const P = window.Parser;
             const style = { styleHint: data.revised ? 'one' : 'classic' };
 
@@ -839,7 +843,6 @@ document.addEventListener('DOMContentLoaded', () => {
                     meta = `${levelStr}${schoolStr} | Cast: ${formatSpellTime(data.time)} | Range: ${formatSpellRange(data.range)} | Dur: ${formatSpellDuration(data.duration)}`;
                 }
                 meta += ' · ' + data.source;
-                desc = flattenSpellEntries([...(data.entries || []), ...(data.entriesHigherLevel || [])]);
             } else if (type === 'item') {
                 if (P) {
                     const valueStr = P.itemValueToFull(data, { isShortForm: true });
@@ -848,24 +851,29 @@ document.addEventListener('DOMContentLoaded', () => {
                 } else {
                     meta = `Item | Value: ${data.value || '—'} | Weight: ${data.weight || '—'}`;
                 }
-                desc = flattenSpellEntries(data.entries || [data.detail || '']);
-            } else if (['feat', 'race', 'background', 'class', 'skill', 'condition', 'action', 'sense'].includes(type)) {
-                meta = `${type.charAt(0).toUpperCase() + type.slice(1)} | Source: ${data.sourceFull || data.source || '—'}`;
-                desc = flattenSpellEntries(data.entries);
+                meta += ' · ' + data.source;
             } else {
-                meta = type.charAt(0).toUpperCase() + type.slice(1);
-                desc = data.description || flattenSpellEntries(data.entries) || '';
+                const labels = { variantrule: 'Rule', itemproperty: 'Weapon property', itemmastery: 'Weapon mastery',
+                    itemtype: 'Item type', classfeature: 'Class feature', subclassfeature: 'Subclass feature',
+                    optfeature: 'Optional feature', optionalfeature: 'Optional feature' };
+                const label = labels[type] || type.charAt(0).toUpperCase() + type.slice(1);
+                meta = [label, data.className, data.subclassShortName, data.level && 'Level ' + data.level,
+                    data.sourceFull || data.source].filter(Boolean).join(' · ');
             }
 
-            const linksHtml = (data.links && data.links.length)
-                ? `<div class="rpg-tooltip-links">See also: ${data.links.map(l => l.refs.map(r => `<button type="button" class="rpg-tooltip-trigger" data-type="${escapeHtml(l.type)}" data-name="${escapeHtml(r.name)}" data-source="${escapeHtml(r.source || '')}">${escapeHtml(r.name)}</button>`).join(', ')).join(', ')}</div>`
-                : '';
+            const links = (data.links || []).flatMap(group => group.refs.map(ref => {
+                const label = [ref.name, ref.level && 'Level ' + ref.level, ref.source].filter(Boolean).join(' · ');
+                return `<button type="button" class="rpg-tooltip-trigger" data-type="${escapeHtml(group.type)}"
+                    data-name="${escapeHtml(ref.name)}" data-source="${escapeHtml(ref.source || '')}"
+                    data-hash="${escapeHtml(ref.hash || '')}">${escapeHtml(label)}</button>`;
+            }));
+            const linksHtml = links.length ? `<div class="rpg-tooltip-links">See also: ${links.join(', ')}</div>` : '';
 
             tooltip.innerHTML = `
         <div class="rpg-tooltip-title">${escapeHtml(title)}</div>
         ${meta ? `<div class="rpg-tooltip-meta">${escapeHtml(meta)}</div>` : ''}
-        ${linksHtml}
         <div class="rpg-tooltip-desc">${parseDndTags(desc)}</div>
+        ${linksHtml}
       `;
         } catch (err) {
             if (signal.aborted) return;
@@ -897,21 +905,6 @@ document.addEventListener('DOMContentLoaded', () => {
             return `${d.concentration ? 'Conc. ' : ''}${d.duration.amount} ${d.duration.type}`;
         }
         return "Special";
-    }
-
-    function flattenSpellEntries(entries) {
-        if (!entries) return "";
-        const parts = [];
-        for (const e of entries) {
-            if (typeof e === "string") {
-                parts.push(window.Tags ? window.Tags.cleanTags(e) : e.replace(/\{@[a-zA-Z0-9_:]+ ([^|}]+)[^}]*\}/g, "$1"));
-            } else if (e.entries) {
-                parts.push(flattenSpellEntries(e.entries));
-            } else if (e.items) {
-                parts.push(flattenSpellEntries(e.items));
-            }
-        }
-        return parts.join(" ");
     }
 
     // --- Custom Sections & Dynamic Tables Studio ---

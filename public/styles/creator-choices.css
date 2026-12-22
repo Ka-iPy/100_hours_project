@@ -390,3 +390,9 @@ button.creator-option-card {
 .inspector-features summary::marker { color: var(--brass) }
 .inspector-features small { display: block; color: var(--muted); font-weight: 500; margin-left: 1.15rem }
 .inspector-features p, .trait-table { white-space: pre-line }
+
+.inspector-references { border-top: 1px solid var(--line); font-size: .875rem; }
+.inspector-references summary { cursor: pointer; padding-block: .75rem; color: var(--brass); }
+.inspector-references details { margin-left: .8rem; border-top: 1px solid var(--line); }
+.inspector-references details summary { color: var(--ivory); overflow-wrap: anywhere; }
+.inspector-references p { white-space: pre-line; line-height: 1.6; margin-bottom: .8rem; overflow-wrap: anywhere; }

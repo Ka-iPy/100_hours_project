@@ -349,6 +349,31 @@ export function evaluate(char) {
     spellDC: sum("spellDC"), spellAttack: sum("spellAttack"), effectiveHP: hitPointLimit(char) };
 }
 
+// A fixed speed and a grant tied to walking can coexist. Use the fastest
+// active grant for each mode and retain the sources of ties.
+export function movementSpeeds(char, rows = evaluate(char).rows) {
+  const walk = char.calculateSpeed();
+  const sources = char.speed.getAllSources();
+  if (!char.speed.baseSource && char.race) sources.unshift(char.race);
+  const speeds = [{ mode: "walk", feet: walk, sources }];
+  for (const mode of ["fly", "swim", "climb", "burrow"]) {
+    let feet = 0;
+    const grants = [];
+    for (const row of rows) {
+      if (!row.active || row.kind !== mode) continue;
+      const value = row.value === "Walking speed" ? walk : Number(row.value);
+      if (!Number.isFinite(value) || value <= 0 || value < feet) continue;
+      if (value > feet) grants.length = 0;
+      feet = value;
+      grants.push(row.source);
+    }
+    if (feet) speeds.push({ mode, feet, sources: grants });
+  }
+  return speeds.map(({ mode, feet, sources }) => ({
+    mode, feet, sources: [...new Set(sources.map(source => source?.sourceName).filter(Boolean))],
+  }));
+}
+
 export function clearDerived(char) {
   for (const key of ["armorClass", "speed", "initiative"]) {
     char[key].modifiers = char[key].modifiers.filter(m => !m.conditions.includes(ruleMarker));

@@ -173,6 +173,7 @@ export class CharacterBuilder {
           ? raceData.speed.walk
           : raceData.speed;
       character.speed.baseValue = speed;
+      character.speed.baseSource = character.race;
     }
 
     if (raceData.ability) {
@@ -218,7 +219,10 @@ export class CharacterBuilder {
     );
 
     const walk = subraceData.speed?.walk ?? subraceData.speed;
-    if (typeof walk === "number") character.speed.baseValue = walk;
+    if (typeof walk === "number") {
+      character.speed.baseValue = walk;
+      character.speed.baseSource = character.subrace;
+    }
     if (subraceData.ability) {
       subraceData.ability.forEach((ability) => {
         Object.entries(ability).forEach(([score, bonus]) => {

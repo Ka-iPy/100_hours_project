@@ -374,9 +374,10 @@
 
 <script type="module">
   import { Tags, Parser } from '/utils/parser.js';
-  import { showClassFeatures, featRequirements } from '/js/creator_features.js';
+  import { showClassFeatures, showReferences, featRequirements } from '/js/creator_features.js';
   import { formatEntries } from '/utils/featureSelectability.js';
   window.showClassFeatures = showClassFeatures;
+  window.showReferences = showReferences;
   window.featRequirements = featRequirements;
   window.formatEntries = formatEntries;
   import * as creatorSearch from '/js/creator_search.js';
@@ -1099,8 +1100,14 @@
       badgesHTML += `<span class="inspector-badge-pill">Category: ${data.category}</span>`;
     }
     if (data.speed) {
-      const spd = typeof data.speed === 'object' ? data.speed.walk : data.speed;
-      badgesHTML += `<span class="inspector-badge-pill">Speed: ${spd} ft</span>`;
+      const speeds = typeof data.speed === 'object' ? data.speed : { walk: data.speed };
+      for (const mode of ['walk', 'fly', 'swim', 'climb', 'burrow']) {
+        const speed = speeds[mode];
+        const feet = speed?.number ?? speed;
+        if (speed !== true && !Number.isFinite(feet)) continue;
+        const value = speed === true ? 'walking speed' : feet + ' ft';
+        badgesHTML += `<span class="inspector-badge-pill">${mode[0].toUpperCase() + mode.slice(1)}: ${value}</span>`;
+      }
     }
     if (data.size) {
       const sz = Array.isArray(data.size) ? data.size.join('/') : data.size;
@@ -1204,6 +1211,7 @@
       panel.append(features);
       showClassFeatures(features, data, row.level, row.variants || []);
     }
+    showReferences(panel, data.references);
   }
 
   function flattenEntries(entries) {
@@ -2008,7 +2016,10 @@
       }
       line(Object.entries(result.scores).map(([k,v]) => k.slice(0,3).toUpperCase() + ' ' + v).join(' · '));
       line((result.sidekick?.estimated ? 'Estimated HP ' : 'HP ') + result.hp + ' · AC ' + result.ac + ' · Initiative ' + result.initiative +
-        ' · Speed ' + result.speed + ' ft · Passive Perception ' + result.passive);
+        ' · Passive Perception ' + result.passive);
+      line(result.speeds.map(({ mode, feet, sources }) =>
+        mode[0].toUpperCase() + mode.slice(1) + ' ' + feet + ' ft' +
+        (sources.length ? ' (' + sources.join(', ') + ')' : '')).join(' · '));
       if (result.sidekick) line(result.sidekick.estimated ?
         "New levels use a d" + result.sidekick.faces + " estimate. Each new Hit Die is rolled once when you save." :
         "Saved level rolls · " + result.sidekick.rolls.join(", "));

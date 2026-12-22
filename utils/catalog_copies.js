@@ -1,21 +1,21 @@
 // Resolve references in memory, before link dereferencing. Siblings must not
 // share mutable entry arrays with a parent or a different edition.
-export function resolveCopies(records, { prepare, modify } = {}) {
+export function resolveCopies(records, { prepare, modify, keyField = "name" } = {}) {
   const visiting = new Set();
   const resolved = new Set();
-  const byName = new Map();
+  const byKey = new Map();
   for (const row of records) {
-    if (!byName.has(row.name)) byName.set(row.name, []);
-    byName.get(row.name).push(row);
+    if (!byKey.has(row[keyField])) byKey.set(row[keyField], []);
+    byKey.get(row[keyField]).push(row);
   }
   function visit(record) {
     const ref = record._copy;
     if (!ref || resolved.has(record)) return;
     if (visiting.has(record)) throw new Error("Circular copy " + record.name);
     visiting.add(record);
-    const parent = byName.get(ref.name)?.find(row => row !== record &&
+    const parent = byKey.get(ref[keyField])?.find(row => row !== record &&
       Object.entries(ref).every(([key, value]) => key.startsWith("_") || row[key] === value));
-    if (!parent) throw new Error("Missing copy source " + ref.name + " for " + record.name);
+    if (!parent) throw new Error("Missing copy source " + ref[keyField] + " for " + record.name);
     visit(parent);
     const base = structuredClone(parent);
     for (const key of ["page","otherSources","referenceSources","reprintedAs","srd","srd52","basicRules","basicRules2024"]) {

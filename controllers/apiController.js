@@ -1,4 +1,5 @@
 import loader from "../data/loader.js";
+import { catalogLinks, linkedPrinting, weaponRules } from "../utils/catalog_links.js";
 import { sidekickOptions } from "../models/rules/SidekickCatalog.js";
 import { spellQuery } from "../models/rules/AdditionalSpells.js";
 import { classList, spellClasses } from "../models/rules/SpellCatalog.js";
@@ -39,7 +40,10 @@ export function getClassFeatures(req, res) {
     const entries = feature.entries.filter(entry => !entry?.className ||
       !features.some(other => other !== feature && other.name === entry.name && other.level === entry.level));
     const description = Tags.stripTags(formatEntries(entries)).trim();
-    if (description) result.push({ name: feature.name, level: feature.level, source: feature.source, description });
+    if (description) result.push({
+      name: feature.name, level: feature.level, source: feature.source, description,
+      references: catalogLinks(feature),
+    });
   }
   return res.json(result);
 }
@@ -309,10 +313,38 @@ export function getStartingEquipment(req, res) {
   return res.json(gearDisplay(loader, gearPlan(loader, cls, bg ? [bg] : [])));
 }
 
+// Most mundane weapons store their rules in fields and shared property
+// records. Keep unique item text alongside those rules for magic weapons.
+function weaponDescription(item, text) {
+  const kind = item.type?.split("|")[0];
+  if (kind !== "M" && kind !== "R") return text;
+  const category = item.weaponCategory ? item.weaponCategory + " " : "";
+  const label = category + (kind === "M" ? "melee weapon" : "ranged weapon");
+  const stats = [label[0].toUpperCase() + label.slice(1)];
+  if (item.dmg1) {
+    const damage = Parser.dmgTypeToFull(item.dmgType)?.toLowerCase();
+    const dice = item.dmg2 ? item.dmg1 + " (" + item.dmg2 + " with two hands)" : item.dmg1;
+    stats.push([dice, damage, "damage"].filter(Boolean).join(" "));
+  }
+  if (item.range) stats.push("Range " + item.range + " ft.");
+  if (item.reload) stats.push("Reload after " + item.reload + " shots");
+
+  const paragraphs = [stats.join(" · "), text || item.detail];
+  for (const { type, rule, note } of weaponRules(item)) {
+    const body = formatEntries(rule.entries);
+    if (!body) continue;
+    const title = (type === "itemmastery" ? "Mastery · " : "") + rule.name;
+    const prefix = rule.name + "\n";
+    const description = body.startsWith(prefix) ? body.slice(prefix.length) : body;
+    paragraphs.push(title + (note ? " (" + note + ")" : "") + "\n" + description);
+  }
+  return paragraphs.filter(Boolean).join("\n\n");
+}
+
 export function lookupEntity(req, res) {
-  const { type, name, source } = req.query;
+  const { type, name, source, hash } = req.query;
   if (typeof type !== "string" || typeof name !== "string" || !name.trim() ||
-      source != null && typeof source !== "string") {
+      source != null && typeof source !== "string" || hash != null && typeof hash !== "string") {
     return res.status(400).json({ error: "Missing type or name" });
   }
 
@@ -328,6 +360,11 @@ export function lookupEntity(req, res) {
       break;
     case "item":
       data = loader.getItem(cleanName, preferred);
+      if (!cleanSource && data?.source !== preferred) {
+        const book = req.query.ruleset === "2024" ? "XDMG" : "DMG";
+        const item = loader.getItem(cleanName, book);
+        if (item?.source === book) data = item;
+      }
       break;
     case "feat":
       data = loader.getFeat(cleanName, preferred);
@@ -341,6 +378,28 @@ export function lookupEntity(req, res) {
     case "class":
       data = loader.getClass(cleanName, preferred);
       break;
+    case "subclass":
+    case "subrace":
+    case "classfeature":
+    case "subclassfeature":
+      data = linkedPrinting(type.toLowerCase(), cleanSource, hash);
+      if (data?.name !== cleanName) data = null;
+      break;
+    case "optfeature":
+    case "optionalfeature":
+    case "language": {
+      const page = type.toLowerCase() === "language" ? "language" : "optionalfeature";
+      data = loader.getFromCache(page, preferred, cleanName + "|" + preferred);
+      if (!data && !cleanSource) data = loader.pCacheAndGetAll(page).find(row =>
+        row.name.toLowerCase() === cleanName.toLowerCase());
+      break;
+    }
+    case "itemproperty":
+    case "itemmastery":
+    case "itemtype":
+    case "variantrule":
+    case "status":
+    case "disease":
     case "skill":
     case "condition":
     case "action":
@@ -359,19 +418,10 @@ export function lookupEntity(req, res) {
     sourceFull: data.source ? Parser.sourceJsonToFull(data.source) : "",
   };
 
-  if (type.toLowerCase() === "spell") {
-    response.description = formatEntries([data.entries, data.entriesHigherLevel]);
-  }
-  const links = loader.getEntityLinks(data);
-  if (links && typeof links === "object") {
-    const linkList = Object.entries(links).map(([linkType, entries]) => ({
-      type: linkType,
-      refs: (Array.isArray(entries) ? entries : [entries])
-        .filter((e) => e && typeof e === "object" && e.name)
-        .map((e) => ({ name: e.name, source: e.source || null })),
-    })).filter((l) => l.refs.length > 0);
-    if (linkList.length > 0) response.links = linkList;
-  }
+  response.description = formatEntries([data.entries, data.entriesHigherLevel]);
+  if (type.toLowerCase() === "item") response.description = weaponDescription(data, response.description);
+  const links = catalogLinks(data);
+  if (links.length) response.links = links;
 
   res.json(response);
 }
