@@ -1,0 +1,88 @@
+<% const c = campaign, base = '/campaigns/' + c.id; %>
+<%- include('partials/campaignHeader', { title: c.name, role: (c.isDM ? 'Dungeon Master' : 'Player · DM ' + c.dm) + ' · ' + c.edition }) %>
+<main class="hall-width roster campaigns">
+  <div class="campaign-grid">
+    <% if (!c.isDM) { %>
+      <section>
+        <h2 id="health-title">My campaign HP</h2>
+        <form id="my-health" class="campaign-panel" data-base="<%= base %>" aria-labelledby="health-title">
+          <fieldset disabled>
+            <label>HP <span id="max-hp"></span><input type="number" name="hp" min="0" inputmode="numeric" required></label>
+            <label>Temporary HP<input type="number" name="temp" min="0" max="1000000" inputmode="numeric" required></label>
+          </fieldset>
+          <p role="status">Connecting to the table…</p>
+          <div class="campaign-actions">
+            <button class="rpg-btn rpg-btn-primary" disabled>Update HP</button>
+            <button class="rpg-btn rpg-btn-secondary" type="button">Refresh</button>
+          </div>
+          <small>Changes apply to this campaign. Your original sheet stays separate.</small>
+          <div id="grants"></div>
+        </form>
+        <script type="module" src="/js/dm/player.js"></script>
+        <% if (c.description) { %>
+          <h2>Campaign details</h2>
+          <p class="party-description"><%= c.description %></p>
+        <% } %>
+      </section>
+    <% } %>
+    <section>
+      <% if (c.isDM) { %>
+        <h2>Invite players</h2>
+        <section class="campaign-panel campaign-invite">
+          <div class="invite-field">
+            <label for="invite-code">Invite code</label>
+            <input id="invite-code" type="text" readonly value="<%= c.code.match(/.{1,4}/g).join('-') %>">
+            <button class="rpg-btn rpg-btn-secondary" type="button" data-copy="invite-code" aria-label="Copy invite code" hidden>Copy</button>
+          </div>
+          <% if (locals.desktop) { %>
+            <p>Share this code with another profile on this device. For LAN play, host a game on the browser server.</p>
+          <% } else { %>
+            <% for (const [i, url] of addresses.entries()) { %>
+              <div class="invite-field">
+                <label for="address-<%= i %>">Server address<%= addresses.length > 1 ? ' ' + (i + 1) : '' %></label>
+                <textarea id="address-<%= i %>" rows="2" readonly spellcheck="false"><%= url %></textarea>
+                <button class="rpg-btn rpg-btn-secondary" type="button" data-copy="address-<%= i %>" aria-label="Copy server address <%= i + 1 %>" hidden>Copy</button>
+              </div>
+            <% } %>
+            <% if (addresses.length) { %>
+              <p>Players on your network can open the server address, sign in and choose <strong>Join campaign</strong> in the character hall.</p>
+            <% } else { %>
+              <p>Can’t find a private IPv4 address. Check the host’s LAN connection and server binding.</p>
+            <% } %>
+          <% } %>
+          <p id="copy-status" role="status"></p>
+          <form method="post" action="<%= base %>/invite" onsubmit="return confirm('Replace this invite code? The old code will stop working. Current players will stay.')">
+            <button class="rpg-btn rpg-btn-secondary">Replace code</button>
+          </form>
+        </section>
+      <% } %>
+      <h2>Party <span><%= c.size %></span></h2>
+      <% if (!c.size) { %><p>Your party will appear here as players join.</p><% } %>
+      <% for (const { username, character } of c.party) { %>
+        <article class="campaign-panel party-member">
+          <h3><%= character?.name || 'Character unavailable' %></h3>
+          <p><%= username %><% if (character) { %> · Level <%= character.level %> <%= character.race %> <%= character.className %><% } %></p>
+        </article>
+      <% } %>
+      <% if (!c.isDM) { %>
+        <form method="post" action="<%= base %>/leave" onsubmit="return confirm('Leave this campaign? Your character stays in your hall.')">
+          <button class="rpg-btn rpg-btn-secondary">Leave campaign</button>
+        </form>
+      <% } %>
+    </section>
+    <% if (c.isDM) { %>
+      <section>
+        <h2>Campaign details</h2>
+        <form method="post" class="campaign-panel" id="campaign-settings" action="<%= base %>/settings">
+          <label>Party description<textarea rows="4" name="description" maxlength="2000"><%= c.description %></textarea></label>
+          <label>Private DM notes<textarea rows="10" name="notes" maxlength="20000"><%= c.notes %></textarea></label>
+          <div class="campaign-actions">
+            <button class="rpg-btn rpg-btn-primary">Save changes</button>
+            <span role="status"></span>
+          </div>
+        </form>
+      </section>
+    <% } %>
+  </div>
+</main>
+<%- include('partials/footer') %>

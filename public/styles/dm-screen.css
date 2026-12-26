@@ -1,0 +1,569 @@
+/* Screen chrome stays in place while each pane scrolls independently. */
+body:has(.desk) {
+  --edge: #30484b;
+  --wash: #102023;
+  --panel: #14272a;
+  --hover: #20383b;
+  --alert: #ffafa4;
+  --faint: #adc1bc;
+  --gap: .68rem;
+  --title-height: 48px;
+  --rail: 78px;
+  overflow: hidden;
+  font-size: .91rem;
+}
+.desk {
+  height: 100vh; height: 100dvh;
+  display: grid;
+  grid-template: "head head" auto "workspace rail" minmax(0, 1fr) "foot foot" auto / minmax(0, 1fr) var(--rail);
+  background: var(--canvas); min-width: 0;
+}
+:is(.desk, .desk-dialog, .mention-list) :where(button, a.btn) {
+  align-items: center; justify-content: center; display: inline-flex; gap: .42rem;
+  font: 600 .855rem/1.25 var(--body); min-height: 36px; border: 1px solid var(--edge);
+  border-radius: 7px; padding: .45rem .68rem; background: var(--raised); color: var(--rpg-text-primary);
+  text-decoration: none; overflow-wrap: anywhere;
+}
+:is(.desk, .desk-dialog, .mention-list) button:is(.quiet-button, .icon-button) {
+  background: transparent; color: var(--muted); border-color: transparent;
+}
+:is(.desk, .desk-dialog) button.icon-button { min-width: 36px; flex: none; padding: .38rem }
+:is(.desk, .desk-dialog) button.small { min-height: 32px; padding: .32rem .52rem; font-size: .815rem }
+:is(.desk, .desk-dialog) button.full { width: 100% }
+:is(.desk, .desk-dialog) button.warn, .danger-text { color: var(--alert) }
+:is(.desk, .desk-dialog) button.positive, .positive-text { color: var(--mint) }
+:is(.desk, .desk-dialog) button.selected { background: #284340; border-color: #557f74; color: var(--mint) }
+:is(.desk, .desk-dialog, .mention-list) :is(button:not(:disabled), a.btn):hover { color: var(--ivory); border-color: #688681; background: var(--hover) }
+:is(.desk, .desk-dialog) :is(button.primary, a.btn.primary) { background: var(--brass); color: #152326; border-color: var(--brass); font-weight: 750 }
+:is(.desk, .desk-dialog) :is(button.primary, a.btn.primary):hover { background: var(--brass-hi) }
+:is(.desk, .desk-dialog) button.danger { background: #592d2c; border-color: #92514e; color: #ffe2dd }
+:is(.desk, .desk-dialog) :is(input:not([type=checkbox],[type=radio],[type=range]), textarea, select) {
+  min-width: 0; max-width: 100%; min-height: 37px; font: 450 .91rem/1.4 var(--body); padding: .45rem .6rem; transition: border-color 80ms;
+  color: var(--ivory); border-radius: 6px; background: var(--field); border-color: #415c60;
+}
+:is(.desk, .desk-dialog) input::placeholder, :is(.desk, .desk-dialog) textarea::placeholder { color: #91a8a4 }
+:is(.desk, .desk-dialog) label {
+  display: grid; color: var(--muted); gap: .3rem; font-size: .835rem; font-weight: 600;
+  min-width: 0; align-content: start;
+}
+:is(.desk, .desk-dialog) label > :is(input:not([type=checkbox],[type=radio]), textarea, select) { width: 100% }
+:is(.desk, .desk-dialog) label.check { display: flex; gap: .6rem; align-items: center; min-height: 38px; cursor: pointer; color: var(--ivory) }
+.check input { flex: none; width: 18px; height: 18px; margin: 0 }
+:is(.desk, .desk-dialog) textarea { resize: vertical; line-height: 1.5 }
+:is(.desk, .desk-dialog) :is(h1,h2,h3,h4,p) { margin: 0; overflow-wrap: anywhere }
+:is(.desk, .desk-dialog) :is(h1,h2,h3,h4) { font-family: var(--heading); font-weight: 600; color: var(--ivory); line-height: 1.17 }
+.desk h1 { font-size: clamp(1.4rem, 4cqi, 1.9rem) }
+:is(.desk, .desk-dialog) h2 { font-size: 1.18rem }
+:is(.desk, .desk-dialog) h3 { font-size: 1.1rem }
+:is(.desk, .desk-dialog) h4 { font-size: 1rem }
+:is(.desk, .desk-dialog) small { font-size: .79rem; color: var(--muted); font-weight: 450; line-height: 1.4 }
+.desk :is(.muted, .empty), .desk-dialog .muted { color: var(--muted) }
+.desk .empty { text-align: center; margin: 1.2rem .3rem; font-size: .9rem }
+.eyebrow, .campaign-home small { color: var(--brass); font: 700 .69rem/1.35 var(--body); letter-spacing: .11em; text-transform: uppercase }
+.desk .prose, .desk-dialog .prose { line-height: 1.65; overflow-wrap: anywhere; white-space: pre-wrap }
+.desk .hint { font-size: .82rem; color: var(--muted) }
+.desk kbd { font-size: .8rem; border-radius: 4px; color: var(--muted); padding: .12rem .4rem; background: var(--field); border: 1px solid var(--edge) }
+.desk-icon, .search-launch svg { flex: none; width: 19px; height: 19px; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.65; fill: none }
+.row, .section-head { display: flex; align-items: center; gap: .375rem; min-width: 0 }
+.section-head { justify-content: space-between; gap: .6rem }
+.wrap { flex-wrap: wrap }
+.stack { display: grid; gap: var(--gap); min-width: 0; grid-template-columns: minmax(0, 1fr); align-content: start }
+.stack > * { min-width: 0 }
+.field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .7rem }
+.field-grid.compact { grid-template-columns: repeat(3, minmax(0,1fr)) }
+.grow { flex: 1; min-width: 0 }
+.chip { padding: .2rem .42rem; font-size: .735rem; font-weight: 600; line-height: 1.4; border-radius: 4px; background: #28413f; color: var(--mint); overflow-wrap: anywhere }
+.chip.gold { color: var(--brass-hi); background: #40352a }
+.chip.red { color: var(--alert); background: #422a2b }
+.desk .box, .desk-dialog .box { background: var(--panel); border: 1px solid var(--edge); padding: .85rem; border-radius: 10px; overflow-wrap: anywhere }
+.desk .inset { background: var(--field) }
+.fold { border-block-start: 1px solid var(--edge); padding-block-start: .3rem }
+.fold > summary { min-height: 38px; padding: .5rem .1rem; cursor: pointer; font-weight: 650; color: var(--ivory) }
+.fold > summary::marker { color: var(--brass) }
+.fold[open] > div { padding: .4rem .15rem .6rem }
+:is(.desk, .desk-dialog) :is(input, textarea, select):focus { border-color: var(--brass); box-shadow: 0 0 0 2px #efc18133 }
+:is(.desk, .desk-dialog) :is(button, a.btn, summary) { touch-action: manipulation }
+.desk button:active:not(:disabled), .desk-dialog button:active:not(:disabled) { filter: brightness(1.16) }
+.desk-head, .desk-foot {
+  display: flex; align-items: center; min-width: 0; gap: .7rem; background: var(--surface);
+  padding: .35rem .85rem; border-bottom: 1px solid var(--edge);
+}
+.desk-head { grid-area: head; z-index: 12 }
+.campaign-home { display: flex; align-items: center; gap: .55rem; text-decoration: none; color: var(--ivory); min-width: 0; max-width: min(21vw, 22rem) }
+.campaign-home div { min-width: 0 }
+.campaign-home strong { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font: 600 1.06rem/1.22 var(--heading) }
+.campaign-home small { display: block; font-size: .63rem }
+.campaign-home img { flex: none }
+.segments { display: inline-flex; padding: 3px; gap: 2px; background: var(--field); border-radius: 9px; border: 1px solid var(--edge) }
+.desk .segments button { min-height: 32px; padding-inline: .85rem; color: var(--muted); border-color: transparent; background: transparent }
+.desk .segments button:hover { color: var(--ivory); background: var(--raised) }
+.desk .segments button[aria-pressed=true] { background: #314845; color: var(--ivory); box-shadow: inset 0 -2px var(--brass) }
+.desk button.search-launch {
+  flex: 1 1 12rem; min-width: 40px; max-width: 28rem; margin: 0 auto;
+  justify-content: flex-start; background: var(--field); color: var(--muted); font-weight: 450;
+}
+.search-launch span, #latest-roll span, .map-title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.search-launch kbd { margin-left: auto }
+.desk .account-menu { margin: 0; max-width: 12vw; min-width: 0 }
+.desk .account-menu summary { padding-inline: .4rem; gap: .35rem }
+.desk .account-menu summary span { text-overflow: ellipsis; overflow: hidden; font-weight: 600 }
+.desk .account-menu summary svg { flex: none }
+.desk .account-options button { justify-content: flex-start; border: none; background: transparent; min-height: 44px }
+#edit-tools, #display-controls { gap: 0; flex-shrink: 0 }
+#edit-tools button:disabled { opacity: .32 }
+#display-controls { border-radius: 8px; background: var(--wash); border: 1px solid var(--edge) }
+.desk .display-state { color: var(--muted); font-size: .8rem; background: transparent; border-color: transparent; min-width: 5rem; padding: .35rem .5rem }
+.desk .display-state.live { color: var(--mint) }
+.desk button.sync-state { background: none; color: var(--mint); border-color: transparent; padding: .3rem; font-size: .78rem; min-width: 5rem; white-space: nowrap }
+.sync-state::before { content: ""; width: 7px; height: 7px; background: currentColor; border-radius: 50% }
+.desk .sync-state.saving { color: var(--muted) }
+.desk .sync-state.attention { color: var(--brass); background: #423424; white-space: normal; max-width: 8rem; line-height: 1.15 }
+#phone-tabs, .desk .compact-tools { display: none }
+.desk-tools {
+  grid-area: rail; min-height: 0; overflow-y: auto; scrollbar-width: thin;
+  background: var(--surface); border-left: 1px solid var(--edge);
+  display: flex; flex-direction: column; padding: .35rem .22rem; gap: 2px;
+}
+.desk-tools button {
+  position: relative; flex: 0 1 3.8rem; min-height: 48px; flex-direction: column; gap: .27rem;
+  color: var(--muted); background: none; font-size: .73rem; font-weight: 550;
+  border-color: transparent; padding: .32rem 0;
+}
+.desk-tools .desk-icon { width: 21px; height: 21px }
+.desk-tools button[aria-pressed=true] { background: #24423e; color: var(--mint); border-color: #34544d }
+.desk-tools button[aria-pressed=true]::before { content: ""; position: absolute; inset: .6rem auto .6rem -4px; width: 3px; background: var(--mint); border-radius: 0 3px 3px 0 }
+.desk-tools button:last-child { margin-top: auto }
+.tool-menu { display: grid; gap: .5rem; grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.desk-dialog:has(.tool-menu) .dialog-actions { display: none }
+.desk-dialog .tool-menu button { justify-content: flex-start; min-height: 44px; text-align: left }
+
+.workspace {
+  --roster-width: min(var(--left, 300px), 30vw);
+  --drawer-width: min(var(--right, 370px), 39vw, calc(100% - var(--roster-width) - 392px));
+  grid-area: workspace; display: grid; min-height: 0; position: relative; min-width: 0;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: var(--roster-width) 6px minmax(0, 1fr);
+}
+.workspace.pinned { grid-template-columns: var(--roster-width) 6px minmax(0, 1fr) 6px var(--drawer-width) }
+.desk-pane {
+  min-width: 0; contain: strict; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #466464 transparent;
+  overscroll-behavior: contain; scroll-padding-top: var(--title-height);
+}
+#roster, #drawer { background: var(--wash) }
+.pane-title {
+  display: flex; gap: .2rem; align-items: center; min-height: var(--title-height); padding: .32rem .72rem;
+  background: var(--wash); border-bottom: 1px solid var(--edge); position: sticky; top: 0; z-index: 3;
+}
+.pane-title h2 { flex: 1 }
+.pane-body { padding: .8rem; display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); align-content: start }
+.pane-body > * { min-width: 0 }
+.grip { cursor: col-resize; background: linear-gradient(to right,transparent 2px,var(--edge) 2px 3px,transparent 3px); touch-action: none }
+.grip:hover, .grip:focus-visible { background: var(--brass) }
+.workspace:not(.pinned) [data-grip=right], .workspace:not(.open) #drawer { display: none }
+.workspace:not(.pinned) #drawer {
+  position: absolute; inset: 0 0 0 auto; width: min(var(--right,390px), 88%); z-index: 8;
+  border-left: 1px solid var(--edge); box-shadow: -20px 0 40px #0005;
+}
+#stage { container: stage / inline-size; background: var(--canvas); scroll-padding-top: 0 }
+.stage-main { padding: clamp(.85rem, 2.8cqi, 1.6rem); max-width: 68rem; margin-inline: auto }
+.stage-main > .stack { gap: clamp(.7rem, 2cqi, 1.1rem) }
+.session-bar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .22rem;
+  padding: .32rem clamp(.4rem, 1.8cqi, 1rem); min-height: var(--title-height);
+  border-bottom: 1px solid var(--edge); background: #112123;
+}
+.desk .session-bar select { padding: .4rem; border: 1px solid transparent; color: var(--ivory); font-weight: 600; font-size: .85rem; background: transparent }
+.desk .session-bar select:hover { background: var(--raised) }
+.session-select { max-width: min(42%, 18rem); gap: 0 }
+.scene-jump { padding-left: .25rem; border-left: 1px solid var(--edge); gap: 0 }
+.desk .scene-jump select { width: 6.8rem }
+.session-bar > button { margin-left: auto }
+.scene-head, .scene-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .4rem }
+.scene-foot { border-top: 1px solid var(--edge); padding-top: .5rem }
+.scene-fields {
+  display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .72rem;
+}
+.scene-fields label:not(:has([name=goals],[name=clues])) { grid-column: 1 / -1 }
+.scene-fields label:has([name=read]) { color: var(--brass) }
+.scene-fields label:has([name=secrets]) { color: #edaba0 }
+.desk .scene-fields textarea { padding: .57rem .7rem; border-color: #344e51; background: #102123 }
+@supports (field-sizing: content) {
+  .desk .scene-fields textarea { field-sizing: content; min-height: calc(2lh + 1.3rem); max-height: max(12rem, 38dvh) }
+  .desk .scene-fields textarea[name=notes] { min-height: calc(4lh + 1.3rem) }
+}
+.desk .scene-fields textarea:focus { border-color: var(--brass) }
+.desk .scene-fields textarea[name=read] { border-left: 3px solid #ab8959 }
+.desk .scene-fields textarea[name=secrets] { border-left: 3px solid #97645d }
+@container stage (max-width: 460px) {
+  .session-bar:has(.scene-jump) { flex-wrap: nowrap; gap: .15rem }
+  .session-bar:has(.scene-jump) .session-select { flex: 1; max-width: none }
+  .session-bar:has(.scene-jump) > button { padding-inline: .2rem }
+  .session-bar:has(.scene-jump) > button span { display: none }
+  .desk .scene-jump select { width: 6.2rem; padding-inline: .15rem }
+  .scene-head .row { gap: .2rem }
+  .scene-head > .row:first-child { flex: 1 }
+}
+@container stage (max-width: 355px) {
+  .session-bar:has(.scene-jump) .session-select [data-act=session-new] { display: none }
+  .scene-fields { grid-template-columns: minmax(0,1fr) }
+  .scene-head > .row:first-child { flex-basis: 100% }
+}
+.read-aloud { font: 500 1.17rem/1.65 var(--heading); color: var(--ivory); padding: .85rem 1.1rem; border-left: 3px solid var(--brass); background: #edbd7710; border-radius: 0 8px 8px 0 }
+.desk .secret { border-color: #79554e; border-left: 3px solid #ca8d7e }
+.desk .secret .eyebrow { color: #f3af9e }
+.desk .rule-link, .desk-dialog .rule-link {
+  display: inline; font: inherit; color: var(--brass-hi); padding: 0; background: transparent;
+  border: 0; text-decoration: underline dotted; text-underline-offset: .2em; min-height: auto;
+}
+.desk .rule-link:hover { color: var(--ivory); background: var(--raised) }
+.desk button.choice, .desk-dialog button.choice, .mention-list button.choice {
+  justify-content: space-between; gap: .55rem; width: 100%; text-align: left; padding: .66rem .75rem;
+  background: var(--panel); color: var(--ivory); min-height: 44px;
+}
+.choice > span:first-child { display: grid; min-width: 0; gap: .2rem }
+.choice strong { line-height: 1.3; font-weight: 650 }
+.choice .chip { flex-shrink: 0; max-width: 44% }
+.results { display: grid; gap: .4rem; align-content: start }
+.desk .text-link { min-height: 28px; padding: .2rem; background: transparent; color: var(--brass); border: 0 }
+.desk .divider { border: 0; margin: .2rem 0; height: 1px; background: var(--edge) }
+.inspiration { color: var(--brass) }
+#drawer:has(#find) { scroll-padding-top: calc(var(--title-height) + 3.5rem) }
+.library-search { position: sticky; top: var(--title-height); background: var(--wash); padding-block: .5rem; margin-block: -.5rem; z-index: 2 }
+#find { width: 100% }
+#library-results { gap: .2rem }
+#library-results .stack { gap: .55rem }
+#library-results .section-head { margin-top: .3rem }
+#library-results button.choice { padding: .52rem .48rem; background: none; border-color: transparent; border-bottom-color: var(--edge); border-radius: 3px }
+#library-results button.choice:hover, #library-results button.highlight { background: var(--hover); border-color: #537874 }
+#library-results button.choice.highlight { box-shadow: inset 3px 0 var(--mint) }
+.book-shortcuts { display: flex; gap: .24rem; flex-wrap: wrap }
+.book-shortcuts button { flex: 1 0 auto }
+.reference-list { display: flex; flex-wrap: wrap; gap: .3rem }
+.desk .reference-list button:not(.selected) { background: #172d30; font-weight: 500; border-color: #274145; color: #d6e3dd }
+.desk .reference-list button:is(:hover,.highlight) { border-color: var(--mint); background: #254541; color: var(--ivory) }
+.desk .roster-cards { gap: .42rem; padding: .58rem }
+.actor-list { gap: .42rem }
+.actor-list:empty { display: none }
+.desk .actor {
+  border: 1px solid var(--edge); border-radius: 8px; background: var(--panel); overflow: hidden;
+  padding: .28rem .52rem .42rem; display: grid; gap: .26rem; grid-template-columns: minmax(0,1fr);
+}
+.desk .actor.active { border-color: var(--brass); box-shadow: inset 3px 0 var(--brass); background: #233531 }
+.actor.active .actor-name { color: var(--brass-hi) }
+.actor.active input.initiative { color: var(--brass-hi); border-color: #a78a61 }
+.desk .actor.hidden-actor { border-style: dashed }
+.actor .row { gap: .3rem }
+.actor .hp-meter { height: 3px; background: var(--field); border-radius: 5px; overflow: hidden }
+.hp-meter > div { height: 100%; background: var(--mint) }
+.hp-meter.low > div { background: #ebae76 }
+.desk .actor-name {
+  min-width: 0; padding: 0; background: none; border: none; font: 600 1.03rem/1.25 var(--heading);
+  color: var(--ivory); text-align: left; justify-content: flex-start; min-height: 30px;
+}
+.desk .actor-name:hover { background: none; color: var(--brass) }
+.desk .actor input.initiative { width: 2.4rem; min-height: 31px; padding: .18rem; text-align: center; font-size: .85rem; font-weight: 700 }
+.desk .hp-open { font-variant-numeric: tabular-nums; color: var(--ivory); padding: .32rem; flex: 1 }
+.desk .actor button[data-act=hp] { min-height: 31px; padding: .22rem .35rem; font-size: .82rem; min-width: 32px; background: var(--wash); border-color: transparent }
+.desk .actor button[data-act=hp]:hover { border-color: #527670; background: var(--hover) }
+.desk .actor button[data-value=damage], .desk .actor button[data-value=heal] { font-size: 1rem }
+.desk .actor > small { font-size: .76rem; letter-spacing: .01em }
+.passive-scores { display: flex; gap: .7rem }
+.passive-scores b { color: var(--rpg-text-primary); font-weight: 600; font-variant-numeric: tabular-nums }
+.desk .turn-actions { padding: .5rem .6rem; border-bottom: 1px solid var(--edge) }
+.turn-actions .row { gap: .22rem }
+.desk .turn-actions button { flex: 1 0 auto; padding-inline: .34rem }
+.desk .actor { scroll-margin-block: .35rem; content-visibility: auto; contain-intrinsic-block-size: auto 90px }
+.desk .combat-head {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem;
+  padding-bottom: .72rem; border-bottom: 1px solid var(--edge);
+}
+.combat-name { flex: 1; min-width: 7rem; overflow-wrap: anywhere }
+.combat-buttons { flex-wrap: wrap }
+.desk :is(.phone-turn, .phone-setup) { display: none }
+@media (min-width: 741px) {
+  .desk:not(.map-focus):has(#roster [data-act=next-turn]) .map-combat [data-act=next-turn] { display: none }
+  .desk:not(:has(.map-workspace)) .order-foe { display: none }
+}
+.desk .actor-title { align-items: center; display: flex; flex-wrap: wrap; gap: .55rem }
+.desk .actor-title h3 { font-size: 1.45rem }
+.desk .actor-title button[data-act=edit-actor] { margin-left: auto }
+.drag-handle { cursor: grab; color: var(--muted); font-size: 1.25rem; line-height: 1; touch-action: none }
+.actor.drop-target { outline: 2px dashed var(--mint); outline-offset: -3px }
+.stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: .4rem }
+.stat-grid > div, .desk .stat-grid button { display: grid; gap: .2rem; justify-items: center; text-align: center; padding: .5rem .2rem; background: var(--field); border-radius: 7px; min-width: 0 }
+.stat-grid b { font-weight: 650; color: var(--ivory); font-size: 1rem }
+.stat-grid small { font-weight: 600 }
+.block-action { padding-block-start: .7rem; border-top: 1px solid var(--edge); display: grid; gap: .45rem }
+.desk .block-action .prose { font-size: .895rem; line-height: 1.5 }
+.desk .counter { display: flex; justify-content: space-between; align-items: center; gap: .45rem }
+.counter .row { flex: none }
+.desk .counter b { white-space: nowrap; font-variant-numeric: tabular-nums }
+@container stage (min-width: 480px) {
+  .stat-grid:has(> :nth-child(6)) { grid-template-columns: repeat(6, minmax(0, 1fr)) }
+}
+.desk-foot {
+  grid-area: foot; z-index: 9; border: 0; border-top: 1px solid var(--edge);
+  padding: .4rem .75rem max(.4rem, env(safe-area-inset-bottom)); gap: .55rem;
+}
+.desk-foot form { display: flex; gap: .3rem; min-width: 0 }
+#roll-form { flex: none }
+#roll-form input { width: 8rem }
+#roll-form select { width: 7.2rem; font-size: .85rem }
+#jot-form { flex: 1; max-width: 29rem }
+#jot-form input { flex: 1 }
+#latest-roll {
+  justify-content: flex-start; flex: 1; min-width: 0; color: var(--brass); background: var(--field);
+  text-align: left; gap: .55rem; padding-block: .22rem;
+}
+#latest-roll b { font-size: 1.14rem; font-variant-numeric: tabular-nums }
+#latest-roll b + span { color: var(--muted); font-weight: 500 }
+#dice-tools { gap: .22rem; flex: none }
+#dice-tools [data-act=jot] { display: none }
+.desk-dialog {
+  padding: 0; background: var(--wash); color: var(--ivory);
+  max-height: 90dvh; width: min(96vw, 34rem); border: 1px solid #52706f;
+  border-radius: 14px; box-shadow: 0 25px 90px #0009; scrollbar-width: thin;
+}
+.desk-dialog.wide { width: min(96vw, 54rem) }
+.desk-dialog::backdrop { background: #030d10bd; backdrop-filter: blur(3px) }
+.dialog-head, .dialog-actions { padding: .58rem .94rem; display: flex; align-items: center; gap: .55rem; background: var(--surface); z-index: 1; position: sticky }
+.dialog-head { top: 0; justify-content: space-between; border-bottom: 1px solid var(--edge) }
+.dialog-actions { bottom: 0; justify-content: flex-end; border-top: 1px solid var(--edge); flex-wrap: wrap }
+.dialog-body { padding: 1rem; gap: .82rem }
+.hp-entry { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: .65rem }
+.hp-presets button { flex: 1 }
+#hp-preview { display: flex; flex-wrap: wrap; align-items: baseline; gap: .18rem .7rem; color: var(--muted); font-variant-numeric: tabular-nums }
+#hp-preview strong { color: var(--ivory); font-size: 1.04rem }
+.damage-options { border-top: 1px solid var(--edge); padding-top: .65rem }
+.desk-dialog:has(.hp-form) { width: min(96vw, 26rem) }
+.desk-dialog .hp-form .field-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+@media (max-height: 500px) {
+  .desk-dialog { max-height: calc(100dvh - .85rem) }
+  .desk-dialog :is(.dialog-actions, .dialog-head) { padding-block: .32rem }
+  .desk-dialog .dialog-body { padding-block: .64rem }
+  .desk-dialog:has(.hp-form) { width: min(96vw, 36rem) }
+  .hp-form { gap: .5rem }
+}
+@media (max-height: 500px) and (min-width: 580px) {
+  .hp-form { grid-template-columns: 1fr 1fr; gap: .5rem 1rem }
+  .hp-entry, .hp-presets { grid-column: 1 }
+  .damage-options, .temp-hint { grid-column: 2; grid-row: 2 / 4; border: none; padding-top: 0 }
+  #hp-preview { grid-column: 1 / -1 }
+}
+.dialog-error { color: var(--alert); margin-right: auto; max-width: 100% }
+.desk-toast, .mention-list { position: fixed; z-index: 50; color: var(--ivory); border-radius: 9px; background: var(--raised); border: 1px solid #4a6867; box-shadow: 0 8px 32px #0006 }
+.desk-toast { bottom: 4rem; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(34rem, 94vw); padding: .6rem .95rem; font-size: .87rem; pointer-events: none }
+.mention-list { padding: .35rem; width: min(22rem, 92vw); max-height: 16rem; overflow: auto }
+.mention-list button.choice.selected { background: #365653 }
+.portrait { max-width: 100%; max-height: 18rem; border-radius: 8px; object-fit: contain; margin-inline: auto; display: block }
+.desk .table-display { min-height: 11rem; border-radius: 8px; border: 1px solid var(--edge); padding: .8rem; font-size: .72rem; max-height: 55vh; align-items: start }
+.desk .public-card img { max-height: 18rem }
+.dialog-actions .dialog-error:empty { display: none }
+.dialog-error:not(:empty) { flex-basis: 100%; overflow-wrap: anywhere }
+.desk:has(.map-workspace):not(.map-focus) ~ .desk-toast { bottom: calc(7rem + env(safe-area-inset-bottom)) }
+.desk-dialog form[aria-busy=true] button { opacity: .6; pointer-events: none }
+.inline-table { width: 100%; border-collapse: collapse; font-size: .85rem }
+.inline-table :is(th,td) { text-align: left; border-bottom: 1px solid var(--edge); padding: .4rem .35rem; vertical-align: top; overflow-wrap: anywhere }
+.inline-table th { color: var(--brass) }
+.scroll-table { overflow: auto; max-width: 100% }
+
+/* Fit to the space left by the actual controls, even after a panel resize. */
+#stage:has(.map-workspace) { container-type: size; overflow: hidden }
+.map-workspace {
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr); height: 100%; background: #081518;
+}
+.map-bar, .map-actions, .map-controls { display: flex; align-items: center; gap: .32rem; min-width: 0 }
+.map-bar, .map-controls { background: var(--wash); padding: .35rem .55rem }
+.map-bar { border-bottom: 1px solid var(--edge) }
+.desk .map-bar .map-title {
+  justify-content: flex-start; color: var(--ivory); font: 600 1.06rem/1.2 var(--heading);
+  padding: .35rem; min-width: 0; flex: 1;
+}
+.map-bar select { width: 8rem }
+.desk .map-actions select { padding-inline: .4rem; font-size: .85rem }
+.map-bar select[data-change=brush] { width: 5rem }
+.desk .map-share { white-space: nowrap; font-size: .82rem }
+.desk .map-actions button { white-space: nowrap }
+.map-scroll { position: relative; overflow: hidden; touch-action: none; user-select: none; cursor: grab; min-height: 0 }
+.map-scroll:focus-visible { outline-offset: -2px }
+.desk .map-actions select[data-change=map-tool].editing { border-color: var(--brass); color: var(--brass-hi) }
+.map-loading { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: .65rem; padding: .75rem; text-align: center; cursor: auto }
+#battle-map {
+  display: block; position: absolute; inset: 0 auto auto 0; max-width: none; max-height: none;
+  transform-origin: 0 0; cursor: crosshair;
+}
+.map-scroll[data-tool=pan] canvas, .map-scroll.pan canvas { cursor: grab }
+.map-scroll.dragging, .map-scroll.dragging canvas { cursor: grabbing }
+.map-controls { justify-content: space-between; border-top: 1px solid var(--edge) }
+.map-meta { min-width: 0; display: flex; gap: .7rem; align-items: center }
+#map-distance { color: var(--brass); font-variant-numeric: tabular-nums; white-space: nowrap }
+.zoom-controls { gap: .25rem }
+.zoom-controls button { min-width: 2.3rem; font-size: 1rem; padding: .35rem }
+.zoom-controls button[data-id=fit] { font-size: .85rem; padding-inline: .68rem }
+.map-percent { min-width: 3.3em; text-align: center; font-variant-numeric: tabular-nums; font-size: .85rem }
+.map-combat button { white-space: nowrap }
+.desk.map-focus { display: block }
+#desk.map-focus > :not(.workspace), .desk.map-focus .workspace > :not(#stage) { display: none }
+.desk.map-focus .workspace, .desk.map-focus #stage { display: block; height: 100%; width: 100% }
+.desk.map-focus .map-controls { padding-bottom: max(.35rem, env(safe-area-inset-bottom)) }
+@container stage (max-width: 555px) {
+  .map-bar { flex-wrap: wrap; padding: .28rem .4rem; gap: .18rem }
+  .map-actions { order: 1; width: 100% }
+  .map-actions select[data-change=map-tool] { flex: 1; max-width: 16rem }
+  .map-actions button[data-act=open-map] { margin-left: auto }
+  .map-meta:has(#map-distance:not(:empty)) small { display: none }
+}
+@container stage (max-width: 525px) {
+  .map-controls:has(.map-combat) .map-meta { display: none }
+  .map-workspace:has(.map-combat) .map-meta:has(#map-distance:not(:empty)) {
+    position: absolute; bottom: 3.5rem; display: block; background: #0c1719e6; border-radius: 5px; padding: .25rem .5rem; pointer-events: none;
+  }
+}
+@container stage (max-width: 375px) {
+  .map-controls { padding-inline: .25rem }
+  .map-bar .map-actions { gap: .12rem }
+  .desk .map-actions select { padding-inline: .14rem; font-size: .81rem }
+  .desk .map-actions select[data-change=brush] { width: 4rem }
+  .desk .map-actions:has([data-change=brush]:not([hidden])) [data-act=token-edit] { display: none }
+  .map-meta small { font-size: .74rem }
+  .map-combat, .zoom-controls { gap: .12rem }
+  .desk .map-combat button { padding-inline: .32rem; font-size: .78rem }
+  .zoom-controls button { min-width: 2rem }
+}
+@container stage (max-height: 320px) {
+  .map-bar, .map-controls { padding-block: .1rem }
+}
+@container stage ((min-width: 556px) and (max-width: 675px)) or ((max-height: 320px) and (min-width: 510px)) {
+  .map-bar { flex-wrap: nowrap }
+  .map-actions { order: 0; width: auto }
+  .map-actions select[data-change=map-tool] { flex: none; width: 7.25rem }
+  .map-actions:has([data-change=brush]:not([hidden])) [data-act=token-edit] { display: none }
+}
+
+@media (max-width: 1300px) {
+  .desk-head { gap: .45rem; padding-inline: .65rem }
+  .desk .segments button { padding-inline: .64rem }
+  .desk .campaign-home { max-width: 18vw }
+  .desk-foot { gap: .38rem; padding-inline: .55rem }
+  #roll-form input { width: 6.5rem }
+  #dice-tools .optional { display: none }
+}
+@media (max-width: 1120px) {
+  .workspace, .workspace.pinned { --roster-width: min(var(--left,300px), 32vw); grid-template-columns: var(--roster-width) 6px minmax(0,1fr) }
+  .workspace [data-grip=right], #drawer [data-act=pin] { display: none }
+  .workspace #drawer { position: absolute; inset: 0 0 0 auto; width: min(var(--right,400px), 82vw); z-index: 8; border-left: 1px solid var(--edge); box-shadow: -20px 0 40px #0006 }
+  .desk .search-launch span, .desk .search-launch kbd, #edit-tools [data-act=history] { display: none }
+  .desk button.search-launch { flex: none; justify-content: center; padding: .4rem; margin: 0 0 0 auto }
+  .desk .account-menu { max-width: 10vw }
+  .desk .account-menu summary { padding-block: .2rem }
+  .desk .account-menu summary span, .desk .account-menu summary svg { display: none }
+  .desk .account-menu summary::before {
+    content: attr(data-initial); display: grid; place-items: center; border: 1px solid #56716c;
+    color: var(--ivory); background: #27403e; font-weight: 650; border-radius: 50%; width: 30px; height: 30px;
+  }
+  #jot-form { max-width: 15rem }
+}
+@media (max-width: 980px) {
+  .desk-head { padding: .22rem .55rem; gap: .35rem }
+  .desk .campaign-home { max-width: 20vw }
+  .desk .segments button { padding-inline: .52rem }
+  .desk .sync-state:not(.attention) { font-size: 0; min-width: 1.6rem; gap: 0 }
+  #display-controls .display-state { min-width: 2.25rem }
+  .display-state span, #edit-tools [data-act=redo], #jot-form, .visibility span { display: none }
+  .display-state.live span, .visibility.selected span { display: inline }
+  #dice-tools [data-act=jot] { display: inline-flex }
+  .desk .roster-cards { padding: .45rem }
+}
+@media (max-height: 580px) and (min-width: 741px) {
+  .desk-tools { padding-block: .16rem; gap: 0 }
+  .desk-tools button { min-height: 42px; gap: .12rem; font-size: .7rem; padding: .08rem }
+  .desk-tools .desk-icon { width: 16px; height: 16px }
+  .desk-tools button:last-child { margin-top: 0 }
+}
+@media (max-height: 504px) and (min-width: 741px) {
+  .desk { --rail: 0px }
+  .desk-tools { display: none }
+  .desk .compact-tools { display: inline-flex }
+  .workspace { --roster-width: min(27vw, var(--left, 300px)) }
+}
+@media (max-width: 740px) {
+  .desk { grid-template: "head" auto "tabs" auto "workspace" minmax(0, 1fr) "foot" auto / minmax(0, 1fr) }
+  .desk .campaign-home { max-width: none; gap: .4rem }
+  .desk .campaign-home img { width: 24px }
+  .desk .campaign-home strong { font-size: 1rem }
+  .desk .campaign-home small { display: none }
+  .desk .account-menu { max-width: 16vw; flex-shrink: 0 }
+  .desk .account-menu summary { padding-inline: .16rem; gap: .1rem; min-height: 40px }
+  #modes, #tool-links, #edit-tools { display: none }
+  #phone-tabs {
+    grid-area: tabs; display: flex; align-items: center; padding: .18rem .4rem; gap: .24rem;
+    background: var(--wash); border-bottom: 1px solid var(--edge);
+  }
+  .desk #phone-mode { width: 5.6rem; font-size: .86rem; font-weight: 650; padding-inline: .3rem; color: var(--brass-hi); background: transparent; border-color: transparent }
+  #phone-tabs .segments { flex: 1; min-width: 0; padding: 0; border: none }
+  #phone-tabs button { padding: .35rem; font-size: .82rem; min-height: 38px }
+  #phone-tabs .segments button { display: block; flex: 1; min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap }
+  .desk .workspace { display: block; min-height: 0 }
+  .workspace .grip, .desk .workspace .desk-pane { display: none }
+  .desk[data-tab=stage] #stage, .desk[data-tab=party] #roster, .desk[data-tab=tools] #drawer {
+    display: block; height: 100%; width: 100%; position: static; box-shadow: none; border: none;
+  }
+  .desk .stage-main, .desk .pane-body { padding: .75rem }
+  .desk :is(.phone-turn, .phone-setup) { display: inline-flex }
+  .desk .combat-buttons { flex: 1 0 100%; gap: .25rem }
+  .desk .combat-buttons button { flex: 1; white-space: nowrap; padding-inline: .35rem }
+  .desk-foot { gap: .25rem; padding: .3rem .4rem max(.3rem,env(safe-area-inset-bottom)) }
+  #roll-form { flex: 1; gap: .22rem }
+  #roll-form input { flex: 1; width: auto; padding: .35rem }
+  #roll-form select { width: 5.3rem; padding-inline: .25rem }
+  #roll-form button, #dice-tools button { padding-inline: .42rem }
+  #dice-tools { gap: 0 }
+  #dice-tools .icon-button, #dice-tools .visibility { min-width: 35px; padding-inline: .32rem }
+  #dice-tools .visibility.selected svg { display: none }
+  #dice-tools .visibility.selected { font-size: .78rem; padding-inline: .25rem }
+  #latest-roll { flex: none; min-width: 40px; padding-inline: .35rem; justify-content: center }
+  #latest-roll span { display: none }
+  .desk :is(input:not([type=checkbox]), textarea), .desk-dialog :is(input:not([type=checkbox]), textarea, select) { font-size: 1rem }
+}
+/* One navigation row in short landscape windows leaves more room for play. */
+@media (min-width: 560px) and (max-width: 740px) and (max-height: 480px) {
+  .desk { grid-template: "head tabs" auto "workspace workspace" minmax(0,1fr) "foot foot" auto / minmax(0,1fr) max(19.5rem, 52%) }
+  .desk-head { gap: .25rem; padding-inline: .4rem }
+  .desk .campaign-home { flex: 1 }
+  .desk-head:has(.attention) .campaign-home div { display: none }
+  .desk-head:has(.attention) .display-state span { display: none }
+  .desk .sync-state.attention { min-width: 2rem; max-width: 5rem; font-size: .72rem }
+  .desk .desk-foot { padding-block: .15rem max(.15rem, env(safe-area-inset-bottom)) }
+  .desk #phone-tabs .segments button { padding-inline: .2rem }
+  #phone-tabs { padding-inline: .22rem; gap: .15rem }
+}
+@media (min-width: 560px) and (max-width: 625px) and (max-height: 480px) {
+  .desk .campaign-home div, #display-controls .display-state:not(.live) { display: none }
+  .desk .desk-head { gap: .08rem }
+}
+@media (max-width: 400px) {
+  .desk .account-menu summary { gap: 0 }
+  .desk-head { gap: .18rem; padding-inline: .4rem }
+  .desk .sync-state.attention { min-width: 2rem; font-size: .7rem }
+  .desk .scene-head button.small { padding-inline: .42rem }
+  #phone-tabs { gap: .16rem }
+  .desk-dialog { max-width: calc(100vw - 1rem) }
+  .desk-dialog .dialog-body { padding: .78rem }
+  .desk-dialog .tool-menu { gap: .4rem }
+  .desk-dialog .tool-menu button { padding-inline: .44rem; font-size: .81rem; gap: .32rem }
+}
+@media (max-width: 365px) {
+  #roll-form select { width: 4.95rem; font-size: .78rem }
+  #dice-tools [data-act=jot] { display: none }
+  #display-controls .display-state:not(.live) { display: none }
+  .desk #phone-tabs .segments button { padding-inline: .12rem; font-size: .77rem }
+  #phone-tabs, .desk-foot { padding-inline: .24rem }
+  .desk .dialog-actions { gap: .4rem; padding-inline: .6rem }
+}
+@media (pointer: coarse) {
+  :is(.desk,.desk-dialog) button:not(.rule-link,.actor-name,.text-link), .desk .segments button { min-height: 40px }
+  .desk .desk-foot button, #phone-tabs button { min-height: 40px }
+  .desk .actor button[data-act=hp] { min-height: 38px; min-width: 38px }
+  .desk .pane-title { padding-block: .18rem }
+}

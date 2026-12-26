@@ -805,16 +805,25 @@ export class Character {
     }
     const add = (stat, value, source) => stat.add(new TracedModifier({ value }).addSource(source).addCondition(condition));
     const worn = this.equipment.filter(e => e.equipped && e.quantity > 0).map(e => e.item);
-    const armor = worn.find(i => ["LA", "MA", "HA"].includes(i.type?.split("|")[0]) && i.ac);
+    const shell = this.race?.sourceName === "Tortle" && this.features.some(f => f.name === "Natural Armor" && f.active);
+    const armor = shell ? undefined : worn.find(i => ["LA", "MA", "HA"].includes(i.type?.split("|")[0]) && i.ac);
     const shield = worn.find(i => i.type?.split("|")[0] === "S");
     const kind = armor?.type.split("|")[0];
     const dex = this.abilityScores.getModifier("dexterity");
     const feature = name => this.features.find(f => f.name === name && f.active && f.source);
+    // Compare alternative formulas as offsets from the default 10 + DEX.
+    const natural = feature("Natural Armor");
+    const naturalBonus = natural && {
+      Lizardfolk: 3, Locathah: 2, Loxodon: 2 + this.abilityScores.getModifier("constitution") - dex,
+      Tortle: 7 - dex,
+    }[natural.source.sourceName];
     if (armor) {
       const source = SourceReference.item(armor.name, armor.source);
       const cap = feature("Medium Armor Master") ? 3 : 2;
       const allowed = kind === "HA" ? 0 : kind === "MA" ? Math.min(cap, dex) : dex;
-      add(this.armorClass, Number(armor.ac) - 10 + allowed - dex, source);
+      const wornBonus = Number(armor.ac) - 10 + allowed - dex;
+      if (naturalBonus > wornBonus) add(this.armorClass, naturalBonus, natural.source);
+      else add(this.armorClass, wornBonus, source);
       if (Number(armor.strength) > this.abilityScores.getTotal("strength") &&
           !(this.race?.sourceId === "Dwarf|PHB" && !this.revised)) add(this.speed, -10, source);
       const defense = feature("Defense");
@@ -825,6 +834,11 @@ export class Character {
       const dancer = defense?.source.sourceId.includes("|Bard|");
       const draconic = feature("Draconic Resilience");
       const options = [];
+      if (naturalBonus != null) options.push([naturalBonus, natural.source]);
+      for (const [name, bonus] of [["Armored Casing", 3], ["Chameleon Carapace", 3], ["Grit", 1]]) {
+        const trait = feature(name);
+        if (trait?.source.category === "race") options.push([bonus, trait.source]);
+      }
       if (this.sidekick?.naturalArmor) options.push([this.sidekick.naturalArmor, this.race]);
       if (defense && !((monk || dancer) && shield)) options.push([this.abilityScores.getModifier(monk ? "wisdom" : dancer ? "charisma" : "constitution"), defense.source]);
       if (draconic) options.push([draconic.source.sourceId.endsWith("|XPHB") ? this.abilityScores.getModifier("charisma") : 3, draconic.source]);
@@ -832,7 +846,7 @@ export class Character {
         category: SOURCE_CATEGORIES.SPECIAL, sourceName: "Mage Armor", sourceId: "Mage Armor|spell",
       })]);
       const best = options.sort(([a],[b]) => b - a)[0];
-      if (best && (best[0] > 0 || this.sidekick && best[1] === this.race)) add(this.armorClass, ...best);
+      if (best && (best[0] > 0 || shell || this.sidekick && best[1] === this.race)) add(this.armorClass, ...best);
       const movement = feature("Unarmored Movement");
       if (!shield && movement) {
         const level = this.getClassLevel("Monk");

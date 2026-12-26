@@ -19,7 +19,9 @@ const groupNames = { "holy symbol": "focusSpellcastingHoly", "druidic focus": "f
   "arcane focus": "focusSpellcastingArcane", "musical instrument": "instrumentMusical", "gaming set": "setGaming" };
 const allowed = (loader, slot) => gearPool(loader, slot.types, slot.revised)
   .filter(i => !slot.only || slot.only.includes(i.name));
-const poolInfo = (loader, slot) => allowed(loader, slot).map(info);
+const trainingName = item => item.name === "Playing Cards" ? "playing card set" : item.name.toLowerCase();
+const poolInfo = (loader, slot) => allowed(loader, slot).map(item =>
+  slot.matching ? { ...info(item), training: trainingName(item) } : info(item));
 
 function describe(loader, raw, slots) {
   const entry = typeof raw === "string" ? { item: raw } : raw;
@@ -84,7 +86,7 @@ function concrete(loader, char, slot, value) {
   if (!value && pool.length === 1) value = reference(pool[0]);
   if (!value) return;
   const item = pool.find(i => reference(i) === value);
-  if (item && slot.matching && !char.proficiencies.tools.includes(item.name.toLowerCase()))
+  if (item && slot.matching && !char.proficiencies.tools.includes(trainingName(item)))
     invalid("Choose a gaming set matching your selected proficiency.");
   if (!item) invalid("Choose a valid " + slot.name + " from the offered items.");
   const { owner, source, category } = slot;

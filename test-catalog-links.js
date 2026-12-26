@@ -48,6 +48,17 @@ assert.deepEqual(legacy.links.find(group => group.type === "background").refs.ma
 console.log(checked.size, "distinct catalog references opened with their original printings.");
 
 const weapon = (name, source = "PHB") => lookup({ type: "item", name, source }).description;
+assert.match(weapon("Chain Mail", "XPHB"), /Heavy Armor · AC 16 · Strength 13 · Disadvantage on Stealth/);
+assert.match(weapon("Leather Armor", "XPHB"), /AC 11 \+ Dex modifier/);
+assert.match(weapon("Half Plate Armor", "XPHB"), /AC 15 \+ Dex modifier \(max 2\)/);
+assert.match(weapon("Shield", "XPHB"), /\+2 AC/);
+assert.match(weapon("Chain Mail"), /interlocking metal rings/);
+assert.match(weapon("Lute"), /pear-shaped body.*\n\nInstrument rules \(PHB\)\n.*proficiency bonus/);
+assert.match(weapon("Lute", "XPHB"), /pear-shaped body.*\n\nInstrument rules \(XPHB\)\nAbility:/);
+assert.doesNotMatch(weapon("Lute"), /Utilize:/);
+assert.match(weapon("Wand", "XPHB"), /Arcane Focus/);
+assert.match(weapon("Arrows (20)"), /Ammunition/);
+assert.match(weapon("Signet Ring"), /wax/);
 const shortsword = weapon("Shortsword");
 assert.match(shortsword, /Martial melee weapon · 1d6 piercing damage/);
 assert.match(shortsword, /Finesse\n.*Strength or Dexterity/);

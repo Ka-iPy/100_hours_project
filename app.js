@@ -19,6 +19,7 @@ export async function createApp({ authorize, configure }) {
   app.use("/utils", express.static(directory("utils")));
   app.use(express.urlencoded({ extended: true, limit: "256kb" }));
   app.use("/character/:id", express.json({ limit: "8mb" }));
+  app.use("/campaigns/:id/screen/state", express.json({ limit: "6mb" }));
   app.use(express.json({ limit: "256kb" }));
   configure(app);
   await loader.loadAll();

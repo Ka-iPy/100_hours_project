@@ -23,13 +23,13 @@ export async function startVault(directory) {
       }
       // Keep private pages out of the history cache after a player switch.
       if (req.accepts("html")) res.set("Cache-Control", "no-store");
-      res.set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
+      res.set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
       res.locals.mobile = true;
       req.headers["x-vault-window"] = windowId;
       profiles.authorize(req, res, next);
     },
     configure(app) {
-      app.post("/profiles", (_req, res) => {
+      app.post(["/profiles", "/logout"], (_req, res) => {
         switchPlayer(null);
         res.redirect(303, "/");
       });

@@ -1,0 +1,31 @@
+<details class="account-menu" id="account-menu">
+  <summary aria-label="Account for <%= username %>" title="<%= username %>" data-initial="<%= Array.from(username || 'DM')[0].toUpperCase() %>">
+    <span><%= username %></span>
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="m3 6 5 5 5-5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+  </summary>
+  <div class="account-options">
+    <form method="post" action="/switch-profile">
+      <button name="role" value="<%= isDM ? 'player' : 'dm' %>">Switch to <%= isDM ? 'Player' : 'DM' %></button>
+    </form>
+    <form method="post" action="/logout"><button>Log out</button></form>
+  </div>
+</details>
+<script>
+  (() => {
+    const menu = document.getElementById('account-menu');
+    function closeOutside(event) {
+      if (!menu.contains(event.target)) menu.open = false;
+    }
+    document.addEventListener('click', closeOutside);
+    document.addEventListener('focusin', closeOutside);
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && menu.open) {
+        event.preventDefault();
+        menu.open = false;
+        menu.querySelector('summary').focus();
+      }
+    });
+  })();
+</script>

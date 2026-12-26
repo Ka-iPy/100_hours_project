@@ -570,14 +570,39 @@ form:not(.editing) #character-moniker:placeholder-shown { display: none !importa
 }
 .rpg-tab-btn { transition: none; }
 .rpg-tooltip-trigger { color: #e2cfad; text-decoration: underline dotted #a89572; text-underline-offset: 4px; text-align: left; overflow-wrap: anywhere; }
-#reference { width: min(580px,94vw); max-height: 80dvh; padding: 20px; background: var(--panel-bg); color: var(--sheet-text); border: 1px solid var(--panel-border-solid); border-radius: 8px; }
+#reference {
+  width: min(600px, 95vw); max-height: 86dvh; padding: 0; overflow: hidden;
+  background: var(--panel-bg); color: var(--sheet-text); border: 1px solid var(--panel-border-solid); border-radius: 10px;
+}
+#reference[open] { display: flex; flex-direction: column; }
 #reference::backdrop { background: #05090dbd; }
-#reference form { float: right; margin-left: 10px; color: #e9bf7e; }
-.rpg-tooltip-title { font: 26px var(--heading); }
-.rpg-tooltip-meta { color: #bfccd7; margin: 10px 0; }
-.rpg-tooltip-desc { margin-top: 14px; overflow-wrap: anywhere; }
+#reference form {
+  display: flex; align-items: center; gap: .55rem; flex: none; padding: .42rem .6rem .42rem 1rem;
+  max-height: 32dvh; overflow-y: auto;
+  border-bottom: 1px solid var(--panel-border); background: var(--panel-bg); color: var(--accent-color);
+}
+#reference form button, .rpg-tooltip-links button {
+  font-weight: 600; flex: none; border-radius: 6px; min-height: 40px; padding: .4rem .55rem;
+}
+#reference form button:hover, .rpg-tooltip-links button:hover { background: var(--card-bg); color: var(--ivory); }
+.rpg-tooltip-title {
+  flex: 1; min-width: 0; overflow-wrap: anywhere; margin: 0;
+  color: var(--ivory); font: 600 clamp(1.16rem, 5.5vw, 1.5rem)/1.22 var(--heading);
+}
+#rpg-tooltip { padding: .85rem 1rem 1rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.rpg-tooltip-meta { color: #bfccd7; font-size: .9rem; margin-bottom: .7rem; overflow-wrap: anywhere; }
+.rpg-tooltip-desc { overflow-wrap: anywhere; }
 .rpg-tooltip-desc > .md-p { margin: 0 0 12px; }
-.rpg-tooltip-links { border-top: 1px solid var(--panel-border-solid); padding-top: 10px; }
+.rpg-tooltip-desc.weapon-details > .md-p:first-child {
+  color: var(--mint); font-weight: 600; padding: .48rem .65rem;
+  background: var(--field); border-left: 3px solid currentColor; border-radius: 4px;
+}
+.rpg-tooltip-desc strong { color: var(--ivory); }
+.rpg-tooltip-links {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; color: var(--muted);
+  border-top: 1px solid var(--panel-border-solid); padding-top: .7rem;
+}
+.rpg-tooltip-links button { text-decoration: none; max-width: 100%; border: 1px solid var(--panel-border); }
 
 @media (max-width: 374px) {
   .hall-link img { display: none }

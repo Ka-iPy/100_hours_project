@@ -1,5 +1,5 @@
 import loader from "../data/loader.js";
-import { catalogLinks, linkedPrinting, weaponRules } from "../utils/catalog_links.js";
+import { catalogLinks, linkedPrinting } from "../utils/catalog_links.js";
 import { sidekickOptions } from "../models/rules/SidekickCatalog.js";
 import { spellQuery } from "../models/rules/AdditionalSpells.js";
 import { classList, spellClasses } from "../models/rules/SpellCatalog.js";
@@ -7,6 +7,7 @@ import SpellListResolver from "../models/SpellListResolver.js";
 import { gearDisplay, gearPlan } from "../models/rules/StartingGear.js";
 import { revisedPublication } from "../models/rules/Publications.js";
 import { formatEntries, grantedFeatures } from "../utils/featureSelectability.js";
+import { itemDescription } from "../utils/item_description.js";
 import { Parser, Tags } from "../utils/parser.js";
 
 const validCollections = [
@@ -313,34 +314,6 @@ export function getStartingEquipment(req, res) {
   return res.json(gearDisplay(loader, gearPlan(loader, cls, bg ? [bg] : [])));
 }
 
-// Most mundane weapons store their rules in fields and shared property
-// records. Keep unique item text alongside those rules for magic weapons.
-function weaponDescription(item, text) {
-  const kind = item.type?.split("|")[0];
-  if (kind !== "M" && kind !== "R") return text;
-  const category = item.weaponCategory ? item.weaponCategory + " " : "";
-  const label = category + (kind === "M" ? "melee weapon" : "ranged weapon");
-  const stats = [label[0].toUpperCase() + label.slice(1)];
-  if (item.dmg1) {
-    const damage = Parser.dmgTypeToFull(item.dmgType)?.toLowerCase();
-    const dice = item.dmg2 ? item.dmg1 + " (" + item.dmg2 + " with two hands)" : item.dmg1;
-    stats.push([dice, damage, "damage"].filter(Boolean).join(" "));
-  }
-  if (item.range) stats.push("Range " + item.range + " ft.");
-  if (item.reload) stats.push("Reload after " + item.reload + " shots");
-
-  const paragraphs = [stats.join(" · "), text || item.detail];
-  for (const { type, rule, note } of weaponRules(item)) {
-    const body = formatEntries(rule.entries);
-    if (!body) continue;
-    const title = (type === "itemmastery" ? "Mastery · " : "") + rule.name;
-    const prefix = rule.name + "\n";
-    const description = body.startsWith(prefix) ? body.slice(prefix.length) : body;
-    paragraphs.push(title + (note ? " (" + note + ")" : "") + "\n" + description);
-  }
-  return paragraphs.filter(Boolean).join("\n\n");
-}
-
 export function lookupEntity(req, res) {
   const { type, name, source, hash } = req.query;
   if (typeof type !== "string" || typeof name !== "string" || !name.trim() ||
@@ -419,7 +392,7 @@ export function lookupEntity(req, res) {
   };
 
   response.description = formatEntries([data.entries, data.entriesHigherLevel]);
-  if (type.toLowerCase() === "item") response.description = weaponDescription(data, response.description);
+  if (type.toLowerCase() === "item") response.description = itemDescription(data, response.description);
   const links = catalogLinks(data);
   if (links.length) response.links = links;
 

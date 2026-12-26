@@ -60,18 +60,25 @@ for (const background of loader.getBackgrounds()) {
   assert.ok(backgroundSummary(background, feats), background.name);
 }
 
-async function preview(body) {
+async function preview(body, expectedStatus = 200) {
   let result;
+  let status = 200;
   await controller.previewCharacter({ body, session: { user: { id: "test" } } }, {
-    status(code) { assert.equal(code, 200); return this; },
+    status(code) { status = code; return this; },
     json(response) { result = response; },
   });
+  assert.equal(status, expectedStatus);
   return result;
 }
 const fighter = {
   name: "Test", race: "Human", raceSource: "PHB", className: "Fighter", classSource: "PHB",
   level: 20, background: "Soldier", backgroundSource: "PHB", ruleset: "2014",
 };
+for (const race of loader.getRaces().filter(row => row.traitTags?.includes("NPC Race"))) {
+  await preview({ ...fighter, race: race.name, raceSource: race.source }, 400);
+}
+await preview({ ...fighter, race: "Goblin", raceSource: "VGM" });
+await preview({ ...fighter, race: "Aasimar", raceSource: "DMG" });
 const highLevel = await preview(fighter);
 assert.equal(highLevel.choices.filter(c => c.availableOptions.some(o => o.name === "Tough")).length, 7);
 assert.ok(highLevel.locked.some(f => f.name === "Adept of the Black Robes" && f.reason));

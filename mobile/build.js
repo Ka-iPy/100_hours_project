@@ -13,8 +13,10 @@ mkdirSync(node, { recursive: true });
 const copy = (source, dest) => cpSync(join(root, source), dest, { recursive: true });
 for (const file of [
   "app.js", "models", "utils", "views", "public", "routes/mainRoutes.js", "routes/apiRoutes.js",
-  "controllers/mainController.js", "controllers/characterController.js", "controllers/apiController.js",
+  "controllers/mainController.js", "controllers/characterController.js", "controllers/apiController.js", "controllers/campaignController.js",
+  "controllers/screenController.js", "routes/screenRoutes.js",
   "data/loader.js", "data/class", "data/spells", "data/bestiary",
+  "data/book/book-phb.json", "data/book/book-dmg.json", "data/book/book-xscreen.json",
 ]) copy("../" + file, join(node, file));
 for (const file of readdirSync(join(root, "../data"))) {
   if (file.endsWith(".json") && file !== "users.json") copy("../data/" + file, join(node, "data", file));

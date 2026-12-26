@@ -36,10 +36,11 @@ export async function login(req, res, next) {
     req.flash("error", "Invalid username or password");
     return res.redirect("/login");
   }
+  const destination = req.session.openCampaigns ? "/hall#party" : "/hall";
   req.session.regenerate((error) => {
     if (error) return next(error);
-    req.session.user = { id: user.id, username: user.username };
-    req.session.save((err) => err ? next(err) : res.redirect("/hall"));
+    req.session.user = { id: user.id, username: user.username, role: "player" };
+    req.session.save((err) => err ? next(err) : res.redirect(destination));
   });
 }
 

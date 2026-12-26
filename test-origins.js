@@ -25,6 +25,43 @@ const overrides = build("Tiefling", "PHB", { subrace: "Dispater", subraceSource:
 assert.equal(overrides.abilityScores.getTotal("strength"), 10);
 assert.equal(overrides.abilityScores.getTotal("charisma"), 12);
 assert.equal(overrides.abilityScores.getTotal("intelligence"), 10);
+assert.deepEqual(Object.keys(overrides.spellbooks), ["Dispater"]);
+assert.deepEqual(Object.keys(build("Tiefling", "PHB", { subrace: "Variant; Winged", subraceSource: "SCAG" }).spellbooks), []);
+assert.deepEqual(Object.keys(build("Tiefling", "PHB", { subrace: "Variant; Infernal Legacy", subraceSource: "SCAG" }).spellbooks), ["Tiefling"]);
+const marked = build("Half-Orc", "PHB", { subrace: "Variant; Mark of Finding", subraceSource: "ERLW" });
+assert.ok(!marked.proficiencies.skills.intimidation?.proficient);
+assert.deepEqual(traits(build("Vampire", "PSZ", { subrace: "Ixalan", subraceSource: "PSX" }), "climb"), []);
+assert.deepEqual(traits(build("Verdan", "AI"), "size"), ["S"]);
+assert.deepEqual(traits(build("Verdan", "AI", { classes: [{ name: "Fighter", source: "PHB", level: 5 }] }), "size"), ["M"]);
+const vizier = build("Human", "PHB", { backgrounds: [{ name: "Vizier", source: "PSA" }] });
+const toolGroups = vizier.featureChoices.filter(c => c.featureName.startsWith("Tools"));
+assert.equal(toolGroups.length, 2);
+assert.ok(toolGroups[0].availableOptions.some(o => o.name === "smith's tools"));
+assert.ok(!toolGroups[0].availableOptions.some(o => o.name === "flute"));
+assert.ok(toolGroups[1].availableOptions.some(o => o.name === "flute"));
+const monk = group(build("Human", "PHB", { classes: [{ name: "Monk", level: 1, source: "PHB" }] }), "Tools");
+assert.ok(["smith's tools", "flute"].every(name => monk.availableOptions.some(o => o.name === name)));
+const wizard = { classes: [{ name: "Wizard", source: "PHB", level: 5 }], preview: true };
+for (const [race, source, expected] of [
+  ["Autognome", "AAG", 13], ["Lizardfolk", "MPMM", 13], ["Locathah", "LR", 12], ["Tortle", "TTP", 17],
+  ["Warforged", "ERLW", 11], ["Loxodon", "GGR", 13], ["Thri-kreen", "AAG", 13], ["Goblin", "PSZ", 11],
+]) {
+  const hero = build(race, source, wizard);
+  hero.refreshEquipmentModifiers();
+  assert.equal(hero.calculateArmorClass(), expected, race);
+}
+assert.equal(build("Harengon", "MPMM", wizard).calculateInitiative(), 3);
+const enhancement = group(build("Simic Hybrid", "GGR", wizard), "Animal Enhancement");
+assert.equal(enhancement.availableOptions.length, 3);
+const first = { [enhancement.id]: ["Nimble Climber"] };
+const enhanced = build("Simic Hybrid", "GGR", { ...wizard, featureSelections: first });
+assert.deepEqual(traits(enhanced, "climb"), ["Walking speed"]);
+const second = group(enhanced, "Animal Enhancement (level 5)");
+assert.equal(second.availableOptions.length, 5);
+assert.ok(!second.availableOptions.some(o => o.name === "Nimble Climber"));
+const hybrid = pick => build("Simic Hybrid", "GGR", { ...wizard, featureSelections: { ...first, [second.id]: [pick] } });
+assert.equal(hybrid("Carapace").calculateArmorClass(), 11);
+assert.deepEqual(traits(hybrid("Underwater Adaptation"), "swim"), ["Walking speed"]);
 assert.equal(build("Tiefling", "PHB").abilityScores.getTotal("intelligence"), 11);
 assert.deepEqual(traits(build("Elf", "PHB", { subrace: "Drow" }), "darkvision"), [120]);
 const dark = select("Custom Lineage", "TCE", "Variable Trait", "Darkvision");

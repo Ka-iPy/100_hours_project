@@ -22,19 +22,29 @@ function featByKey(catalog, key) {
   return catalog.find(f => (f.name + "|" + f.source).toLowerCase() === ref);
 }
 
-// Keep the searchable benefits visible in the card's two-line preview.
-export function backgroundSummary(background, catalog) {
-  const title = skill => skill.replace(/\b\w/g, c => c.toUpperCase());
-  const skills = (background.skillProficiencies || []).map(row => {
+export function proficiencySummary(rows = []) {
+  const types = {
+    anyArtisansTool: "artisan’s tool", anyMusicalInstrument: "musical instrument",
+    anyGamingSet: "gaming set", anyLanguage: "language", anyTool: "tool", any: "skill",
+  };
+  const title = key => types[key] || key.replace(/(^|\s)\w/g, c => c.toUpperCase());
+  return rows.map(row => {
     const parts = Object.keys(row).filter(key => row[key] === true).map(title);
-    if (row.any) parts.push("Any " + row.any + " skills");
+    for (const [key, count] of Object.entries(row)) {
+      if (typeof count === "number") parts.push(`Any ${count} ${title(key)}${count === 1 ? "" : "s"}`);
+    }
     if (row.choose) parts.push("Choose " + (row.choose.count || 1) + " from " + row.choose.from.map(title).join(", "));
     return parts.join(", ");
-  });
+  }).join(" or ");
+}
+
+// Keep the searchable benefits visible in the card's two-line preview.
+export function backgroundSummary(background, catalog) {
+  const skills = proficiencySummary(background.skillProficiencies);
   const feats = (background.feats || []).flatMap(row =>
     Object.keys(row).filter(key => row[key] === true).map(key => featByKey(catalog, key)?.name).filter(Boolean));
   const feature = background.entries?.find(e => e.name?.startsWith("Feature: "))?.name.slice(9);
-  return [skills.join(" or "), feats.join(" or ") || feature].filter(Boolean).join(" · ");
+  return [skills, feats.join(" or ") || feature].filter(Boolean).join(" · ");
 }
 
 // A background can require a setting directly or through its fixed feat.

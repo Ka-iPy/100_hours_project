@@ -750,6 +750,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 input.parentNode.insertBefore(preview, input);
             }
             preview.textContent = input.value;
+            preview.setAttribute('aria-haspopup', 'dialog');
+            preview.setAttribute('aria-label', 'View details for ' + input.value);
             preview.dataset.name = input.value;
             preview.dataset.source = input.value === input.defaultValue ? item.dataset.source || '' : '';
             if (isEditing) {
@@ -807,29 +809,62 @@ document.addEventListener('DOMContentLoaded', () => {
     // A modal keeps long references readable on touch screens and restores focus on close.
     const reference = document.getElementById('reference');
     const tooltip = document.getElementById('rpg-tooltip');
-    let lookup;
-    reference.addEventListener('close', () => lookup?.abort());
+    const referenceTitle = document.getElementById('reference-title');
+    const previousReference = document.getElementById('reference-back');
+    const closeReference = reference.querySelector('button[aria-label="Close reference"]');
+    const references = new Map();
+    const trail = [];
+    let lookup, currentReference;
+    function showReference(card, top = 0, index = -1) {
+        currentReference = card;
+        referenceTitle.textContent = card.title;
+        tooltip.innerHTML = card.html;
+        previousReference.hidden = !trail.length;
+        tooltip.scrollTop = top;
+        const target = tooltip.querySelectorAll('.rpg-tooltip-trigger')[index];
+        (target || closeReference).focus({ preventScroll: true });
+    }
+    previousReference.onclick = () => {
+        if (!trail.length) return;
+        lookup?.abort();
+        const { card, top, index } = trail.pop();
+        showReference(card, top, index);
+    };
+    reference.addEventListener('close', () => {
+        if (reference.open) return;
+        lookup?.abort();
+        currentReference = null;
+        previousReference.hidden = true;
+        trail.length = 0;
+    });
     document.body.addEventListener('click', async (event) => {
         const trigger = event.target.closest('.rpg-tooltip-trigger');
         if (!trigger?.dataset.name) return;
         const { type, name, source = '' } = trigger.dataset;
         lookup?.abort();
+        if (reference.open && currentReference) {
+            const index = [...tooltip.querySelectorAll('.rpg-tooltip-trigger')].indexOf(trigger);
+            trail.push({ card: currentReference, top: tooltip.scrollTop, index });
+            if (trail.length > 24) trail.shift();
+        }
+        const params = new URLSearchParams({ type, name, source, ruleset: window.characterRuleset });
+        if (trigger.dataset.hash) params.set('hash', trigger.dataset.hash);
+        const key = params.toString();
+        if (!reference.open) reference.showModal();
+        if (references.has(key)) return showReference(references.get(key));
+        showReference({ title: name, html: 'Loading…' });
         lookup = new AbortController();
         const { signal } = lookup;
-        tooltip.textContent = 'Loading…';
-        if (!reference.open) reference.showModal();
-        reference.scrollTop = 0;
-        reference.querySelector('button').focus();
         try {
-            const params = new URLSearchParams({ type, name, source, ruleset: window.characterRuleset });
-            if (trigger.dataset.hash) params.set('hash', trigger.dataset.hash);
-            const res = await fetch('/api/lookup?' + params, { signal });
+            const res = await fetch('/api/lookup?' + key, { signal });
             if (!res.ok) throw new Error('Not found');
             const data = await res.json();
+            if (signal.aborted) return;
 
-            let title = data.name || name;
+            const title = data.name || name;
             let meta = '';
-            const desc = data.description || data.detail || '';
+            let desc = data.description || data.detail || '';
+            const weapon = type === 'item' && ['M', 'R'].includes(data.type?.split('|')[0]);
             const P = window.Parser;
             const style = { styleHint: data.revised ? 'one' : 'classic' };
 
@@ -844,14 +879,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 meta += ' · ' + data.source;
             } else if (type === 'item') {
-                if (P) {
-                    const valueStr = P.itemValueToFull(data, { isShortForm: true });
-                    const weightStr = P.itemWeightToFull(data);
-                    meta = `Item | Value: ${valueStr || '—'} | Weight: ${weightStr || '—'}`;
-                } else {
-                    meta = `Item | Value: ${data.value || '—'} | Weight: ${data.weight || '—'}`;
+                const price = P ? P.itemValueToFull(data, { isShortForm: true }) : data.value;
+                const weight = P ? P.itemWeightToFull(data) : data.weight;
+                meta = [price, weight, data.source].filter(Boolean).join(' · ');
+                if (weapon) {
+                    const headings = (data.links || []).flatMap(group => {
+                        if (!['itemproperty', 'itemmastery'].includes(group.type)) return [];
+                        const prefix = group.type === 'itemmastery' ? 'Mastery · ' : '';
+                        return group.refs.map(ref => prefix + ref.name);
+                    });
+                    desc = desc.split('\n').map(line => headings.some(heading =>
+                        line === heading || line.startsWith(heading + ' (')) ? '**' + line + '**' : line).join('\n');
                 }
-                meta += ' · ' + data.source;
             } else {
                 const labels = { variantrule: 'Rule', itemproperty: 'Weapon property', itemmastery: 'Weapon mastery',
                     itemtype: 'Item type', classfeature: 'Class feature', subclassfeature: 'Subclass feature',
@@ -867,17 +906,18 @@ document.addEventListener('DOMContentLoaded', () => {
                     data-name="${escapeHtml(ref.name)}" data-source="${escapeHtml(ref.source || '')}"
                     data-hash="${escapeHtml(ref.hash || '')}">${escapeHtml(label)}</button>`;
             }));
-            const linksHtml = links.length ? `<div class="rpg-tooltip-links">See also: ${links.join(', ')}</div>` : '';
-
-            tooltip.innerHTML = `
-        <div class="rpg-tooltip-title">${escapeHtml(title)}</div>
-        ${meta ? `<div class="rpg-tooltip-meta">${escapeHtml(meta)}</div>` : ''}
-        <div class="rpg-tooltip-desc">${parseDndTags(desc)}</div>
-        ${linksHtml}
-      `;
+            const linksHtml = links.length ? `<div class="rpg-tooltip-links">Related ${links.join('')}</div>` : '';
+            const html = `
+                ${meta ? `<div class="rpg-tooltip-meta">${escapeHtml(meta)}</div>` : ''}
+                <div class="rpg-tooltip-desc${weapon ? ' weapon-details' : ''}">${parseDndTags(desc)}</div>
+                ${linksHtml}`;
+            const card = { title, html };
+            references.set(key, card);
+            if (references.size > 24) references.delete(references.keys().next().value);
+            showReference(card);
         } catch (err) {
             if (signal.aborted) return;
-            tooltip.textContent = 'No details available for ' + name + '.';
+            showReference({ title: name, html: 'No details available for this printing.' });
         }
     });
 

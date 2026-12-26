@@ -4,10 +4,16 @@ import { join } from "node:path";
 
 // Only the profile picker can enumerate or create players. A player window
 // keeps one immutable owner ID for its entire lifetime, including reloads.
-export function profileHost(directory, openWindow) {
+export function profileHost(directory, openWindow, closeWindow) {
   const file = join(directory, "profiles.json");
   const players = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [];
   const windows = new Map();
+
+  function persist(entries) {
+    const temp = file + ".tmp";
+    writeFileSync(temp, JSON.stringify(entries, null, 2), { mode: 0o600 });
+    renameSync(temp, file);
+  }
 
   function authorize(req, res, next) {
     const token = req.get("X-Vault-Window");
@@ -22,6 +28,14 @@ export function profileHost(directory, openWindow) {
   }
 
   function configure(app) {
+    app.post("/logout", (req, res) => {
+      const id = req.session.user?.id;
+      if (!id) return res.sendStatus(403);
+      windows.delete(req.get("X-Vault-Window"));
+      openWindow(null);
+      res.sendStatus(204);
+      closeWindow?.(id);
+    });
     app.post("/profiles", (req, res) => {
       openWindow(null);
       res.sendStatus(204);
@@ -43,9 +57,7 @@ export function profileHost(directory, openWindow) {
           return picker("That name is taken. Choose the existing profile or enter another name.");
         }
         player = { id: randomUUID(), username: name };
-        const temp = file + ".tmp";
-        writeFileSync(temp, JSON.stringify([...players, player], null, 2), { mode: 0o600 });
-        renameSync(temp, file);
+        persist([...players, player]);
         players.push(player);
       }
       openWindow(player);
@@ -57,7 +69,8 @@ export function profileHost(directory, openWindow) {
     authorize, configure,
     register(player) {
       const token = randomUUID();
-      windows.set(token, player);
+      // Mode belongs to the open window, never to the saved profile.
+      windows.set(token, player && { id: player.id, username: player.username, role: "player" });
       return token;
     },
     revoke(token) { windows.delete(token); },

@@ -1,0 +1,27 @@
+<%- include('header', { title }) %>
+<link rel="stylesheet" href="/styles/campaigns.css">
+<script type="module" src="/js/dm/campaigns.js"></script>
+<header class="hall-bar campaign-bar <%= locals.campaign ? '' : 'campaign-index' %>">
+  <nav class="hall-width">
+    <a class="vault-brand" href="/hall" aria-label="Character Vault"><img src="/images/vault.svg" width="34" alt="">Character Vault</a>
+    <% if (locals.campaign) { %><a href="<%= campaign.isDM ? '/campaigns' : '/hall' %>"><%= campaign.isDM ? 'All campaigns' : 'Character hall' %></a><% } %>
+    <%- include('accountMenu', { isDM: locals.campaign ? campaign.isDM : true }) %>
+  </nav>
+</header>
+<section class="hall-banner campaign-banner">
+  <div class="hall-width">
+    <div>
+      <div class="kicker"><%= role %></div>
+      <h1><%= title %></h1>
+    </div>
+    <% if (locals.campaign) { %>
+      <% if (campaign.isDM) { %>
+        <a class="rpg-btn rpg-btn-primary" href="/campaigns/<%= campaign.id %>/screen">Open DM screen →</a>
+      <% } else { %>
+        <a class="rpg-btn rpg-btn-primary" href="/table/<%= campaign.id %>">View table →</a>
+      <% } %>
+    <% } else if (campaigns.length) { %>
+      <a class="rpg-btn rpg-btn-primary" id="start-campaign" href="#new-campaign" aria-controls="new-campaign">＋ New campaign</a>
+    <% } %>
+  </div>
+</section>

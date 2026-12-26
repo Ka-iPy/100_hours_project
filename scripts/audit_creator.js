@@ -53,7 +53,11 @@ async function check(kind, context, body) {
       // Scholar needs trained skills before it can offer Expertise.
       const skills = result.choices.find(g => g.featureName === "Skills" && g.source === body.className);
       if (skills && group.featureName === "Expertise") {
-        const selections = skills.availableOptions.slice(0, skills.count).map(o => o.name);
+        // Fighter/Wizard can qualify for Scholar through History, but not
+        // necessarily through the first two skills in the Fighter list.
+        const selections = skills.availableOptions.map(o => o.name);
+        if (group.source.includes("Scholar")) selections.sort((a, b) => Number(b === "history") - Number(a === "history"));
+        selections.length = Math.min(skills.count, selections.length);
         const retry = await preview({ ...body, featureSelections: { [skills.id]: selections } });
         const next = retry.choices?.find(g => g.id === group.id);
         if (next && next.availableOptions.length >= next.count) {
@@ -188,7 +192,8 @@ for (const [background, backgroundSource, label] of [
   ["Vizier", "PSA", "Tools"], ["Vizier (Dissenter)", "PSA", "Tools"],
 ]) {
   const result = await preview({ ...base(false), background, backgroundSource });
-  const count = groupsFor(result, background).filter(g => g.featureName.startsWith(label))
+  const count = groupsFor(result, background).filter(g => g.featureName.startsWith(label) ||
+    (label === "Languages" && g.featureName === "Additional language"))
     .reduce((sum, group) => sum + group.count, 0);
   if (count !== 2) report("Training slots", background + " " + label + " got " + count + ", expected 2");
 }

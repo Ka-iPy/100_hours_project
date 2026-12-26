@@ -55,9 +55,6 @@ export function originBenefits(resolver, data, source, previous) {
     result.skillToolLanguageProficiencies = [{ choose: [{ from: ["anySkill", "anyTool"] }] }];
   }
   if (data.source === "PSK" && data.name === "Vahadar") result.languageProficiencies = [{ any: 1 }];
-  if (data.source === "PSX" && data.name === "Ixalan") {
-    char.traitGrants.push({ key: "climb", value: 25, source });
-  }
   if (data.source !== "SCAG" || data.raceName !== "Half-Elf") return result;
   const group = data.entries.find(e => e.name === "Variant Feature (Choose 1)");
   if (!group) return result;

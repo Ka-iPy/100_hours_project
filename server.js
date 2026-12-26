@@ -10,6 +10,7 @@ import logger from "morgan";
 
 import { createApp } from "./app.js";
 import authRoutes from "./routes/authRoutes.js";
+import { lanAddresses } from "./utils/lan.js";
 
 const SqliteStore = SqliteStoreFactory(session);
 // Keep the session DB off the external HDD (project dir) — synchronous sqlite
@@ -71,6 +72,10 @@ function configureBrowser(app) {
   app.use("/", authRoutes);
 }
 
-app.listen(port, () => {
-  console.log(`Server running at http://localhost:${port}`);
+const server = app.listen(port, process.env.HOST || "0.0.0.0", () => {
+  const { address, port: localPort } = server.address();
+  console.log(`Server listening on ${address}:${localPort}`);
+  for (const url of lanAddresses({ localAddress: address, localPort })) {
+    console.log(`LAN campaigns: ${url}`);
+  }
 });

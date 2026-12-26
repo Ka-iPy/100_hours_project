@@ -15,6 +15,9 @@ router.get("/:collection", apiController.getCollection);
 router.get("/relationships/feat-origin/:name", apiController.getFeatOrigin);
 router.get("/relationships/subclass-feature-parent", apiController.getSubclassFeatureParent);
 router.get("/relationships/subrace-parent", apiController.getSubraceParent);
-router.get("/character/:id/sources/:attribute", characterController.getCharacterSources);
+router.get("/character/:id/sources/:attribute", (req, res, next) => {
+  if (req.session.user?.role === "dm") return res.sendStatus(403);
+  next();
+}, characterController.getCharacterSources);
 
 export default router;

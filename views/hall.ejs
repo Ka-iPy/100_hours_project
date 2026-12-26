@@ -1,5 +1,6 @@
 <%- include('partials/header', { title: 'Character hall' }) %>
 <link rel="stylesheet" href="/styles/spellbook.css">
+<link rel="stylesheet" href="/styles/campaigns.css">
 <header class="hall-bar">
   <nav class="hall-width">
     <a class="vault-brand" aria-label="Character Vault" href="/hall"><img src="/images/vault.svg" width="36" alt="">Character Vault</a>
@@ -7,62 +8,50 @@
       <svg class="vault-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20"/></svg>
       Spellbook
     </button>
-    <span><%= username %></span>
-    <% if (locals.desktop) { %>
-      <form action="/profiles" method="POST"><button class="quiet">Profiles</button></form>
-    <% } else { %>
-      <form action="/logout" method="POST"><button class="quiet">Sign out</button></form>
-    <% } %>
+    <%- include('partials/accountMenu', { isDM: false }) %>
   </nav>
 </header>
 <main>
   <section class="hall-banner">
     <div class="hall-width">
-      <h1>Character hall</h1>
+      <div><div class="kicker">Player</div><h1>Character hall</h1></div>
       <a href="/createCharacter" class="rpg-btn rpg-btn-primary">＋ New character</a>
     </div>
   </section>
-  <div class="hall-width roster">
-    <% if (characters?.length) { %>
+  <div class="hall-width roster campaigns player-home">
+    <section class="character-list">
+      <%- include('partials/playerRoster') %>
+    </section>
+    <section id="party">
       <div class="roster-tools">
-        <h2>Your characters <span id="match-count" role="status"><%= characters.length %></span></h2>
-        <input type="search" id="roster-search" placeholder="Search by name, class or race" aria-label="Search by name, class or race">
+        <h2>Your campaigns <span><%= (locals.campaigns || []).length %></span></h2>
+        <button type="button" class="rpg-btn rpg-btn-secondary" onclick="document.getElementById('join-party').showModal()">Join campaign</button>
       </div>
-      <% for (const char of characters) { %>
-        <div class="roster-row">
-          <a href="/character/<%= char.id %>">
-            <svg class="vault-icon" aria-hidden="true"><use href="/images/classes.svg#<%= char.className?.split(" ")[0].toLowerCase() || 'fighter' %>"/></svg>
-            <strong><%= char.name %></strong>
-            <span>Level <%= char.level %> · <%= char.className %></span>
-            <span><%= [char.subrace !== 'Standard' && char.subrace, char.race].filter(Boolean).join(' ') %></span>
-          </a>
-          <button type="button" data-id="<%= char.id %>" data-name="<%= char.name %>" onclick="confirmDelete(this.dataset)"
-                  aria-label="Delete <%= char.name %>" title="Delete character" class="quiet">
-            <svg class="vault-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6H21M9 6V3H15V6M6 6L7 21H17L18 6M10 10V17M14 10V17"/></svg>
-          </button>
-        </div>
+      <% for (const item of locals.campaigns || []) { %>
+        <a class="campaign-link" href="/campaigns/<%= item.id %>"><strong><%= item.name %></strong><span>DM: <%= item.dm %> →</span></a>
       <% } %>
-      <p id="roster-empty" hidden>No matching characters. Try another name, class or race.</p>
-      <script>
-        const rows = document.querySelectorAll('.roster-row');
-        document.getElementById('roster-search').addEventListener('input', event => {
-          const query = event.target.value.toLowerCase().trim();
-          let count = 0;
-          for (const row of rows) {
-            row.hidden = !row.textContent.toLowerCase().includes(query);
-            if (!row.hidden) count++;
-          }
-          document.getElementById('match-count').textContent = count + ' of ' + rows.length;
-          document.getElementById('roster-empty').hidden = count > 0;
-        });
-      </script>
-    <% } else { %>
-      <div class="hall-empty">
-        <img src="/images/vault.svg" width="56" alt="">
-        <h2>Your hall is empty</h2>
-        <p>Choose New character to build your first hero.</p>
-      </div>
-    <% } %>
+      <dialog id="join-party" aria-labelledby="join-title">
+        <form method="dialog"><button class="quiet">Close ×</button></form>
+        <form class="campaign-panel" action="/campaigns/join" method="post">
+          <h3 id="join-title">Join a campaign</h3>
+          <% if (locals.error) { %><p role="alert"><%= error %></p><% } %>
+          <% if (characters?.length) { %>
+            <label>Invite code<input type="text" name="code" required maxlength="64" autocomplete="off" spellcheck="false" value="<%= locals.form?.code || '' %>" autofocus></label>
+            <label>Character<select name="characterId" required>
+              <% for (const char of characters) { %>
+                <option value="<%= char.id %>" <%= locals.form?.characterId === char.id ? 'selected' : '' %>><%= char.name %> · Level <%= char.level %> <%= char.className %></option>
+              <% } %>
+            </select></label>
+            <p>The party sees your username and character summary. The DM gets a copy of your combat stats, languages and resources for this campaign.</p>
+            <button class="rpg-btn rpg-btn-primary">Join campaign</button>
+          <% } else { %>
+            <p>Create a character first, then return with your DM’s invite code.</p>
+            <a href="/createCharacter">Create a character →</a>
+          <% } %>
+        </form>
+      </dialog>
+      <% if (locals.error) { %><script>document.getElementById('join-party').showModal()</script><% } %>
+    </section>
   </div>
 </main>
   <dialog id="spellbook-overlay" aria-labelledby="sb-title">

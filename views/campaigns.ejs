@@ -1,0 +1,53 @@
+<%- include('partials/campaignHeader', { title: 'Campaigns', role: 'Dungeon Master' }) %>
+<main class="hall-width roster campaigns">
+  <div class="campaign-grid campaign-home">
+    <section id="new-campaign" class="<%= campaigns.length && !error ? 'collapsed' : '' %>" aria-labelledby="new-title">
+      <div class="campaign-heading">
+        <h2 id="new-title">New campaign</h2>
+        <% if (campaigns.length) { %><button class="quiet" type="button" id="cancel-campaign" hidden>Close ×</button><% } %>
+      </div>
+      <form class="campaign-panel" action="/campaigns" method="post">
+        <% if (error) { %><p role="alert"><%= error %></p><% } %>
+        <label>Campaign name<input type="text" name="name" maxlength="80" required value="<%= form.name || '' %>"></label>
+        <label>Rules
+          <select name="edition">
+            <option value="2014">5e · 2014</option>
+            <option value="2024" <%= form.edition === "2024" ? "selected" : "" %>>5.5e · 2024</option>
+          </select>
+        </label>
+        <label>Party description (optional)<textarea name="description" maxlength="2000" rows="3"><%= form.description || '' %></textarea></label>
+        <button class="rpg-btn rpg-btn-primary">Create campaign</button>
+      </form>
+    </section>
+    <% if (campaigns.length) { %>
+      <section class="campaign-list" aria-label="Your campaigns">
+        <% if (campaigns.length >= 4) { %>
+          <div class="campaign-heading" hidden>
+            <input type="search" id="campaign-filter" aria-label="Search campaigns" placeholder="Search campaigns…">
+            <span id="campaign-count" role="status"><%= campaigns.length %></span>
+          </div>
+        <% } %>
+        <p id="no-matches" hidden>No campaigns match your search.</p>
+        <% for (const item of campaigns) { %>
+          <article class="campaign-row">
+            <a class="campaign-open" href="/campaigns/<%= item.id %>/screen">
+              <div>
+                <h3><%= item.name %></h3>
+                <span><%= item.edition %> · <%= item.size %> <%= item.size === 1 ? 'player' : 'players' %></span>
+              </div>
+              <strong>Open DM screen →</strong>
+            </a>
+            <a class="campaign-party" href="/campaigns/<%= item.id %>" aria-label="Party and invites for <%= item.name %>">Party &amp; invites</a>
+          </article>
+        <% } %>
+      </section>
+    <% } else { %>
+      <section class="campaign-help">
+        <h2>Gather your party</h2>
+        <p>Create a campaign to get an invite code. Players appear in your party as they join.</p>
+        <p><%= locals.desktop ? 'Share a code with other profiles on this device. For LAN play, host a game on the browser server.' : 'Keep the server running so players can connect over your local network.' %></p>
+      </section>
+    <% } %>
+  </div>
+</main>
+<%- include('partials/footer') %>

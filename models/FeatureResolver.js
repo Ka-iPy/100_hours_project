@@ -166,12 +166,23 @@ export class FeatureResolver {
     const prof = this.character.proficiencies;
     const addTool = s => prof.addToolProficiency(s, source);
     const toolOptions = { anyArtisansTool: artisanTools, anyMusicalInstrument: instruments, anyGamingSet: games, any: tools };
-    const fromTools = (data.toolProficiencies || []).flatMap(row =>
-      row.choose?.from || Object.keys(row).flatMap(key => toolOptions[key] || []));
-    if (fromTools.length) {
-      const first = data.toolProficiencies[0];
-      const count = first.choose?.count || Object.entries(first).find(([k]) => toolOptions[k])?.[1] || 1;
-      this.choose(source, "Tools", count, [...new Set(fromTools)].filter(t => !prof.tools.includes(t)), addTool);
+    const pools = { ...toolOptions, "gaming set": games, "musical instrument": instruments };
+    // Keys within a package are independent grants. Only choose.from shares a pool.
+    const rows = data.toolProficiencies || [];
+    // Class starting proficiencies (Monk) bypass chooseTraining and offer
+    // alternative categories for a single pick.
+    if (rows.length > 1) {
+      const options = rows.flatMap(row => row.choose?.from || Object.keys(row).flatMap(key => toolOptions[key] || []));
+      this.choose(source, "Tools", 1, [...new Set(options)].filter(t => !prof.tools.includes(t)), addTool);
+    } else if (rows.length) {
+      const [row] = rows;
+      const groups = Object.keys(row).filter(key => key === "choose" || toolOptions[key]);
+      for (const [index, key] of groups.entries()) {
+        const options = key === "choose" ? row.choose.from.flatMap(name => pools[name] || [name]) : toolOptions[key];
+        const count = key === "choose" ? row.choose.count || 1 : row[key];
+        const label = index ? `Tools (${index + 1})` : "Tools";
+        this.choose(source, label, count, [...new Set(options)].filter(t => !prof.tools.includes(t)), addTool);
+      }
     }
     for (const row of data.skillToolLanguageProficiencies || []) {
       if (row.anyLanguage || row.anyTool) {
@@ -347,8 +358,9 @@ export class FeatureResolver {
       this.choose(source, "Favored Enemy language", 1, [none, ...this.languageOptions()],
         option => { if (option !== none) prof.addLanguage(option.name, source); });
     }
-    if (name === "Primal Knowledge" && revised) {
-      this.proficiencies({ skillProficiencies: [{ choose: { from: owner.startingProficiencies.skills[0].choose.from } }] }, source);
+    if (name === "Primal Knowledge") {
+      const count = !revised && cls.level >= 10 ? 2 : 1;
+      this.proficiencies({ skillProficiencies: [{ choose: { count, from: owner.startingProficiencies.skills[0].choose.from } }] }, source);
     }
     if (name === "Disciplined Survivor" || name === "Diamond Soul") {
       for (const key of Object.keys(ABILITY_ABBREVS)) prof.addSavingThrowProficiency(key, source);
@@ -381,6 +393,11 @@ export class FeatureResolver {
     const { name } = option;
     const char = this.character;
     const prof = char.proficiencies;
+    if (group === "Animal Enhancement" || group === "Animal Enhancement (level 5)") {
+      if (name === "Nimble Climber") char.traitGrants.push({ key: "climb", value: "Walking speed", source });
+      if (name === "Underwater Adaptation") char.traitGrants.push(
+        { key: "swim", value: "Walking speed", source }, { key: "waterBreathing", value: true, source });
+    }
     if (["Divine Order", "Primal Order"].includes(group)) {
       if (["Protector", "Warden"].includes(name)) {
         prof.addArmorProficiency(name === "Protector" ? "heavy" : "medium", source);
@@ -563,7 +580,7 @@ export class FeatureResolver {
       const types = subrace?.creatureTypes || race.creatureTypes || ["humanoid"];
       for (const value of types) char.traitGrants.push({ key: "creatureType", value, source: char.race });
       const size = subrace?.size || race.size || ["M"];
-      const sizes = size.includes("V") ? ["S","M"] : size;
+      const sizes = size.includes("V") ? [char.getTotalLevel() >= 5 ? "M" : "S"] : size;
       const grantSize = value => char.traitGrants.push({ key: "size", value, source: char.race });
       if (sizes.length === 1) grantSize(sizes[0]);
       else this.choose(char.race, "Size", 1, sizes.map(key => ({ name: key === "M" ? "Medium" : "Small", key })),
@@ -693,6 +710,20 @@ export class FeatureResolver {
         this.proficiencies({ toolProficiencies: [{ anyArtisansTool: 1 }] }, source);
       }
       if (name === "Weapon Mastery" && data.source === "XPHB") continue;
+      if (name === "Animal Enhancement" && source.sourceId === "Simic Hybrid|GGR") {
+        // Level 5 adds a second pick from both lists, excluding the first pick.
+        const lists = data.entries.filter(entry => entry.type === "list").map(list =>
+          list.items.map(entity => ({ name: entity.name, description: this.builder.formatEntries(entity.entry), entity })));
+        const group = { name, count: 1, options: lists[0] };
+        applyGroup(this, group, feature, cls);
+        if (char.getTotalLevel() >= 5 && feature.selectedOption?.length) {
+          const options = lists.flat().filter(o => !feature.selectedOption.includes(o.name));
+          const extra = new TracedFeature({ name: "Animal Enhancement (level 5)", source });
+          char.addFeature(extra);
+          applyGroup(this, { ...group, name: extra.name, options }, extra, cls);
+        }
+        continue;
+      }
       for (const group of featureGroups(data, this.loader, cls?.level || char.getTotalLevel(), owner)) {
         // Subclass introductions often embed the same block as the child feature.
         const key = JSON.stringify([data.className, data.level, data.subclassShortName, group.options.map(o => o.name)]);

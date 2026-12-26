@@ -22,8 +22,11 @@ window.renderStartingGear = function renderStartingGear(data, settings, onChange
   next.onclick = () => [...root.querySelectorAll("[data-gear-slot]")].find(node => !node.value)?.focus();
   const budget = element("div", "choice-budget");
   budget.append(count, meter, next);
-  const contents = element("div", "gear-summary");
-  summary.append(budget, contents);
+  const recap = element("details", "gear-summary");
+  const heading = element("summary");
+  const contents = element("div");
+  recap.append(heading, contents);
+  summary.append(budget, recap);
   const gold = element("input");
   gold.type = "checkbox";
   gold.checked = !!data.gold && settings.startingGold;
@@ -40,7 +43,7 @@ window.renderStartingGear = function renderStartingGear(data, settings, onChange
     root.hidden = gold.checked;
     meter.max = active.length || 1;
     meter.value = filled;
-    count.textContent = filled + " / " + active.length + " items chosen · " + (active.length - filled) + " left";
+    count.textContent = filled + " / " + active.length + " chosen · " + (active.length - filled) + " left";
     budget.dataset.complete = filled === active.length;
     next.hidden = filled === active.length;
     const parts = [];
@@ -57,15 +60,21 @@ window.renderStartingGear = function renderStartingGear(data, settings, onChange
       }
       for (const el of active) if (el.value) parts.push(el.value.split("|")[0]);
     }
+    recap.hidden = !parts.length;
+    heading.textContent = gold.checked ? "Starting wealth" : "Your starting gear";
     contents.textContent = parts.join(" · ");
     onChange([...rows.values()], gold.checked);
   }
+  function description(parent, item, label) {
+    window.showReferences(parent, [{ type: "item", refs: [item] }], { equipment: true, label });
+  }
   function pick(parent, slot, row) {
+    const field = element("div");
     const label = element("label", "gear-pick", slot.name);
     const select = element("select");
     select.dataset.gearSlot = slot.slot;
     select.add(new Option("Choose an item", ""));
-    const choices = slot.matching ? slot.items.filter(i => settings.training.includes(i.name.toLowerCase())) : slot.items;
+    const choices = slot.matching ? slot.items.filter(i => settings.training.includes(i.training || i.name.toLowerCase())) : slot.items;
     if (!choices.length) select.options[0].textContent = "Pick matching training in step 5";
     for (const item of choices) {
       const meta = [item.weight != null && item.weight + " lb", item.value != null && item.value / 100 + " gp"].filter(Boolean);
@@ -73,13 +82,20 @@ window.renderStartingGear = function renderStartingGear(data, settings, onChange
     }
     select.value = row.picks[slot.slot] || "";
     if (!select.value) select.selectedIndex = choices.length === 1 ? 1 : 0;
-    row.picks[slot.slot] = select.value;
-    select.onchange = () => {
+    const details = element("div");
+    function selectItem() {
       row.picks[slot.slot] = select.value;
+      details.replaceChildren();
+      if (select.value) description(details, choices[select.selectedIndex - 1], "Item details");
+    }
+    selectItem();
+    select.onchange = () => {
+      selectItem();
       update();
     };
     label.append(select);
-    parent.append(label);
+    field.append(label, details);
+    parent.append(field);
   }
   if (settings.resume) {
     root.append(element("p", "gear-summary", "Current inventory, coins, attunement and charges will carry over."));
@@ -100,17 +116,27 @@ window.renderStartingGear = function renderStartingGear(data, settings, onChange
     legend.append(element("span", "equip-group-num", String(groupIndex + 1)),
       element("span", "equip-group-text", owner + " · " + source + (group.isAutomatic ? " · Included" : " · Pick a package")));
     box.append(legend);
+    const packages = element("div", "gear-packages");
+    box.append(packages);
     const fields = element("div", "gear-picks");
-    const buttons = [];
+    const panels = new Map();
     const render = option => {
       fields.replaceChildren();
       for (const slot of option.slots) pick(fields, slot, row);
-      for (const [radio, label] of buttons) label.classList.toggle("selected", radio.checked);
+      for (const [choice, panel] of panels) {
+        panel.querySelector(".equip-option-card")?.classList.toggle("selected", choice === option);
+        panel.querySelectorAll(".gear-category").forEach(entry => entry.hidden = choice === option);
+      }
+      if (option.slots.length) panels.get(option).append(fields);
+      else fields.remove();
     };
     for (const option of options) {
+      const panel = element("div", "gear-package");
+      panels.set(option, panel);
+      packages.append(panel);
       const label = element(group.isAutomatic ? "div" : "label", group.isAutomatic ? "equip-granted-card" : "equip-option-card");
       if (!group.isAutomatic) {
-        const radio = element("input", "sr-only");
+        const radio = element("input");
         radio.type = "radio";
         radio.name = "equip_group_" + groupIndex;
         radio.value = option.key;
@@ -122,20 +148,24 @@ window.renderStartingGear = function renderStartingGear(data, settings, onChange
           render(option);
           update();
         };
-        buttons.push([radio, label]);
-        label.append(radio, element("span", "equip-letter-badge", option.key.toUpperCase()));
+        label.append(radio);
       }
-      const body = element("span", "equip-option-body");
-      const names = option.items.map(i => i.name + (i.quantity > 1 ? " ×" + i.quantity : "") +
-        (i.coins && i.data ? " with " + i.coins / 100 + " gp" : ""));
-      body.append(element("span", "equip-option-items", names.join(" + ")));
+      const title = group.isAutomatic ? "Included gear" : "Package " + option.key.toUpperCase();
+      label.append(element("strong", "", title));
       const weight = option.items.reduce((n, i) => n + (i.data?.weight || 0) * i.quantity, 0);
-      if (weight) body.append(element("small", "spell-meta", "Known weight · " + Number(weight.toFixed(2)) + " lb"));
-      label.append(body);
-      box.append(label);
+      if (weight) label.append(element("small", "", "Known weight · " + Number(weight.toFixed(2)) + " lb"));
+      const items = element("div", "gear-items");
+      items.id = `gear-${groupIndex}-${option.key}`;
+      label.querySelector("input")?.setAttribute("aria-describedby", items.id);
+      for (const item of option.items) {
+        const name = item.name + (item.quantity > 1 ? " ×" + item.quantity : "") +
+          (item.coins && item.data ? " with " + item.coins / 100 + " gp" : "");
+        if (item.data) description(items, item.data, name);
+        else items.append(element("div", item.types ? "gear-entry gear-category" : "gear-entry", name));
+      }
+      panel.append(label, items);
     }
     render(selected);
-    box.append(fields);
     root.append(box);
   }
   if (!settings.resume && !data.choices.length) root.append(element("p", "", "No starting package in this source."));

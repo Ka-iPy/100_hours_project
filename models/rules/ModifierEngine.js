@@ -86,6 +86,9 @@ export function evaluate(char) {
   feature("Eldritch Mind", "advantage", "concentration", save && s.check === "constitution" && !!s.concentrationDC, "Requires a concentration save");
   feature("War Caster", "advantage", "concentration", save && s.check === "constitution" && !!s.concentrationDC, "Requires a concentration save");
   feature("Dread Ambusher", "initiative", mod("wisdom"));
+  feature("Hare-Trigger", "initiative", pb);
+  feature("Integrated Protection", "armorClass", 1);
+  if (char.race?.sourceId === "Simic Hybrid|GGR") feature("Carapace", "armorClass", 1, s.kind !== "HA", "Remove heavy armor");
   feature("Tactical Wit", "initiative", mod("intelligence"));
   feature("Rakish Audacity", "initiative", mod("charisma"));
   feature("Indomitable Might", "minimumTotal", char.abilityScores.getTotal("strength"),

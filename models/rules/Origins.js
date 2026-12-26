@@ -1,5 +1,18 @@
 const abilities = ["str", "dex", "con", "int", "wis", "cha"];
 
+export function raceAbility(race) {
+  if (race.lineage !== "VRGR" || race.ability != null) return race.ability;
+  return [[2, 1], [1, 1, 1]].map(weights => ({ choose: { weighted: { from: abilities, weights } } }));
+}
+
+// Agile Climber is described only in the Goblin heritage's text. The Vampire
+// heritage has the same name and book, but no climbing speed.
+export function heritageSpeed(child) {
+  if (child.raceName === "Goblin" && child.name === "Ixalan" && child.source === "PSX")
+    return { climb: 25, ...child.speed };
+  return child.speed;
+}
+
 // Treat a subrace as a patch. A replacement removes both the original grant
 // and its feature text. Never mutate a cached source used by later builds.
 export function speciesFor(loader, options, revised) {
@@ -13,19 +26,24 @@ export function speciesFor(loader, options, revised) {
   const selected = loader.getSubrace(subrace || "Standard", subraceSource || raceSource, base.name, base.source);
   const child = selected && { ...selected };
   if (child) {
+    child.speed = heritageSpeed(child);
     for (const [key, replace] of Object.entries(child.overwrite || {})) if (replace) delete base[key];
     const replaced = new Set((child.entries || []).map(e => e.data?.overwrite).filter(Boolean));
     if (replaced.size) base.entries = base.entries?.filter(entry => !replaced.has(entry.name));
     for (const key of ["darkvision", "blindsight", "tremorsense", "truesight"]) if (child[key]) delete base[key];
     if (replaced.has("Damage Resistance")) delete base.resist;
     if (replaced.has("Skill Versatility")) delete base.skillProficiencies;
+    if (replaced.has("Menacing")) delete base.skillProficiencies;
+    if (replaced.has("Infernal Legacy")) delete base.additionalSpells;
+    // This variant repeats the inherited spell list without replacing it.
+    if (child.name === "Variant; Infernal Legacy" && child.source === "SCAG") delete child.additionalSpells;
     if (replaced.has("Languages") && child.languageProficiencies) delete base.languageProficiencies;
   }
   if (revised) {
     delete base.ability;
     if (child) delete child.ability;
   } else if (base.lineage === "VRGR") {
-    base.ability ??= [[2, 1], [1, 1, 1]].map(weights => ({ choose: { weighted: { from: abilities, weights } } }));
+    base.ability = raceAbility(base);
     base.languageProficiencies ??= [{ common: true, anyStandard: 1 }];
   }
   return { raceData: base, subraceData: child };
@@ -66,10 +84,17 @@ export function lineageOptions(resolver, race, source) {
   return race;
 }
 
+export function trainingOptions(data) {
+  if (data.name === "Carouser" && data.source === "ABH") return { toolProficiencies: [{ anyGamingSet: 1 }] };
+  if (data.name === "Custom Background" && data.source === "PHB")
+    return { skillToolLanguageProficiencies: [{ anyLanguage: 2 }, { anyLanguage: 1, anyTool: 1 }, { anyTool: 2 }] };
+  return {};
+}
+
 export function chooseTraining(resolver, data, source) {
   // A list of templates represents alternatives. Keys within a single
   // template are cumulative. Resolve the template before its nested choices.
-  const result = { ...data };
+  const result = { ...data, ...trainingOptions(data) };
   // The second template applies only to someone who knows the fixed language.
   const fallback = { "Clan Crafter|SCAG": "dwarvish", "Cult of the Dragon Initiate|FRHoF": "draconic" }[data.name + "|" + data.source];
   if (fallback) {
@@ -96,7 +121,7 @@ export function chooseTraining(resolver, data, source) {
         return { name, label: entry.other ? "Common, a native language and one other" : "Common and one other language", entry };
       // Retain the saved package key while correcting the two-tool option.
       if (custom && key === "skillToolLanguageProficiencies" && i === 2)
-        return { name, label: "3. 2 tools", entry: { anyTool: 2 } };
+        return { name: "3. 1 tool", label: name, entry };
       return { name, entry };
     });
     result[key] = [];

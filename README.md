@@ -78,9 +78,36 @@ npm run dev
 npm start          # node server.js
 ```
 
-Then open http://localhost:3000. Create an account on `/signup`, then build a character from `/createCharacter`.
+Then open http://localhost:3000. Every login starts in the Player character hall. Open the arrow beside your name to **Switch to DM**, **Switch to Player**, or **Log out**. Characters and campaigns stay on the same account.
+
+### Host a campaign on your LAN
+
+1. Run `npm start` on one computer and keep it running during play. Sign in, open the menu beside your name, and choose **Switch to DM**. Create a campaign on your dashboard.
+2. Share the address shown under **Invite players** that matches your Wi-Fi or Ethernet network, plus the invite code. If needed, allow the server port (default TCP 3000) through the host firewall for your private network.
+3. Players open that address in a browser on the same LAN, sign in or register on the host, then select **Join campaign** in their character hall. New players create a character on the host first. Refresh the campaign page to see changes.
+
+The host stores accounts, characters, campaigns and notes locally. Standalone desktop and Android saves are separate. Replacing a code prevents new joins with the old code and keeps existing members.
+
+Use a trusted network: the browser server uses plain HTTP and listens on all IPv4 interfaces by default. Avoid port forwarding and use unique local passwords. Set `HOST` in `config/.env` to a specific private IPv4 address to restrict the listener, or `127.0.0.1` for this computer only.
 
 > **Note on first boot:** the data loader parses the full 5etools dataset at startup. Startup takes a few seconds.
+
+### Run a session from the DM screen
+
+Choose **Switch to DM** and select a campaign name to open its DM screen. **Party & invites** opens the roster, invite code, server addresses and private campaign notes. Use **New campaign** above the list to start another game.
+
+On phones, the tabs switch between the party or turn order, the scene or battle map, and the last tool you opened. **Tools** lists all tools. On a larger screen, drag the panel dividers to resize them or close the drawer for more space.
+
+1. In **Prep**, add scenes, write read-aloud text separately from secrets, and attach NPCs, maps or encounters. Type `@` and part of a name to link a reference.
+2. In **Explore**, use **Show to players** to share read-aloud text. Open **Player display** to preview what players can see. The table starts blank. Press `B` to toggle blanking. Anyone with an enabled projector link can view the table until you revoke or replace the link.
+3. In **Combat**, launch an encounter or start a quick fight. Enter initiative or roll for the party, then use **Begin** and **Next turn**. Select **−** or **+** beside a character’s HP to preview damage or healing. The preview includes defenses and temporary HP. End the fight to record XP, treasure and a recap. Table HP and awards stay with the campaign copy.
+4. Check **Saved** before leaving. Open the save status to review versions or resolve simultaneous edits. **Settings** offers a private campaign export that includes notes, history and media.
+
+Maps open fitted to the session panel. Drag in **Pan map** mode and use the wheel, pinch, or **−** and **+** to zoom. **Fit** or `0` recenters the whole map. Press `F` to expand the map and `Esc` to return. While editing, pan with two fingers, Space and drag, or the middle mouse button. A focused map also supports the arrow keys. Use **Place token** to pick a cell, or **Move tokens** to drag existing tokens. Zoom and pan stay local to the DM screen.
+
+Press `/` or `Ctrl/⌘ K` to search. Campaign results are available while the books load. Use the arrow keys and Enter to open a result, then Escape to go back. Press `J` to jot a note, `R` to select the dice formula and `N` to advance combat. Rolls are private until you select public rolls.
+
+Players can open **Inventory** on a character sheet and select a weapon to see its damage, properties and any mastery from that printing. **Back** returns to the same place after following a linked rule.
 
 ## Project Structure
 
@@ -184,6 +211,8 @@ node test-feature-select.js
 ```
 
 `test-loader.js` verifies the whole dataset loads with zero unresolved references.
+
+With Chromium and a matching ChromeDriver on your path, run `node scripts/audit_dm.js` to test campaigns, the DM screen, map gestures, projector, player HP and inventory in a browser. The audit uses temporary saves and a loopback server. Add `--screens` to keep screenshots in a temporary folder. Add `--stress` to populate 300 extra scenes and time event handling and layout for searches, typing, rolls and combat turns.
 I should get back to this.
 
 Run `node scripts/audit.js --sweep` for diagnostic timings, catalog checks and all class and subclass spell contexts at levels 1–20. [AUDIT.md](AUDIT.md) records the pre-fix baseline and remaining work.

@@ -13,7 +13,7 @@ const builder = new CharacterBuilder(loader);
 for (const [race, raceSource, walk, mode, feet, linked] of [
   ["Aarakocra", "EEPC", 25, "fly", 50, false],
   ["Aarakocra", "MPMM", 30, "fly", 30, true],
-  ["Bullywug", "DMG", 20, "swim", 40, false],
+  ["Lizardfolk", "VGM", 30, "swim", 30, false],
   ["Giff", "AAG", 30, "swim", 30, true],
 ]) {
   const expected = [

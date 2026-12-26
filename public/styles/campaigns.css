@@ -1,0 +1,122 @@
+.campaigns, .campaign-banner h1, .campaign-banner .kicker { overflow-wrap: anywhere }
+.campaign-bar nav { padding-block: .35rem }
+.campaign-bar nav, .campaign-banner .hall-width, .campaigns:not(.player-home) { width: min(1100px, 100% - 2rem) }
+.campaign-bar .vault-brand { margin-right: .5rem }
+.campaign-index .vault-brand { font-size: 1.25rem; gap: .6rem }
+.campaign-banner .hall-width {
+  flex-direction: row; align-items: center; justify-content: space-between;
+  padding-block: 1.3rem; min-height: 0; gap: .75rem;
+}
+.campaign-banner .hall-width > div:first-child { min-width: 0; flex: 1 1 15rem }
+.campaign-banner h1 { font-size: clamp(1.85rem, 4vw, 2.85rem); line-height: 1.12 }
+.campaign-banner .kicker { font-size: .72rem; margin-bottom: .15rem }
+.campaign-banner .rpg-btn { min-height: 44px; font-size: .95rem; padding-inline: 1rem }
+.campaigns:not(.player-home) :is(.rpg-btn, input, select, textarea), .campaign-banner .rpg-btn {
+  transition: background-color .12s, border-color .12s;
+}
+.campaign-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
+  gap: 1.5rem; margin-top: 1.4rem; align-items: start;
+}
+.campaign-grid > section { min-width: 0 }
+.campaign-list { container: campaign-list / inline-size }
+.campaign-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; margin-bottom: .75rem }
+.campaign-list .campaign-heading { flex-wrap: nowrap }
+.campaign-heading input { width: min(100%, 23rem); min-height: 44px; min-width: 0; font-size: 1rem }
+.campaign-heading #campaign-count { color: var(--muted); flex: none; min-width: 5.9rem; text-align: right; font-size: .9rem }
+.campaign-heading .quiet { padding: 0 .5rem }
+.campaign-help { color: var(--muted); max-width: 26rem }
+#new-campaign.collapsed:not(:target) { display: none }
+.campaign-row {
+  display: flex; align-items: center; gap: .75rem; margin-bottom: .5rem;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+}
+.campaign-row:has(a:hover, a:focus-visible) { background: var(--raised); border-color: #658580 }
+.campaign-row a { text-decoration: none; font-size: .92rem }
+.campaign-open {
+  display: flex; align-items: center; justify-content: space-between; min-width: 0;
+  gap: .5rem; flex: 1; padding: .85rem .5rem .85rem 1rem; border-radius: 6px;
+}
+.campaign-open h3 { color: var(--ivory); margin: 0; font: 600 1.28rem/1.25 var(--heading) }
+.campaign-open span { color: var(--muted) }
+.campaign-open strong { flex: none; font-weight: 600 }
+.campaign-party { padding: .7rem 1rem; color: var(--rpg-text-primary); border-left: 1px solid var(--line) }
+.campaign-party:hover, .campaign-open:hover strong { text-decoration: underline; color: var(--brass-hi) }
+.campaign-panel, .campaign-link {
+  display: grid; gap: 1rem; margin-block: 1rem; padding: 1.25rem;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+}
+.campaign-panel h3, .campaign-link strong { font: 600 1.25rem var(--heading); margin: 0; color: var(--ivory) }
+.campaign-panel p { margin: 0; color: var(--muted) }
+.campaign-panel label { display: grid; gap: .4rem; min-width: 0 }
+.campaign-panel :is(input, select, textarea) { width: 100%; min-width: 0; font-size: 1rem; resize: vertical }
+.campaign-panel button { justify-self: start }
+.campaign-link { text-decoration: none; gap: .35rem }
+.campaign-link:hover { border-color: var(--brass); background: var(--raised) }
+.campaigns [role=alert] { color: var(--rpg-accent-crimson) }
+.campaign-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem }
+.campaign-grid .campaign-panel { gap: .8rem; padding: 1rem; margin: .75rem 0 1rem }
+.campaign-grid .party-member { gap: .15rem; padding-block: .7rem; margin-bottom: .5rem }
+.campaign-grid .campaign-invite { grid-template-columns: minmax(0, 1fr) auto; align-items: center; container-type: inline-size }
+.campaign-invite > :is(.invite-field, p:not(#copy-status)) { grid-column: 1 / -1 }
+.campaign-invite p { font-size: .93rem }
+.campaign-invite #copy-status { color: var(--mint) }
+.invite-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .3rem .5rem; min-width: 0 }
+.invite-field label { grid-column: 1 / -1 }
+.invite-field button { min-width: 5rem }
+.invite-field [readonly] {
+  background: var(--field); border-color: var(--line); padding-inline: .6rem; cursor: text;
+  resize: none; field-sizing: content; min-height: 42px;
+}
+#invite-code { color: var(--mint); font-variant-numeric: tabular-nums }
+@container (max-width: 410px) {
+  .invite-field { align-items: center; gap: .12rem }
+  .invite-field label { grid-column: 1 }
+  .invite-field button { grid-area: 1 / 2; min-height: 38px; padding: .25rem .6rem }
+  .invite-field [readonly] { grid-column: 1 / -1 }
+  .invite-field textarea[readonly] { font-size: clamp(.84rem, 4.85cqi, 1rem) }
+}
+@media (min-width: 788px) {
+  .campaign-home:has(.campaign-list) #new-campaign { order: 1 }
+}
+@media (max-width: 760px) {
+  .campaign-bar .account-menu span { display: none }
+  .campaign-bar .account-menu summary::before { content: attr(data-initial); font-weight: 700 }
+  .campaign-banner .hall-width { padding-block: .9rem }
+  .campaign-banner .hall-width > div:first-child { flex-basis: 10rem }
+  .campaign-banner .rpg-btn { font-size: .9rem; padding-inline: .7rem }
+  .campaign-grid { gap: 1rem; margin-top: 1rem }
+  .campaign-grid .campaign-panel { padding: .8rem }
+  .campaigns .campaign-heading h2, .campaign-grid h2 { font-size: 1.32rem }
+}
+@container campaign-list (max-width: 560px) {
+  .campaign-row { display: grid; grid-template-columns: 1fr auto; gap: 0 }
+  .campaign-open { grid-area: 1 / 1 / 3 / 3; padding: .75rem .9rem 0; display: block }
+  .campaign-open strong { display: flex; align-items: center; min-height: 44px }
+  .campaign-party { grid-area: 2 / 2; padding: .7rem .9rem; border: 0 }
+  .campaign-heading input { width: 100% }
+}
+@media (max-width: 560px) {
+  .invite-field button { min-width: 4.4rem; padding-inline: .4rem }
+}
+@media (max-width: 370px) {
+  .campaign-row a { font-size: .85rem }
+  .campaign-open { padding-inline: .65rem }
+  .campaign-party { padding-inline: .65rem }
+  .campaign-bar nav, .campaign-banner .hall-width, .campaigns:not(.player-home) { width: calc(100% - 1.3rem) }
+}
+#my-health fieldset { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: end }
+#my-health label { display: block }
+#my-health #grants:empty { display: none }
+#my-health small, #campaign-settings [role=status] { color: var(--muted) }
+.party-description { white-space: pre-wrap }
+#join-party { width: min(92vw, 28rem); color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 12px }
+#join-party::backdrop { background: #031011bb }
+#join-party .quiet { margin-left: auto }
+#join-party .campaign-panel { border: 0; margin: 0; padding: 0 .75rem .75rem }
+@media (min-width: 1100px) {
+  .player-home { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; align-items: start; gap: 2rem }
+  .player-home #party { padding-left: 1.25rem; border-left: 1px solid var(--line); margin-top: 2rem }
+  .player-home #party .roster-tools { margin-top: 0 }
+  .player-home #party button.rpg-btn-secondary { width: 100% }
+}

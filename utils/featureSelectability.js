@@ -104,9 +104,15 @@ export function formatEntries(node) {
   if (Array.isArray(node)) return node.map(formatEntries).filter(Boolean).join("\n");
   if (typeof node !== "object") return String(node);
   if (node.roll) return String(node.roll.exact ?? [node.roll.min, node.roll.max].join("–"));
+  if (node.type === "abilityDc" || node.type === "abilityAttackMod") {
+    const ability = node.attributes.map(key => key === "spellcasting" ? "spellcasting ability" : key.toUpperCase()).join(" or ");
+    const formula = node.type === "abilityDc" ? "save DC = 8 + " : "attack modifier = ";
+    return `${node.name} ${formula}proficiency bonus + ${ability} modifier`;
+  }
   if (node.rows) {
-    return [node.caption, node.colLabels, ...node.rows].filter(Boolean)
+    const table = [node.caption, node.colLabels, ...node.rows].filter(Boolean)
       .map(row => (row.row || row).map?.(formatEntries).join(" | ") ?? formatEntries(row)).join("\n");
+    return [table, formatEntries(node.footnotes)].filter(Boolean).join("\n");
   }
   return [node.name, node.entries, node.entry, node.items, node.text, node.optionalfeature]
     .map(formatEntries).filter(Boolean).join("\n");

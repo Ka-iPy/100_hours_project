@@ -1,4 +1,5 @@
 import { TracedValue } from "../TracedModifier.js";
+import { selectionId } from "../../utils/featureSelectability.js";
 
 const normalize = value => String(value?.name ?? value ?? "").split(/[|#]/)[0].trim().toLowerCase();
 const list = value => Array.isArray(value) ? value : [value];
@@ -166,7 +167,12 @@ export function prerequisites(char, requirement, context = {}) {
       }), false)), true);
       case "race": return result(values.some(r => {
         const [base, variant] = normalize(r).split(" (");
+        if (base === "small race") return char.traitGrants.some(t => t.key === "size" && t.value === "S");
         const sub = r.subrace || variant?.replace(/\)$/, "");
+        if (base === "elf" && sub && char.race?.sourceId === "Elf|XPHB") {
+          const lineage = char.featureSelections[selectionId(char.race, "Spell list")] || [];
+          return includes(lineage, sub) || includes(lineage, sub + " Elf");
+        }
         return includes([char.race?.sourceName, char.subrace?.sourceName], base) &&
           (!sub || normalize(char.subrace?.sourceName).includes(normalize(sub)));
       }), labels);

@@ -7,10 +7,12 @@ import { act, inspect, refresh } from "../models/rules/RulesEngine.js";
 import { actionRequest, replay } from "../models/rules/ActionHistory.js";
 import { updateDeathSaves } from "../models/rules/Life.js";
 import { instanceItem } from "../models/rules/ItemMagic.js";
-import { checkHands } from "../models/rules/Hands.js";
+import { canWield, checkHands, property } from "../models/rules/Hands.js";
+import { trained } from "../models/rules/Mastery.js";
 import { hasContents } from "../models/rules/Containers.js";
 import { recordCampaign } from "../models/rules/Story.js";
 import { revisedPublication } from "../models/rules/Publications.js";
+import { heritageSpeed, raceAbility, trainingOptions } from "../models/rules/Origins.js";
 import { loadSidekicks } from "../models/rules/SidekickCatalog.js";
 import { classChoices, revisedClass, spellSelections, subclassUnlock } from "../models/rules/Progression.js";
 import { breakdown, movementSpeeds } from "../models/rules/ModifierEngine.js";
@@ -21,6 +23,7 @@ import { CharacterBuilder } from "../models/CharacterBuilder.js";
 import { Character, Equipment, TracedFeature, Spellbook } from "../models/Character.js";
 import loader from "../data/loader.js";
 import { catalogLinks } from "../utils/catalog_links.js";
+import { Parser } from "../utils/parser.js";
 import { carryProgress, creationRecord, creatorInput, creatorSelections } from "../models/rules/CreationRecord.js";
 
 async function ownedCharacter(req, id) {
@@ -28,6 +31,10 @@ async function ownedCharacter(req, id) {
   if (!owner) return null;
   const character = await Character.load(id);
   return character && (character.playerID || character.player) === owner ? character : null;
+}
+
+function playableRace(row) {
+  return !!row && !row.traitTags?.includes("NPC Race");
 }
 
 // The wizard contains only shared catalog data. Never cache session-specific HTML here.
@@ -40,11 +47,13 @@ function getWizardCatalog() {
     !["classfeature", "subclassfeature"].includes(group.type));
   const origin = row => ({ ...withLinks(row), revised: revisedPublication(row) });
   const data = JSON.stringify({
-    rawRaces: loader.getRaces().filter(r => !r.traitTags?.includes("NPC Race")).map(origin),
-    rawSubraces: loader.getSubraces().map(origin),
+    rawRaces: loader.getRaces().filter(playableRace).map(row => ({
+      ...origin(row), ability: raceAbility(row),
+    })),
+    rawSubraces: loader.getSubraces().map(row => ({ ...origin(row), speed: heritageSpeed(row) })),
     rawClasses: loader.getClasses().map(cls => ({ ...cls, subclassLevel: subclassUnlock(cls), references: classLinks(cls) })),
     rawSubclasses: loader.getSubclasses().map(row => ({ ...row, references: classLinks(row) })),
-    rawBackgrounds: loader.getBackgrounds().map(origin),
+    rawBackgrounds: loader.getBackgrounds().map(row => ({ ...origin(row), ...trainingOptions(row) })),
     creationOptions: loader.getCharCreationOptions().map(withLinks),
     allFeats: loader.getFeats().map(withLinks),
   });
@@ -525,7 +534,7 @@ ${skillsList}
 ---
 
 ## Weapons & Attacks
-| Weapon Name | Attack Bonus | Damage / Type |
+| Weapon Name | Base Attack Bonus | Base Damage |
 | --- | --- | --- |
 ${weaponRows || "| — | — | — |"}
 
@@ -621,12 +630,13 @@ async function buildCharacter(req, res, preview, advanceId) {
         sidekickClass && !legacy && !creature || previous?.sidekick && !creature)
       return res.status(400).json({ error: "Choose a sidekick class and an eligible creature." });
     const required = creature ? [name, className] : [name, race, className, background];
+    const raceData = !creature && typeof race === "string" && loader.getRace(race, raceSource);
     if (!required.every((v) => typeof v === "string" && v.trim()) ||
         (classSource === "XPHB" && subclass && Number(level) < 3) ||
         (req.body.ruleset === "2024" && !revisedClass(classSource)) ||
         (subrace && typeof subrace !== "string") ||
         !Number.isInteger(Number(level)) || level < 1 || level > 20 ||
-        !creature && loader.getRace(race, raceSource)?.source !== raceSource ||
+        !creature && (!playableRace(raceData) || raceData.source !== raceSource) ||
         loader.getClass(className, classSource)?.source !== classSource ||
         !creature && loader.getBackground(background, backgroundSource)?.source !== backgroundSource ||
         (subrace && !loader.getSubrace(subrace, subraceSource || raceSource, race, raceSource)) ||
@@ -732,6 +742,7 @@ async function buildCharacter(req, res, preview, advanceId) {
         armor: character.equipment.find(e => ["LA", "MA", "HA"].includes(e.item.type?.split("|")[0]))?.item.name,
         shield: character.equipment.find(e => e.item.type?.split("|")[0] === "S")?.item.name,
         creatureGear: creature ? character.equipment.map(e => e.item.name + (e.quantity > 1 ? " × " + e.quantity : "")) : undefined,
+        creatureGearRefs: creature ? character.equipment.map(({ item }) => ({ name: item.name, source: item.source })) : undefined,
         sidekick: creature ? { ...character.sidekick, estimated: Number(level) > (previous?.sidekick?.rolls.length || 0) } : undefined,
         hp: character.maxHitPoints, ac: character.calculateArmorClass(),
         initiative: character.calculateInitiative(), speed: character.calculateSpeed(), speeds: movementSpeeds(character),
@@ -994,10 +1005,6 @@ function buildCharacterViewHelpers(c) {
     quantity: e.quantity || 1,
     equipped: e.equipped,
     type: e.item?.type || "",
-    weaponCategory: e.item?.weaponCategory || "",
-    dmg1: e.item?.dmg1 || "",
-    dmgType: e.item?.dmgType || "",
-    properties: e.item?.property || [],
   }));
 
   // Spellbook & Cerberus Granted Spells
@@ -1047,21 +1054,23 @@ function buildCharacterViewHelpers(c) {
     slots,
   };
 
-  // Weapon attacks
+  // Inventory and export show the weapon's basic attack, before situational
+  // effects. Type and property references may include a source (F|XPHB).
   const strMod = getMod("strength");
   const dexMod = getMod("dexterity");
-  const weapons = equipment
-    .filter((e) => e.type === "M" || e.type === "R" || e.weaponCategory)
-    .slice(0, 3)
-    .map((w) => {
-      const finesse = w.properties?.includes?.("F");
-      const atkMod =
-        w.type === "R" ? dexMod : finesse ? Math.max(strMod, dexMod) : strMod;
+  const weapons = (c.equipment || [])
+    .filter(({ item, quantity }) => quantity !== 0 && item?.name && (canWield(item) || item.weaponCategory))
+    .map(({ item, attuned }) => {
+      const ranged = item.type?.split("|")[0] === "R";
+      const ability = property(item, "F") ? Math.max(strMod, dexMod) : ranged ? dexMod : strMod;
+      const bonus = item.reqAttune && !attuned ? 0 : Number(item.bonusWeapon || 0);
+      const hit = ability + (trained(c, item) ? profBonus : 0) + (Number.isFinite(bonus) ? bonus : 0);
+      const type = Parser.dmgTypeToFull(item.dmgType)?.toLowerCase();
       return {
-        name: w.name,
-        source: w.source,
-        atkBonusStr: fmt(atkMod + profBonus),
-        damage: (w.dmg1 || "") + " " + (w.dmgType || ""),
+        name: item.name,
+        source: item.source,
+        atkBonusStr: fmt(hit),
+        damage: [item.dmg1, type].filter(Boolean).join(" ") || "Special",
       };
     });
 

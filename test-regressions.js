@@ -16,7 +16,7 @@ const directory = mkdtempSync(join(tmpdir(), "vault-test-"));
 process.env.CHARACTER_DIR = directory;
 
 try {
-  const { Character } = await import("./models/Character.js");
+  const { Character, Equipment } = await import("./models/Character.js");
   const { default: controller } = await import("./controllers/characterController.js");
   await loader.loadAll();
   const render = (view, locals) => ejs.renderFile(join("views", view + ".ejs"), locals);
@@ -250,6 +250,20 @@ try {
   assert.equal(edited.calculateInitiative(), 7);
   id = (await request("createCharacter", { ...base, className: "Druid", level: 2 })).body.id;
   assert.ok((await request("getCharacter")).locals.features.some(f => f.name === "Wild Shape"));
+
+  const scout = build("Rogue", 1, { name: "Scout", abilityScores: { strength: 8, dexterity: 16 } });
+  scout.playerID = "owner";
+  scout.equipment = [["Shortsword", "PHB"], ["Shortsword", "XPHB"], ["Shortbow", "XPHB"], ["Longbow", "XPHB"]]
+    .map(([name, source]) => new Equipment({ item: loader.getItem(name, source) }));
+  await scout.save();
+  id = scout.id;
+  const inventory = (await request("getCharacter")).locals.weapons;
+  const dexterity = scout.abilityScores.getModifier("dexterity");
+  const proficient = "+" + (dexterity + scout.proficiencyBonus.calculate());
+  assert.deepEqual(inventory.map(w => [w.source, w.atkBonusStr, w.damage]), [
+    ["PHB", proficient, "1d6 piercing"], ["XPHB", proficient, "1d6 piercing"],
+    ["XPHB", proficient, "1d6 piercing"], ["XPHB", "+" + dexterity, "1d8 piercing"],
+  ]);
 
   const resolver = new SpellListResolver(loader);
   for (const sc of loader.getSubclasses()) {

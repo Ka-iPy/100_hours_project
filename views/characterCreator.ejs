@@ -365,6 +365,11 @@
   <dialog id="choice-details" aria-label="Selection details">
     <form method="dialog"><button class="rpg-btn rpg-btn-secondary">Close ×</button></form>
   </dialog>
+  <dialog id="spell-details" aria-labelledby="spell-details-title">
+    <form method="dialog"><button class="rpg-btn rpg-btn-secondary">Close ×</button></form>
+    <h3 id="spell-details-title"></h3>
+    <p aria-live="polite"></p>
+  </dialog>
 
   <div id="characterPreview" class="creator-preview hidden">
     <h2>Character Preview</h2>
@@ -374,11 +379,13 @@
 
 <script type="module">
   import { Tags, Parser } from '/utils/parser.js';
-  import { showClassFeatures, showReferences, featRequirements } from '/js/creator_features.js';
+  import { showClassFeatures, showReferences, featRequirements, ancestryGrants, abilityLabels } from '/js/creator_features.js';
   import { formatEntries } from '/utils/featureSelectability.js';
   window.showClassFeatures = showClassFeatures;
   window.showReferences = showReferences;
-  window.featRequirements = featRequirements;
+  window.featRequirements = paths => featRequirements(paths, Parser.FEAT_CATEGORY_TO_FULL);
+  window.ancestryGrants = ancestryGrants;
+  window.abilityLabels = abilityLabels;
   window.formatEntries = formatEntries;
   import * as creatorSearch from '/js/creator_search.js';
   window.creatorSearch = creatorSearch;
@@ -1081,12 +1088,15 @@
     updateStepHints();
     panel.scrollTop = 0;
 
+    const grants = type === 'Subrace' ? ancestryGrants(selectedRaceObj, data) : [data.ability].filter(Boolean);
+    const speedModes = speed => typeof speed === 'number' ? { walk: speed } : speed;
     if (type === 'Subrace' && selectedRaceObj) {
       const replaced = new Set((data.entries || []).map(entry => entry.data?.overwrite).filter(Boolean));
       const inherited = (selectedRaceObj.entries || []).filter(entry => !replaced.has(entry.name));
       data = {
         ...selectedRaceObj, ...data,
         name: heritageName(selectedRaceObj, data),
+        speed: { ...speedModes(selectedRaceObj.speed), ...speedModes(data.speed) },
         entries: [...(data.entries || []), ...inherited]
       };
     }
@@ -1097,20 +1107,25 @@
     badgesHTML += `<span class="inspector-badge-pill">Source: ${source}</span>`;
 
     if (data.category) {
-      badgesHTML += `<span class="inspector-badge-pill">Category: ${data.category}</span>`;
+      const category = type === 'Feat' ? Parser.FEAT_CATEGORY_TO_FULL[data.category] || data.category : data.category;
+      badgesHTML += `<span class="inspector-badge-pill">Category: ${category}</span>`;
     }
     if (data.speed) {
-      const speeds = typeof data.speed === 'object' ? data.speed : { walk: data.speed };
+      const speeds = speedModes(data.speed);
       for (const mode of ['walk', 'fly', 'swim', 'climb', 'burrow']) {
         const speed = speeds[mode];
         const feet = speed?.number ?? speed;
         if (speed !== true && !Number.isFinite(feet)) continue;
-        const value = speed === true ? 'walking speed' : feet + ' ft';
+        const walk = speeds.walk?.number ?? speeds.walk;
+        const value = speed !== true ? feet + ' ft' :
+          Number.isFinite(walk) ? `${walk} ft (matches walking speed)` : 'equal to walking speed';
         badgesHTML += `<span class="inspector-badge-pill">${mode[0].toUpperCase() + mode.slice(1)}: ${value}</span>`;
       }
     }
     if (data.size) {
-      const sz = Array.isArray(data.size) ? data.size.join('/') : data.size;
+      const sz = [data.size].flat().map(size => ({
+        S: 'Small', M: 'Medium', V: 'Small (Medium at level 5)'
+      })[size] || size).join(' or ');
       badgesHTML += `<span class="inspector-badge-pill">Size: ${sz}</span>`;
     }
     if (data.hd) {
@@ -1118,21 +1133,10 @@
     }
 
     let asiHTML = '';
-    if (data.ability && !(revisedMode() && ['Race', 'Subrace'].includes(type))) {
-      const chips = [];
-      const abList = Array.isArray(data.ability) ? data.ability : [data.ability];
-      abList.forEach(abObj => {
-        if (typeof abObj === 'object') {
-          Object.entries(abObj).forEach(([st, val]) => {
-            if (st !== 'choose' && typeof val === 'number') {
-              chips.push(`<span class="asi-chip">${st.toUpperCase()} +${val}</span>`);
-            } else if (st === 'choose') {
-              const weights = val.weighted?.weights || Array(val.count || 1).fill(val.amount || 1);
-              chips.push(`<span class="asi-chip">${weights.map(n => '+' + n).join(' / ')} to choice</span>`);
-            }
-          });
-        }
-      });
+    if (grants.length && !(revisedMode() && ['Race', 'Subrace'].includes(type))) {
+      const chips = grants.map(grant => abilityLabels(grant).map(labels =>
+        labels.map(label => `<span class="asi-chip">${Tags.cleanTags(label)}</span>`).join('')
+      ).join('<span>or</span>'));
       if (chips.length > 0) {
         asiHTML = `
           <div class="inspector-asi-box">
@@ -1148,12 +1152,14 @@
     if (type === 'Class') {
       const saves = data.proficiency ? data.proficiency.map(p => p.toUpperCase()).join(', ') : 'None';
       const proficiencies = entries => entries?.map(entry => {
-        const text = typeof entry === 'string' ? entry : entry.proficiency || 'Custom';
+        const text = typeof entry === 'string' ? entry :
+          (entry.full || entry.proficiency || 'Custom') + (entry.optional ? ' (optional)' : '');
         return window.Tags.cleanTags(text);
       }).join(', ') || 'None';
       const armors = proficiencies(data.startingProficiencies?.armor);
       const weapons = proficiencies(data.startingProficiencies?.weapons);
       const tools = proficiencies(data.startingProficiencies?.tools);
+      const skills = creatorSearch.proficiencySummary(data.startingProficiencies?.skills);
       const caster = data.spellcastingAbility ? data.spellcastingAbility.toUpperCase() : 'Non-caster';
 
       detailsHTML = `
@@ -1162,12 +1168,14 @@
           <div><strong class="text-indigo-400">Armor Proficiencies:</strong> ${armors}</div>
           <div><strong class="text-indigo-400">Weapon Proficiencies:</strong> ${weapons}</div>
           <div><strong class="text-indigo-400">Tool Proficiencies:</strong> ${tools}</div>
+          ${skills ? `<div><strong class="text-indigo-400">Skill Proficiencies:</strong> ${skills}</div>` : ''}
           <div><strong class="text-indigo-400">Spellcasting Ability:</strong> ${caster}</div>
         </div>
       `;
     } else if (type === 'Background') {
-      const skills = data.skillProficiencies ? data.skillProficiencies.map(s => Object.keys(s).filter(k => k !== 'choose').join(', ')).filter(Boolean).join(', ') : 'Custom';
-      const tools = data.toolProficiencies ? data.toolProficiencies.map(t => Object.keys(t).filter(k => k !== 'choose').join(', ')).filter(Boolean).join(', ') : 'None';
+      const skills = creatorSearch.proficiencySummary(data.skillProficiencies);
+      const tools = creatorSearch.proficiencySummary(data.toolProficiencies);
+      const mixed = creatorSearch.proficiencySummary(data.skillToolLanguageProficiencies);
 
       const imported = revisedMode() && !data.revised;
       const entryText = data.entries ? flattenEntries(data.entries) : (data.description || 'Standard background feature.');
@@ -1176,6 +1184,7 @@
           ${imported ? '<p>5.5e · Assign +2 and +1 or three +1 increases.' + (data.feats ? '' : ' Choose an Origin feat.') + '</p>' : ''}
           <div><strong class="text-yellow-500">Skills Granted:</strong> ${skills || 'Selection'}</div>
           ${tools ? `<div><strong class="text-yellow-500">Tools Granted:</strong> ${tools}</div>` : ''}
+          ${mixed ? `<div><strong class="text-yellow-500">Additional choices:</strong> ${mixed}</div>` : ''}
           <div class="border-t border-slate-800 pt-2 mt-2">${entryText}</div>
         </div>
       `;
@@ -1249,7 +1258,7 @@
       card.dataset.search = creatorSearch.normalize([f.name, f.source,
         ...creatorSearch.settingRequirements(null, [f], allFeats).keys()].join(' '));
 
-      const intro = f.entries?.find(entry => typeof entry === "string");
+      const intro = f.entries?.find(entry => typeof entry === "string") || formatEntries(f.entries).replace(/\n/g, " · ");
       const snippet = intro ? Tags.cleanTags(intro).slice(0, 140) : featRequirements(f.prerequisite) || 'Feat choice';
       card.innerHTML = `
         <div class="card-title-row">
@@ -1282,24 +1291,14 @@
   function calculateRacialASIs() {
     const asiTotals = { strength: 0, dexterity: 0, constitution: 0, intelligence: 0, wisdom: 0, charisma: 0 };
 
-    const applyAbilities = (dataObj) => {
-      if (dataObj && dataObj.ability) {
-        dataObj.ability.forEach(abObj => {
-          Object.entries(abObj).forEach(([st, val]) => {
-            if (st !== 'choose' && typeof val === 'number') {
-              const key = ABIL_MAP[st.toLowerCase()] || st.toLowerCase();
-              if (asiTotals.hasOwnProperty(key)) {
-                asiTotals[key] += val;
-              }
-            }
-          });
-        });
+    if (!sidekickPicker.active && !revisedMode()) {
+      for (const grant of ancestryGrants(selectedRaceObj, selectedSubraceObj)) {
+        if (grant.length !== 1) continue;
+        for (const [stat, value] of Object.entries(grant[0])) {
+          const key = ABIL_MAP[stat] || stat;
+          if (Object.hasOwn(asiTotals, key) && typeof value === 'number') asiTotals[key] += value;
+        }
       }
-    };
-
-    if (!sidekickPicker.active && selectedClassObj?.edition !== 'one' && document.getElementById('ruleset').value !== '2024') {
-      applyAbilities(selectedRaceObj);
-      applyAbilities(selectedSubraceObj);
     }
 
     ABILITIES.forEach(st => {
@@ -1431,6 +1430,9 @@
         if (request !== equipmentRequest) return;
         container.textContent = result.ok ? (advanceId ? "Current inventory · " : "Creature equipment · ") +
           (preview.creatureGear.join(", ") || "None") : preview.error;
+        if (result.ok && preview.creatureGearRefs?.length) {
+          window.showReferences(container, [{ type: "item", refs: preview.creatureGearRefs }], { equipment: true });
+        }
         return;
       }
       let data = { choices: [] };
@@ -1634,48 +1636,59 @@
 
   function spellTimeShort(s) {
     if (window.Parser && s.time && s.time.length) {
-      return window.Parser.spTimeListToFull(s.time, s.meta, { styleHint: revisedMode() ? 'one' : 'classic' });
+      return s.time.map(time => window.Parser.getTimeToFull(time, { styleHint: revisedMode() ? 'one' : 'classic' })).join(' or ');
     }
     if (s.time && s.time[0]) return `${s.time[0].number || 1} ${s.time[0].unit}`;
     return '';
   }
 
   function spellComponentsShort(s) {
-    if (window.Parser && s.components) {
-      return window.Parser.spComponentsToFull(s.components, 0);
-    }
     if (!s.components) return '';
     const parts = [];
     if (s.components.v) parts.push('V');
     if (s.components.s) parts.push('S');
     if (s.components.m) parts.push('M');
+    if (s.components.r) parts.push('R');
     return parts.join(', ');
   }
 
   function spellOption(card, spell) {
     const wrapper = document.createElement('div');
     wrapper.className = 'spell-option';
-    const details = document.createElement('details');
-    const summary = document.createElement('summary');
-    summary.textContent = 'Read ' + spell.name + ' · ' + spell.source;
-    const text = document.createElement('p');
-    details.append(summary, text);
-    details.ontoggle = async () => {
-      if (!details.open || details.dataset.loaded) return;
-      details.dataset.loaded = 'true';
+    const read = document.createElement('button');
+    read.type = 'button';
+    read.className = 'spell-read';
+    read.setAttribute('aria-haspopup', 'dialog');
+    read.setAttribute('aria-label', 'Read ' + spell.name + ' · ' + spell.source);
+    read.textContent = 'Details · ' + spell.source;
+    read.onclick = async () => {
+      const dialog = document.getElementById('spell-details');
+      const text = dialog.querySelector('p');
+      dialog.querySelector('h3').textContent = spell.name + ' · ' + spell.source;
+      const request = new AbortController();
+      dialog.onclose = () => request.abort();
       text.textContent = 'Loading…';
+      dialog.showModal();
+      dialog.scrollTop = 0;
       try {
         const query = new URLSearchParams({ type: 'spell', name: spell.name, source: spell.source });
-        const response = await fetch('/api/lookup?' + query);
+        const response = await fetch('/api/lookup?' + query, { signal: request.signal });
         if (!response.ok) throw new Error();
         const data = await response.json();
-        text.textContent = window.Tags ? window.Tags.stripTags(data.description) : data.description.replace(/{@\w+ ([^{}]+)}/g, (_, value) => value.split('|')[0]);
+        const style = { styleHint: data.revised ? 'one' : 'classic', isStripTags: true, isPlainText: true };
+        const stats = [
+          'Casting time: ' + Parser.spTimeListToFull(data.time, data.meta, style),
+          'Range: ' + Parser.spRangeToFull(data.range, style),
+          'Components: ' + Parser.spComponentsToFull(data.components, data.level, style),
+          'Duration: ' + Parser.spDurationToFull(data.duration, style),
+        ];
+        text.textContent = stats.join('\n') + '\n\n' + Tags.stripTags(data.description);
       } catch {
-        delete details.dataset.loaded;
+        if (request.signal.aborted) return;
         text.textContent = 'Unable to load this printing. Close and reopen to retry.';
       }
     };
-    wrapper.append(card, details);
+    wrapper.append(card, read);
     return wrapper;
   }
 
@@ -1688,10 +1701,6 @@
     card.style.setProperty('--spell-school-color', school.color);
     card.title = spell.source ? `Source: ${(window.Parser && window.Parser.sourceJsonToFull) ? window.Parser.sourceJsonToFull(spell.source) : spell.source}` : '';
 
-    const pips = level === 0
-      ? '<span class="spell-pips">✦</span>'
-      : `<span class="spell-pips">${'◆'.repeat(level)}</span>`;
-
     const timeStr = spellTimeShort(spell);
     const compStr = spellComponentsShort(spell);
     const chips = [];
@@ -1701,13 +1710,8 @@
     if (spell.concentration) chips.push(`<span class="spell-meta-chip spell-meta-chip--concentration">Conc.</span>`);
 
     card.innerHTML = `
-      <div class="flex items-start justify-between gap-2">
-        <div class="min-w-0">
-          <div class="font-bold text-gray-100 text-xs leading-snug pr-5">${spell.name}</div>
-          <div class="text-[10px] text-gray-500 mt-0.5">${school.full}</div>
-        </div>
-        ${pips}
-      </div>
+      <span class="spell-title">${spell.name}</span>
+      <span class="spell-school">${school.full} · ${level ? 'Level ' + level : 'Cantrip'}</span>
       ${chips.length ? `<div class="spell-meta">${chips.join('')}</div>` : ''}
       <span class="spell-card-check">✓</span>
     `;

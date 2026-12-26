@@ -41,17 +41,21 @@ try {
   assert.notEqual(aria.id, basil.id);
   const first = host.register(aria);
   const second = host.register(basil);
-  assert.equal(request(first, { id: basil.id }), aria);
-  assert.equal(request(second, undefined, "/hall"), basil);
+  const session = request(first, { id: basil.id });
+  assert.deepEqual(session, { ...aria, role: "player" });
+  session.role = "dm";
+  assert.equal(request(first, undefined, "/hall").role, "dm");
+  assert.deepEqual(request(second, undefined, "/hall"), { ...basil, role: "player" });
   host.revoke(first);
   assert.equal(request(first, undefined, "/hall"), 403);
-  assert.equal(request(second, undefined, "/hall"), basil);
+  assert.deepEqual(request(second, undefined, "/hall"), { ...basil, role: "player" });
   assert.equal(request(picker, { id: aria.id }), 303);
   assert.equal(opened.at(-1), aria);
 
   host = profileHost(directory, () => {});
   host.configure({ post() {}, use(handler) { routes.picker = handler; } });
   assert.deepEqual(request(host.register(null), undefined, "/").players, [aria, basil]);
+  assert.equal(request(host.register(aria), undefined, "/hall").role, "player");
   console.log("Desktop profile creation, window ownership, restart and token revocation passed.");
 } finally {
   rmSync(directory, { recursive: true, force: true });

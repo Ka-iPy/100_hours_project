@@ -1,0 +1,64 @@
+<%- include('partials/header', { title: campaign.name + ' · DM screen' }) %>
+<link rel="stylesheet" href="/styles/dm-screen.css">
+<link rel="stylesheet" href="/styles/dm-table.css">
+<link rel="preload" as="fetch" href="/campaigns/<%= campaign.id %>/screen/state" crossorigin>
+<link rel="modulepreload" href="/js/dm/screen.js">
+<link rel="modulepreload" href="/js/dm/domain.js">
+<link rel="modulepreload" href="/js/dm/ui.js">
+<link rel="modulepreload" href="/js/dm/store.js">
+<main class="desk" id="desk" data-campaign="<%= campaign.id %>" data-tab="stage"
+  data-standalone="<%= !!locals.desktop %>" data-mobile="<%= !!locals.mobile %>">
+  <header class="desk-head">
+    <a class="campaign-home" href="/campaigns/<%= campaign.id %>" title="Campaign details and invites"
+      aria-label="<%= campaign.name %> · Campaign details and invites">
+      <img width="28" height="32" src="/images/vault.svg" alt="">
+      <div><small>DM screen</small><strong><%= campaign.name %></strong></div>
+    </a>
+    <nav id="modes" class="segments" aria-label="Screen mode"></nav>
+    <button class="search-launch" data-act="search" aria-label="Search rules, creatures and notes" aria-keyshortcuts="/ Control+k Meta+k" title="Search the library (/)">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+      <span>Search rules, creatures, notes…</span><kbd>/</kbd>
+    </button>
+    <div id="edit-tools" class="row"></div>
+    <button class="compact-tools" data-act="all-tools" aria-haspopup="dialog">Tools</button>
+    <button class="sync-state" id="save-state" data-act="sync" aria-live="polite">Connecting…</button>
+    <div class="row" id="display-controls"></div>
+    <%- include('partials/accountMenu', { isDM: true }) %>
+  </header>
+  <nav id="tool-links" class="desk-tools" aria-label="DM tools"></nav>
+  <nav id="phone-tabs" aria-label="Workspace panels">
+    <select aria-label="Screen mode" data-change="mode" id="phone-mode"></select>
+    <div class="segments"></div>
+    <button data-act="all-tools" aria-haspopup="dialog" aria-label="All tools" title="All tools">Tools</button>
+  </nav>
+  <div class="workspace" id="workspace">
+    <aside class="desk-pane" id="roster" aria-label="Party and initiative"></aside>
+    <div class="grip" data-grip="left" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize party"></div>
+    <section class="desk-pane" id="stage" aria-label="Current session">
+      <p class="empty">Opening your campaign…</p>
+    </section>
+    <div class="grip" data-grip="right" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize drawer"></div>
+    <aside class="desk-pane" id="drawer" aria-label="Reference and tools"></aside>
+  </div>
+  <footer class="desk-foot">
+    <form id="roll-form" autocomplete="off">
+      <input name="formula" type="text" value="1d20" maxlength="160" aria-label="Dice formula" spellcheck="false">
+      <select aria-label="D20 mode" name="mode">
+        <option value="normal">Normal</option><option value="adv">Advantage</option><option value="dis">Disadvantage</option>
+      </select>
+      <button class="primary">Roll</button>
+    </form>
+    <div class="row" id="dice-tools"></div>
+    <button type="button" data-act="log" id="latest-roll" title="Roll and event history" aria-live="polite">Roll log</button>
+    <form id="jot-form" autocomplete="off">
+      <input name="jot" aria-label="Quick note" type="text" maxlength="4000" placeholder="Quick note…" required>
+      <button class="quiet-button" title="Add timestamped note" aria-label="Add timestamped note">↵</button>
+    </form>
+  </footer>
+</main>
+<dialog id="desk-dialog" class="desk-dialog" aria-labelledby="dialog-title"></dialog>
+<div class="mention-list" id="mentions" hidden></div>
+<div class="desk-toast" id="toast" role="status" hidden></div>
+<script type="module" src="/js/dm/screen.js"></script>
+</body>
+</html>

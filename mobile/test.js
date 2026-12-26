@@ -31,7 +31,7 @@ try {
   const { startVault } = await import(pathToFileURL(join(project, "host.js")));
   vault = await startVault(directory);
   await request("/", { token: "unknown", status: 403 });
-  assert.match(await (await request("/")).text(), /Switch players/);
+  assert.match(await (await request("/")).text(), /Switch profiles/);
   await request("/open-profile", { form: { name: "Aria" }, status: 303 });
   assert.match(await (await request("/hall")).text(), /Aria/);
   const wizard = await (await request("/createCharacter")).text();
@@ -47,10 +47,24 @@ try {
   const path = "/character/" + id;
   assert.match(await (await request(path)).text(), /Amber/);
   assert.match(await (await request(path + "/markdown")).text(), /Amber/);
-  await request("/profiles", { form: {}, status: 303 });
+  await request("/switch-profile", { form: { role: "dm" }, status: 303 });
+  assert.match(await (await request("/campaigns")).text(), /Switch to Player/);
+  const created = await request("/campaigns", { form: { name: "Offline test" }, status: 303 });
+  const campaign = created.headers.get("location");
+  assert.match(await (await request(campaign)).text(), /Open DM screen/);
+  assert.match(await (await request(campaign + "/screen")).text(), /data-mobile="true"/);
+  for (const asset of ["campaigns", "clipboard", "screen", "maps", "map_view", "store"]) {
+    await request("/js/dm/" + asset + ".js");
+  }
+  const state = await (await request(campaign + "/screen/state")).json();
+  assert.equal(state.state.display.blank, true);
+  const library = await (await request(campaign + "/screen/catalog")).json();
+  assert.match(library.cards.find(c => c.name === "Shortsword" && c.source === "PHB").text, /1d6 piercing damage/);
+  await request("/logout", { form: {}, status: 303 });
   const picker = await (await request("/")).text();
   const player = picker.match(/name="id" value="([^"]+)"/)[1];
   await request("/open-profile", { form: { name: "Basil" }, status: 303 });
+  await request(campaign + "/screen", { status: 404 });
   assert.doesNotMatch(await (await request("/hall")).text(), /Amber/);
   await request(path, { status: 404 });
   await request(path, { method: "DELETE", status: 404 });

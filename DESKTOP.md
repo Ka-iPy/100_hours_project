@@ -1,6 +1,6 @@
 # Character Vault desktop
 
-The desktop app runs offline. Open a profile to see that player's Hall. Use **Profiles** in the Hall or **Vault → Player profiles** (Ctrl+Shift+P, or Cmd+Shift+P on macOS) to open another player alongside it. Selecting an open player focuses their window. Closing the picker leaves player windows open. Close all windows to quit.
+The desktop app runs offline. Each profile opens in the Player character hall. Use the arrow beside your name to switch between Player and DM or log out to the picker. Use **Vault → Profiles** (Ctrl+Shift+P, or Cmd+Shift+P on macOS) to open another profile alongside it. Selecting an open profile focuses its window. Close all windows to quit. For LAN play, use the browser server.
 
 Profiles separate rosters, character access and browser storage. They have no passwords. Anyone with access to this OS account can open any local profile. Use separate OS accounts for private play. Browser accounts and characters stay in the web app. A matching profile name does not import them.
 

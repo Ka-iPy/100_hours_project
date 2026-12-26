@@ -308,8 +308,8 @@
                 <thead>
                   <tr>
                     <th class="pb-2">Weapon Name</th>
-                    <th class="pb-2 text-center">Atk Bonus</th>
-                    <th class="pb-2">Damage / Type</th>
+                    <th class="pb-2 text-center">Base attack</th>
+                    <th class="pb-2">Base damage</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -330,7 +330,7 @@
                     <% }); %>
                       <% if (weapons.length===0) { %>
                         <tr>
-                          <td colspan="3" class="py-4 text-center text-gray-500 italic">No weapons equipped.</td>
+                          <td colspan="3" class="py-4 text-center text-gray-500 italic">No weapons in your inventory.</td>
                         </tr>
                         <% } %>
                 </tbody>
@@ -660,8 +660,12 @@
     </div>
   </div>
 
-  <dialog id="reference" aria-label="Rules reference">
-    <form method="dialog"><button aria-label="Close reference">Close ×</button></form>
+  <dialog id="reference" aria-labelledby="reference-title">
+    <form method="dialog">
+      <button id="reference-back" type="button" aria-label="Previous reference" hidden>← Back</button>
+      <h2 id="reference-title" class="rpg-tooltip-title">Rules reference</h2>
+      <button aria-label="Close reference">Close ×</button>
+    </form>
     <div id="rpg-tooltip" aria-live="polite"></div>
   </dialog>
 

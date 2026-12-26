@@ -31,8 +31,9 @@
         "to": "vault",
         "filter": [
           "app.js", "views/**/*", "public/**/*", "utils/**/*.js", "models/**/*.js",
-          "controllers/{api,character,main}Controller.js", "routes/{api,main}Routes.js",
-          "data/loader.js", "data/*.json", "!data/users.json", "data/{bestiary,class,spells}/**/*.json"
+          "controllers/{api,campaign,character,main,screen}Controller.js", "routes/{api,main,screen}Routes.js",
+          "data/loader.js", "data/*.json", "!data/users.json", "data/{bestiary,class,spells}/**/*.json",
+          "data/book/book-{phb,dmg,xscreen}.json"
         ]
       }
     ],

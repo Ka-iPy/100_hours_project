@@ -1602,3 +1602,23 @@ body:has(.creator-page) {
 .profiles .profile-list { gap: .5rem; margin-bottom: 1.5rem; max-height: 34vh; overflow: auto; padding: 4px }
 .profiles .profile-list button { justify-content: space-between; overflow-wrap: anywhere; text-align: left }
 .profiles small { display: block; margin-top: 1rem; color: var(--muted) }
+.account-menu { position: relative; margin-left: auto }
+.account-menu summary {
+  display: flex; gap: .45rem; align-items: center; cursor: pointer; list-style: none;
+  padding: .55rem .65rem; min-height: 44px; color: var(--brass); border-radius: 6px;
+}
+.account-menu summary::-webkit-details-marker { display: none }
+.account-menu summary span { display: block; color: var(--ivory); white-space: nowrap; max-width: min(25vw, 15rem) }
+.account-menu summary:hover, .account-menu[open] summary { background: var(--raised) }
+.account-menu[open] svg { transform: rotate(180deg) }
+.account-options {
+  position: absolute; z-index: 20; top: calc(100% + .4rem); right: 0; width: 12rem;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 12px 32px #0006; padding: .35rem;
+}
+.account-options button {
+  display: block; width: 100%; min-height: 44px; text-align: left; background: transparent;
+  border: 0; border-radius: 5px; padding: .65rem .85rem; color: var(--ivory);
+}
+.account-options form + form { border-top: 1px solid var(--line) }
+.account-options button:hover, .account-options button:focus-visible { background: var(--raised); color: var(--brass) }

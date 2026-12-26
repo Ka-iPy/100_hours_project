@@ -2,6 +2,8 @@
 
 The [Capacitor Android project](mobile/android) uses the same character builder, rules, catalogs and EJS views as the browser and desktop apps. The [Capacitor Node.js plugin](https://capawesome.io/docs/plugins/nodejs/) runs Express on the device. No laptop, hosted service or web account is needed to play.
 
+Profiles open in the Player character hall. Use the arrow beside your name to switch between Player and DM or log out to the picker. For LAN play, open the host’s address in your phone’s browser and use a profile registered on that host. The standalone app keeps its own saves.
+
 ## Prepare the project
 
 Use Node 24 or newer and npm. Run from the repository root.

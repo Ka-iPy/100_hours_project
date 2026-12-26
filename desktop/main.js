@@ -61,7 +61,7 @@ async function start() {
   // Character.js resolves its storage directory on import.
   process.env.CHARACTER_DIR = join(directory, "characters");
   const { createApp } = await import(app.isPackaged ? "./vault/app.js" : "../app.js");
-  profiles = profileHost(directory, openWindow);
+  profiles = profileHost(directory, openWindow, id => windows.get(id)?.destroy());
   const vault = await createApp(profiles);
   server = vault.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -69,7 +69,7 @@ async function start() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === "darwin" ? [{ role: "appMenu" }] : []),
     { label: "Vault", submenu: [
-      { label: "Player profiles", accelerator: "CmdOrCtrl+Shift+P", click: () => openWindow(null) },
+      { label: "Profiles", accelerator: "CmdOrCtrl+Shift+P", click: () => openWindow(null) },
       { role: "close" }, { role: "quit" },
     ] },
     { role: "editMenu" },
