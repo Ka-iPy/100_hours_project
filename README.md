@@ -1,235 +1,208 @@
-# 100 Hours Project — D&D 5e Character Creator
+![Character Vault — Dungeons & Dragons 5e character sheets, campaigns and live maps](docs/images/character-vault.png)
 
-A full-featured **D&D 5e character creator** built on top of the [5etools](https://5e.tools/) dataset, with a **traceable attribute system**: every number on your character sheet knows exactly where it came from.
+<p align="center">
+  <a href="#quick-start"><strong>Quick start</strong></a> ·
+  <a href="#players">Players</a> ·
+  <a href="#dungeon-masters">Dungeon Masters</a> ·
+  <a href="#live-maps">Live maps</a> ·
+  <a href="#development">Development</a>
+</p>
 
-See the [rules and resources guide](RULES.md) for edition choices, encounter controls, coverage limits and audit commands.
-See the [full automation backlog](AUTOMATION_BACKLOG.md) for remaining work and the per-record inventory.
+**Character Vault** is a D&D 5e character builder and campaign manager. Trace a saving throw back to the choices that shaped it, run an encounter from the DM screen, and reveal the next room on your players’ phones.
 
-## Features
+| How you play | Where to start | Where your saves live |
+| --- | --- | --- |
+| **Together on Wi-Fi** | [Host a browser game](#host-a-campaign) | On the host computer |
+| **Offline on a computer** | [Desktop app and Linux AppImage](DESKTOP.md) | In a local desktop profile |
+| **Offline on a phone** | [Build the Android APK](ANDROID.md) | In the app on that device |
 
-- **8-step character creation wizard**
-  1. Name & identity
-  2. Race (with subrace support)
-  3. Class, subclass & starting level
-  4. Background
-  5. Ability scores & racial ASIs
-  6. Starting equipment — pick between options (rapier *or* shortsword…) with weight/value breakdowns
-  7. Spellcasting selection — cantrips + per-level spell pickers for known, prepared, and half-caster classes
-  8. Review with **Cerberus** integrity inspection (auto-granted spells, missing prerequisites, etc.)
+## Quick start
 
-- **Traceable attributes** — every attribute is a `TracedValue`/`TracedModifier` carrying its origin (RACE, SUBRACE, BACKGROUND, CLASS, SUBCLASS, FEAT, ASI, MAGIC_ITEM, …). Query where any number came from via `GET /api/character/:id/sources/:attr`.
+From the repository root, use **Node.js 24 or newer** and npm. The browser server loads the bundled [5etools](https://5e.tools/) catalog on startup.
 
-- **Full character sheet** — tabs for attributes & skills, inventory & equipment, features & biography, spells (with slot tracking), and custom notes. Every spell/feature name is a tooltip with full 5etools-formatted text (via a ported `Parser`/`Tags`).
-
-- **Markdown export** — download a printable Markdown character sheet.
-
-- **Auth** — signup / login with bcrypt password hashing and SQLite-backed sessions.
-
-- **All D&D content** — races, subclasses, backgrounds, feats, spells, items, and character creation options straight from the 5etools JSON data, with source-tagged versions (PHB, XPHB, TCE, …).
-
-## Tech Stack
-
-| Layer | Technology |
-|-------|-----------|
-| Backend | Node.js, Express 5 (ES Modules) |
-| Views | EJS templating |
-| Storage | JSON files in `data/users.json` and `data/generated/characters/` |
-| Sessions | `express-session` + `better-sqlite3` (session DB lives in `~/.dndvault-sessions.db`) |
-| Auth | `bcrypt` |
-| Extras | `morgan` (logging) |
-
-## Getting Started
-
-For offline play, see the [desktop build and profile guide](DESKTOP.md) or the [Android project and build guide](ANDROID.md).
-
-### Prerequisites
-
-- Node.js **≥ 20** (project developed on Node 26)
-- npm
-
-### Installation
-
-```bash
-npm install
+```sh
+npm ci
+npm start
 ```
 
-### Configuration
+Open **[localhost:3000](http://localhost:3000)** and create an account. You’ll start in the Player hall. Use the arrow beside your name to **Switch to DM** or return to your characters.
 
-Copy the environment file if it does not exist:
+> [!NOTE]
+> The browser server listens on all IPv4 interfaces over plain HTTP by default. Use a trusted network and keep the port off the public internet. For this computer only, run `HOST=127.0.0.1 npm start` on Linux or macOS.
 
-```bash
-# config/.env
-PORT=3000
+## Players
+
+**Why does Rowan have +5 on Dexterity saves?** A Dexterity score of 16 gives the ranger +3. Proficiency adds another +2. Character Vault tracks where modifiers come from, so you can check the math as your character advances.
+
+[![Rowan Ashford’s level 3 ranger sheet showing ability scores, saving throws, skills and features](docs/images/character-sheet.png)](docs/images/character-sheet.png)
+
+- **Build a character.** Choose 2014, 2024 or mixed rules. The eight-step creator walks through identity, ancestry, class, background, abilities, equipment and spells, then checks the build with the Cerberus inspector.
+- **Look up a rule during play.** Select a weapon in **Inventory** to see its damage, properties and mastery for that printing. Follow a linked rule and use **Back** to return to the same spot.
+- **Keep your sheet current.** Track spell slots, manage equipment, take notes and advance your character. Download a Markdown copy for printing.
+
+See the [rules guide](RULES.md) for edition differences, spell selection and the limits of automation.
+
+## Dungeon Masters
+
+Keep the turn order, active creature and rules library open together. In the encounter below, the DM can check a goblin’s attacks and look up cover without leaving the fight.
+
+[![The Winding Road campaign in combat with initiative on the left, goblin actions in the center and rules on the right](docs/images/dm-screen.png)](docs/images/dm-screen.png)
+
+### Host a campaign
+
+1. **Host** — Keep the [browser server](#quick-start) running. Choose **Switch to DM → New campaign**, then open the campaign. Under **Party & invites**, share the address for your network and the invite code.
+2. **Players** — Open that address in a browser on the same network. Sign in or register on the host, create a character there and select **Join campaign** in the hall.
+3. **At the table** — Players open **View table** in the campaign. The DM controls what appears from **Player display**. Replacing an invite code leaves existing members in the party.
+
+> [!TIP]
+> On a phone, use the host’s address in your browser to join a live campaign. The standalone Android and desktop apps keep separate saves.
+
+### Run a session
+
+| Mode | What to do |
+| --- | --- |
+| **Prep** | Write scenes, keep secrets separate from read-aloud text and attach NPCs, maps or encounters. Type `@` to link a reference. |
+| **Explore** | Share a handout or read-aloud text, reveal the map and preview the players’ view. Rolls stay private until you make them public. |
+| **Combat** | Roll initiative, start the round and preview damage or healing with defenses and temporary HP included. End the fight to record XP, treasure and a recap. |
+
+Check **Saved** before leaving. Open the save status for version history or conflicting edits. **Settings** exports a private campaign archive with notes, history and media. Table HP and awards stay with the campaign copy.
+
+### Live maps
+
+Open **Maps**, upload an image or start with a grid, then select **Show map**. New maps start fully covered.
+
+| What players should see | DM action |
+| --- | --- |
+| The whole map | Choose **Reveal all and share**. DM-only tokens stay hidden. |
+| One room at a time | Choose **Keep fog and share**, then paint visible squares with **Reveal fog**. |
+| A token in a revealed square | Open the token and clear **DM layer only**. New tokens start private. |
+| A blank screen | Press **B**. Press it again to resume the display. |
+
+**Seeing only black or dark blue?** Open **Player display**. If it says **Blank**, select **Show live map** or resume the previous display. If it says **Live** and fog covers every square, reveal part or all of the map.
+
+<details>
+<summary><strong>Map tools, table controls and keyboard shortcuts</strong></summary>
+
+On phones, use the tabs for the roster, scene or map, and last tool. **Tools** opens the full list. On larger screens, drag the dividers to resize panels.
+
+| Key | Action |
+| --- | --- |
+| `/` or `Ctrl/⌘ K` | Search the campaign and rules library. Use arrows and Enter to open a result. |
+| `J` · `R` · `N` | Jot a note · Select the dice formula · Advance combat |
+| `F` · `Esc` | Expand the map · Cancel a stroke or exit the expanded view |
+| `+` · `−` · `0` | Zoom in · Zoom out · Fit the map |
+| `L` | Find the active participant during combat |
+| `B` | Blank or resume the player display |
+
+- **Pan and measure.** Drag in Pan map mode. While editing, use two fingers, Space and drag, or the middle mouse button. A focused map also accepts arrow keys. Measurements, pan and zoom stay on the DM screen.
+- **Place and move tokens.** Use **+ Token** for a single marker or place a group along an edge. Review the preview before placing. In **Pan map**, tap a token to see AC and HP, apply damage or add a condition.
+- **Edit shapes.** Drag a template or select it to change its size, endpoints or shape. Use the template list to select overlapping shapes.
+- **Project the table.** Anyone with an enabled projector link can view the display. Revoke or replace the link when you finish.
+
+</details>
+
+## Development
+
+The browser app uses Node.js ES modules, Express 5 and EJS. The desktop and Android builds share the character builder, rules and views.
+
+```sh
+npm run dev                 # Restart on server changes
+npm test                    # Run each root test script in its own process
+node scripts/audit_dm.js    # Browser checks with Chromium and ChromeDriver
 ```
 
-Set `SESSION_SECRET` in the process environment to keep sessions valid across restarts. Without it, the server generates a new random key at startup. Keep secrets outside tracked files. The wizard, character sheets, exports and source queries require login. Only the owner can access a character.
+[Desktop builds](DESKTOP.md) · [Android builds](ANDROID.md) · [Rules and resources](RULES.md) · [Automation backlog](AUTOMATION_BACKLOG.md) · [Audit notes](AUDIT.md)
 
-The app uses a single writer process. Hall summaries are indexed in memory on the first request and updated on saves and deletes. Restart after editing files externally. The wizard page is cached until restart.
+<details>
+<summary><strong>Server configuration, storage and migrations</strong></summary>
 
-For legacy data, `node migrate-data.js` prints a dry run. Back up accounts and characters before running `node migrate-data.js --apply` with the app stopped. Unmatched or ambiguous owners remain unresolved.
+Set these variables in the environment or in an untracked `config/.env` file.
 
-### Run
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `3000` | HTTP port. Allow it on your private network if players cannot connect. |
+| `HOST` | `0.0.0.0` | Bind to a specific private IPv4 address or use `127.0.0.1` for local access. |
+| `SESSION_SECRET` | Random on startup | Set a persistent random secret to keep sessions valid across restarts. |
+| `ENABLE_COMBAT_UI` | Unset | Set to `true` to show combat controls on character sheets. |
 
-```bash
-# Development (auto-reload via nodemon)
-npm run dev
+The web app uses bcrypt for passwords and SQLite for sessions at `~/.dndvault-sessions.db`. Accounts live in `data/users.json` and character records in `data/generated/characters/`. Run a single writer process. Restart after external edits to refresh the hall index and cached creator page.
 
-# Production
-npm start          # node server.js
-```
+For legacy saves, run `node migrate-data.js` for a dry run. Stop the app and back up accounts and characters before running `node migrate-data.js --apply`. Unmatched or ambiguous owners remain unresolved.
 
-Then open http://localhost:3000. Every login starts in the Player character hall. Open the arrow beside your name to **Switch to DM**, **Switch to Player**, or **Log out**. Characters and campaigns stay on the same account.
+</details>
 
-### Host a campaign on your LAN
+<details>
+<summary><strong>Codebase and character builder example</strong></summary>
 
-1. Run `npm start` on one computer and keep it running during play. Sign in, open the menu beside your name, and choose **Switch to DM**. Create a campaign on your dashboard.
-2. Share the address shown under **Invite players** that matches your Wi-Fi or Ethernet network, plus the invite code. If needed, allow the server port (default TCP 3000) through the host firewall for your private network.
-3. Players open that address in a browser on the same LAN, sign in or register on the host, then select **Join campaign** in their character hall. New players create a character on the host first. Refresh the campaign page to see changes.
+| Location | Responsibility |
+| --- | --- |
+| [server.js](server.js) · [app.js](app.js) | Browser startup and shared Express application |
+| [routes](routes/) · [controllers](controllers/) | Requests, permissions and responses |
+| [models](models/) · [rules](models/rules/) | Characters, spellbooks, traced modifiers, campaigns and rules |
+| [data/loader.js](data/loader.js) | Read-only catalog, base and magic item lookups, and relationships between records |
+| [views](views/) · [public](public/) | EJS templates, styles, images and browser code |
+| [desktop](desktop/) · [mobile](mobile/) | Electron and Capacitor apps |
 
-The host stores accounts, characters, campaigns and notes locally. Standalone desktop and Android saves are separate. Replacing a code prevents new joins with the old code and keeps existing members.
-
-Use a trusted network: the browser server uses plain HTTP and listens on all IPv4 interfaces by default. Avoid port forwarding and use unique local passwords. Set `HOST` in `config/.env` to a specific private IPv4 address to restrict the listener, or `127.0.0.1` for this computer only.
-
-> **Note on first boot:** the data loader parses the full 5etools dataset at startup. Startup takes a few seconds.
-
-### Run a session from the DM screen
-
-Choose **Switch to DM** and select a campaign name to open its DM screen. **Party & invites** opens the roster, invite code, server addresses and private campaign notes. Use **New campaign** above the list to start another game.
-
-On phones, the tabs switch between the party or turn order, the scene or battle map, and the last tool you opened. **Tools** lists all tools. On a larger screen, drag the panel dividers to resize them or close the drawer for more space.
-
-1. In **Prep**, add scenes, write read-aloud text separately from secrets, and attach NPCs, maps or encounters. Type `@` and part of a name to link a reference.
-2. In **Explore**, use **Show to players** to share read-aloud text. Open **Player display** to preview what players can see. The table starts blank. Press `B` to toggle blanking. Anyone with an enabled projector link can view the table until you revoke or replace the link.
-3. In **Combat**, launch an encounter or start a quick fight. Enter initiative or roll for the party, then use **Begin** and **Next turn**. Select **−** or **+** beside a character’s HP to preview damage or healing. The preview includes defenses and temporary HP. End the fight to record XP, treasure and a recap. Table HP and awards stay with the campaign copy.
-4. Check **Saved** before leaving. Open the save status to review versions or resolve simultaneous edits. **Settings** offers a private campaign export that includes notes, history and media.
-
-To share a map, select **Show map** or **Player display → Show live map**. New maps start fully covered. Choose **Reveal all and share** to show the whole map, or **Keep fog and share** and paint visible squares with **Reveal fog**. DM-only tokens stay hidden. Players open **View table** in their campaign. If the preview is black, check whether the table is blank. If the map is a solid dark color, check the fog.
-
-Maps open fitted to the session panel. Drag in **Pan map** mode and use the wheel, pinch, or **−** and **+** to zoom. **Fit** or `0` recenters the whole map. Press `F` to expand the map and `Esc` to return. During combat, the map header shows the round and whose turn it is. Select the name to return to the fight.
-
-While editing, pan with two fingers, Space and drag, or the middle mouse button. A focused map also supports the arrow keys. Press `Esc` before releasing a stroke to cancel it. Select **Pan** to finish using a tool. **Measure** keeps the distance visible while you zoom. Measurements, zoom and pan stay local to the DM screen.
-
-- **+ Token** adds a single marker or lets you place the party or enemies as a group. Pick an edge and review the preview. Existing tokens stay in place. New tokens default to **DM layer only**. Clear that option for tokens you want players to see in revealed cells.
-- **Place token** lets you pick a cell. **Move tokens** lets you drag markers. In **Pan map**, tap a token to see its AC and HP, apply damage or healing, or add a condition. Tap an empty cell to deselect.
-- During combat, press `L` or use the target button beside **Fit** to find the active participant. The same button in the map tools list finds individual tokens.
-- **Edit shapes** lets you drag a template to move it or select it to change its shape, endpoints or size. Use the list in map tools to choose among overlapping templates.
-
-Press `/` or `Ctrl/⌘ K` to search. Campaign results are available while the books load. Use the arrow keys and Enter to open a result, then Escape to go back. Press `J` to jot a note, `R` to select the dice formula and `N` to advance combat. Rolls are private until you select public rolls.
-
-Players can open **Inventory** on a character sheet and select a weapon to see its damage, properties and any mastery from that printing. **Back** returns to the same place after following a linked rule.
-
-## Project Structure
-
-```
-├── server.js              # Express entry point
-├── config/.env            # Environment variables
-├── routes/                # Express routers (main, auth, api)
-├── controllers/           # Request handlers
-├── models/                # Domain models & business logic
-│   ├── Character.js       # Character + Spellbook models
-│   ├── CharacterBuilder.js# Builds characters from wizard input
-│   ├── Cerberus.js        # Integrity inspector (source tracking checks)
-│   ├── SpellListResolver.js # Class spell lists, slots, prepared counts
-│   ├── TracedModifier.js  # Traceable attribute/value system
-│   └── User.js            # User auth model
-├── utils/
-│   ├── parser.js          # 5etools Parser + Tags (rendering helpers)
-│   └── featureSelectability.js
-├── data/                  # Read-only 5etools data (races, classes, spells…)
-│   ├── loader.js          # Singleton data loader + relationship maps
-│   └── generated/         # Generated characters (do not edit)
-├── views/                 # EJS templates (+ partials)
-└── public/                # Static assets (CSS/JS)
-```
-
-## API
-
-### Web routes
-
-| Method | Path | Purpose |
-|--------|------|---------|
-| GET | `/` | Landing page |
-| GET | `/login`, `/signup` | Auth pages |
-| GET | `/hall` | Character gallery (auth required) |
-| GET | `/createCharacter` | Character creator wizard |
-| POST | `/createCharacter` | Create character (auth required) |
-| GET | `/character/:id` | Character sheet |
-| GET | `/character/:id/markdown` | Markdown export |
-| PUT | `/character/:id` | Update character |
-| DELETE | `/character/:id` | Delete character |
-| POST | `/signup`, `/login`, `/logout` | Auth actions |
-
-### JSON API
-
-| Method | Path | Purpose |
-|--------|------|---------|
-| GET | `/api/spells/context/:className/:level` | Spell selection context (lists, slots, prepared counts) |
-| GET | `/api/spellbook` | Spellbook rendering data (Parser-formatted) |
-| GET | `/api/equipment/class/:className` | Starting equipment choices |
-| GET | `/api/lookup?type=&name=&source=` | Entity lookup with source links |
-| GET | `/api/character/:id/sources/:attr` | Trace which sources contributed to an attribute |
-| GET | `/api/:collection?q=term` | Query any loaded data collection |
-
-## Data Architecture
-
-- **`data/loader.js`** is a singleton that loads the 5etools JSON files at startup and exposes typed lookups:
-
-  ```js
-  loader.getRace(name, source);
-  loader.getClass(name, source);
-  loader.getBackground(name, source);
-  loader.getFeat(name, source);
-  loader.getSubclass(className, subclassName, source);
-  ```
-
-- It also builds **relationship maps** used by the inspector: `featOrigins`, `subraceParents`, `classFeatureParents`, `subclassFeatureParents`.
-
-- **Catalog files are read-only.** Accounts use `data/users.json`. Character records use `data/generated/characters/`.
-
-- The base-item data lives in `data/items-base.json` (`baseitem` array) and is merged into the item catalog at load time — basic gear (rapier, leather armor, …) and magic items are addressable through the same lookups.
-
-## Building Characters Programmatically
+Build the sample ranger in memory from the repository root using an ES module.
 
 ```js
 import loader from "./data/loader.js";
 import { CharacterBuilder } from "./models/CharacterBuilder.js";
 
 await loader.loadAll();
-
-const builder = new CharacterBuilder(loader);
-const character = builder.build({
-  name: "My Character",
-  race: "Goliath",
-  raceSource: "XPHB",
-  classes: [{ name: "Fighter", source: "PHB", level: 1 }],
-  backgrounds: [{ name: "Soldier", source: "PHB" }],
-  selectedCantrips: [{ name: "Guidance", source: "PHB" }],
-  selectedSpells: [{ name: "Aid", source: "PHB", level: 2 }],
-  equipmentChoices: [{ groupIndex: 0, choiceKey: "b" }],
+const ranger = new CharacterBuilder(loader).build({
+  name: "Rowan Ashford",
+  race: "Human",
+  raceSource: "PHB",
+  classes: [{ name: "Ranger", source: "PHB", level: 3 }],
+  backgrounds: [{ name: "Outlander", source: "PHB" }],
+  abilityScores: {
+    strength: 12, dexterity: 15, constitution: 14,
+    intelligence: 10, wisdom: 13, charisma: 8,
+  },
 });
-await character.save();
+console.log(ranger.abilityScores.getTotal("dexterity")); // 16
 ```
 
-## Tests
+The loader provides source-aware lookups such as `getClass(name, source)` and `getSubclass(className, subclassName, source)`. The inspector uses `featOrigins`, `subraceParents`, `classFeatureParents` and `subclassFeatureParents` to follow relationships.
 
-Run `npm test` for the regression, loader, feature and Cerberus scripts. Regression tests set `CHARACTER_DIR` to an isolated temporary directory before importing the character model.
+</details>
 
-```bash
-node test-loader.js
-node test-feature-select.js
-```
+<details>
+<summary><strong>Web routes and JSON API</strong></summary>
 
-`test-loader.js` verifies the whole dataset loads with zero unresolved references.
+Character sheets, exports and source queries require ownership. Campaign management and player displays have separate access checks.
 
-With Chromium and a matching ChromeDriver on your path, run `node scripts/audit_dm.js` to test campaigns, the DM screen, map gestures, token placement, conditions, player HP and inventory. The audit uses temporary saves and a loopback server. It checks the pixels of the player map before and after token reveals and fog edits, then verifies that blanking revokes access to the image.
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/`, `/login`, `/signup` | Landing and account pages |
+| POST | `/signup`, `/login`, `/logout` | Account actions |
+| GET | `/hall`, `/createCharacter` | Character hall and creator |
+| POST | `/createCharacter/preview`, `/createCharacter` | Preview or save a character |
+| GET, PUT, DELETE | `/character/:id` | Read, update or delete a character |
+| PUT | `/character/:id/advance` | Advance a character |
+| GET | `/character/:id/markdown` | Export Markdown |
+| GET | `/campaigns/:id/screen`, `/table/:id` | DM screen and player display |
+| GET | `/api/character/:id/sources/:attr` | Trace an attribute to its sources |
+| GET | `/api/spells/context/:className/:level`, `/api/spellbook` | Spell choices and spellbook data |
+| GET | `/api/equipment/class/:className` | Starting equipment |
+| GET | `/api/lookup?type=&name=&source=`, `/api/:collection?q=term` | Look up or search catalog entries |
 
-Add `--screens` to keep screenshots in a temporary folder. Add `--stress` to populate 300 extra scenes and time event handling and layout for searches, typing, dice, grid changes and combat turns with and without the map. These local timings exclude network requests and paint.
+</details>
 
-I should get back to this.
+<details>
+<summary><strong>Focused tests and browser audits</strong></summary>
 
-Run `node scripts/audit.js --sweep` for diagnostic timings, catalog checks and all class and subclass spell contexts at levels 1–20. [AUDIT.md](AUDIT.md) records the pre-fix baseline and remaining work.
+Run `node test-loader.js` to check catalog references or `node test-feature-select.js` for feature choices. Persistence tests should set `CHARACTER_DIR` to a temporary directory before importing the character model.
 
-## Credits & License
+The DM audit uses temporary saves and a loopback server. It checks campaigns, map gestures, conditions, player HP and inventory. It samples the image served to players to verify fog and token visibility, then checks that blanking revokes image access.
 
-- Game data and the `Parser`/`Tags` rendering code are ported from [5etools](https://5e.tools/) (content © Wizards of the Coast; 5etools data licensed under CC-BY; see 5etools licenses).
-- This project is a learning project — not affiliated with Wizards of the Coast.
+- `node scripts/audit_dm.js --screens` saves screenshots in a temporary folder.
+- `node scripts/audit_dm.js --stress` adds 300 scenes and measures event handling and layout, excluding network time and painting.
+- `node scripts/audit.js --sweep` checks the catalog and class and subclass spell contexts across levels 1–20.
+
+</details>
+
+## Credits and licensing
+
+Character Vault began as the **100 Hours Project**. It uses data and adapted `Parser` and `Tags` code from [5etools](https://5e.tools/). See the upstream licenses for attribution and reuse terms. Dungeons & Dragons and its game content belong to Wizards of the Coast. This independent project is unaffiliated with Wizards of the Coast.
