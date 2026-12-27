@@ -34,6 +34,14 @@ function effectChips(a, removable = false) {
   }).join("");
 }
 
+function effectDuration(s, effect) {
+  if (effect.timing === "minutes") return `${Math.ceil((effect.until - s.clock) / 60)} min left`;
+  if (!["start", "end"].includes(effect.timing)) return "Until removed";
+  const anchor = actor(s, effect.anchorId)?.name;
+  const when = anchor ? `${cap(effect.timing)} of ${anchor}’s turn` : "Turn unavailable";
+  return `${when} · ${effect.remaining} turn${effect.remaining === 1 ? "" : "s"} left`;
+}
+
 export function actorCard(app, a, inFight = false) {
   const s = app.s;
   const max = maxHealth(s, a);
@@ -155,8 +163,7 @@ export function renderActor(app, id, active = false) {
       a.kind === "pc" && !a.resources.length ? button("resource-add", "+ Resource", id, "small") : ""),
     ...a.effects.map(e => {
       const source = actor(s, e.sourceId);
-      const duration = e.timing === "minutes" ? `${Math.ceil((e.until - s.clock) / 60)} min left` :
-        e.timing !== "manual" ? `${e.remaining} × ${e.timing} of ${actor(s, e.anchorId)?.name || "missing actor"}’s turn` : "Until removed";
+      const duration = effectDuration(s, e);
       return `<div class="box">${effectChips({ ...a, effects: [e] }, true)}
         <small>${h([duration, source?.name, e.linked && "Concentration", e.secret && "Private"].filter(Boolean).join(" · "))}</small></div>`;
     }),
@@ -259,22 +266,63 @@ function effectForm(app, id) {
   const participants = actors(app.s).filter(x => !x.held && !x.removed).map(x => [x.id, x.name]);
   const activeId = app.s.combat?.active || "";
   const immunity = a.conditionImmune.length ? `<small>Normally immune: ${h(a.conditionImmune.join(", "))}. DM overrides are allowed.</small>` : "";
-  app.form("Condition · " + a.name, stack(
-    input("name", "Condition or effect", "", 'required autofocus list="effects" autocomplete="off"') +
-      `<datalist id="effects">${conditions.map(c => `<option value="${c}">`).join("")}</datalist>`,
-    row(...conditions.map(c => button("preset-effect", c, c, "small"))), immunity,
-    select("sourceId", "Source", [["", "Unspecified"], ...participants], activeId),
-    fieldGrid(select("timing", "Expires", [["manual", "Until removed"], ["start", "Start of turn"], ["end", "End of turn"], ["minutes", "In-game minutes"]]),
-      number("count", "Turns or minutes", 1, 1, 9999)),
-    select("anchorId", "Whose turn?", participants, id),
+  app.form("Conditions · " + a.name, stack(
+    '<div class="current-effects stack"></div>',
+    input("name", "New condition or effect", "", 'required autocomplete="off" placeholder="Choose below or type a custom effect"'),
+    '<div class="effect-presets">' + conditions.map(c => button("preset-effect", c, c, "small")).join("") + "</div>",
+    immunity,
+    fieldGrid(select("sourceId", "Source", [["", "Unspecified"], ...participants], activeId),
+      select("timing", "Expires", [["manual", "Until removed"], ["start", "Start of turn"], ["end", "End of turn"], ["minutes", "In-game minutes"]])),
+    fieldGrid(number("count", "Turns", 1, 1, 9999, 'required inputmode="numeric"'),
+      select("anchorId", "Whose turn?", participants, id)),
     check("linked", "End when the source loses concentration"), check("secret", "Keep off player display")),
   v => {
+    if (!v.name.trim()) throw new Error("Choose a condition or enter an effect.");
+    if (v.anchorId && !actor(app.s, v.anchorId)) throw new Error("Choose a current participant for the turn.");
     if (v.linked && !actor(app.s, v.sourceId)?.concentration) throw new Error("Choose a concentrating source first.");
     app.change(`${a.name}: ${v.name}`, s => {
       const effect = addEffect(s, actor(s, id), { ...v, name: safeName(v.name), linked: !!v.linked, turns: v.count, minutes: v.count });
       effect.secret = !!v.secret;
     });
   }, { submit: "Apply condition" });
+  const form = app.dialog.querySelector("form");
+  const { timing, count, anchorId, sourceId, linked } = form.elements;
+  const name = form.elements.namedItem("name");
+  const presets = form.querySelectorAll("[data-act=preset-effect]");
+  function update() {
+    const byTurn = ["start", "end"].includes(timing.value);
+    count.closest(".field-grid").hidden = count.disabled = timing.value === "manual";
+    count.closest("label").firstChild.textContent = timing.value === "minutes" ? "Minutes" : "Turns";
+    anchorId.closest("label").hidden = anchorId.disabled = !byTurn;
+    linked.closest("label").hidden = linked.disabled = !actor(app.s, sourceId.value)?.concentration;
+    if (linked.disabled) linked.checked = false;
+  }
+  function refreshEffects() {
+    const target = actor(app.s, id);
+    if (!target) {
+      app.close();
+      return app.toast("This participant is no longer at the table.");
+    }
+    const list = form.querySelector(".current-effects");
+    list.hidden = !target.effects.length;
+    list.innerHTML = target.effects.map(e => {
+      const detail = [effectDuration(app.s, e), e.linked && "Concentration", e.secret && "DM only"].filter(Boolean).join(" · ");
+      return `<div class="row"><div class="grow"><strong>${h(e.name)}</strong><small>${h(detail)}</small></div>` +
+        button("effect-end", "Remove", id, "small warn", e.id, "Remove " + e.name) + "</div>";
+    }).join("");
+    update();
+  }
+  name.oninput = () => {
+    for (const el of presets) {
+      const selected = el.dataset.id.toLowerCase() === name.value.trim().toLowerCase();
+      el.classList.toggle("selected", selected);
+      el.setAttribute("aria-pressed", selected);
+    }
+  };
+  form.onchange = update;
+  form.addEventListener("statechange", refreshEffects);
+  refreshEffects();
+  if (!a.effects.length && matchMedia("(pointer: fine)").matches) name.focus();
 }
 
 function resolveSave(app, id, focus) {
@@ -357,12 +405,18 @@ export const partyActions = {
     });
   },
   "effect-add": effectForm,
-  "preset-effect"(app, id) { app.dialog.querySelector('[name="name"]').value = id; },
-  "effect-end"(app, id, effect) {
+  "preset-effect"(app, id) {
+    const field = app.dialog.querySelector('[name="name"]');
+    field.value = id;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  },
+  "effect-end"(app, id, effect, target) {
+    const fromDialog = target?.closest(".current-effects");
     app.change("Removed effect", s => {
       const a = actor(s, id);
       a.effects = a.effects.filter(e => e.id !== effect);
     });
+    if (fromDialog) app.close();
   },
   "condition-rule"(app, name) {
     const rule = app.library.rules.get(name.toLowerCase());

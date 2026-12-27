@@ -47,6 +47,18 @@ export const jsonRequest = (method, body) => ({
   method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
 });
 
+// Only this layer, the event log and the generated player frame can change.
+// The rest of the campaign may still be in use by undo or an in-flight save.
+export function mapEdit(id, layer) {
+  return {
+    mapOnly: id, layer,
+    copy: s => ({
+      ...s, log: s.log.slice(), display: { ...s.display },
+      maps: s.maps.map(m => m.id === id ? { ...m, [layer]: structuredClone(m[layer]) } : m),
+    }),
+  };
+}
+
 export function download(file, data) {
   const link = document.createElement("a");
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));

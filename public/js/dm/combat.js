@@ -195,6 +195,7 @@ export function reorder(rows, id, destination, key = row => row.id) {
 
 function tick(state, anchor, timing) {
   for (const a of actors(state)) {
+    if (!a.effects.length) continue;
     a.effects = a.effects.filter(e => {
       if (e.anchorId !== anchor || e.timing !== timing || --e.remaining > 0) return true;
       event(state, `${a.name}: ${e.name} expired`);
@@ -203,20 +204,35 @@ function tick(state, anchor, timing) {
   }
 }
 
+function turnOrder(fight) {
+  if (!fight?.order.length) throw new Error("Add combatants to the order first.");
+  const current = fight.order.indexOf(fight.active);
+  const next = (current + 1) % fight.order.length;
+  return { outgoing: fight.order[current], incoming: fight.order[next], newRound: current !== -1 && !next };
+}
+
+// Only the incoming participant resets resources and rolls recharges. Effects
+// on anyone can expire at either end of a turn or when the clock advances.
+export function copyForTurn(state) {
+  const fight = state.combat;
+  const { incoming } = turnOrder(fight);
+  const copy = a => a.id === incoming || a.effects.length ? structuredClone(a) : a;
+  return {
+    ...state, party: state.party.map(copy), combat: { ...fight, enemies: fight.enemies.map(copy) },
+    log: state.log.slice(), display: { ...state.display },
+  };
+}
+
 export function nextTurn(state, random = die) {
   const fight = state.combat;
-  if (!fight?.order.length) throw new Error("Add combatants to the order first.");
-  let index = fight.order.indexOf(fight.active);
-  if (index !== -1) {
-    tick(state, fight.active, "end");
-    if (++index === fight.order.length) {
-      index = 0;
-      fight.round++;
-      advanceClock(state, 6);
-    }
-  } else index = 0;
+  const { outgoing, incoming, newRound } = turnOrder(fight);
+  if (outgoing) tick(state, outgoing, "end");
+  if (newRound) {
+    fight.round++;
+    advanceClock(state, 6);
+  }
   fight.running = true;
-  fight.active = fight.order[index];
+  fight.active = incoming;
   tick(state, fight.active, "start");
   const a = active(state);
   a.reaction = true;

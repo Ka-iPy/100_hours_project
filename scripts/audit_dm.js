@@ -307,6 +307,31 @@ async function map() {
   await shot("portrait");
   const { x, y } = point;
   const mouse = (type, data) => cdp("Input.dispatchMouseEvent", { type, x, y, ...data });
+  await input("[data-change=map-tool]", "measure");
+  await mouse("mousePressed", { button: "left", buttons: 1 });
+  await mouse("mouseMoved", { y: y - 90, button: "left", buttons: 1 });
+  await mouse("mouseReleased", { y: y - 90, button: "left" });
+  const distance = await text("#map-distance");
+  assert.match(distance, /^[1-9].*ft\.$/);
+  await js(() => { window.measured = window.canvas.toDataURL(); });
+  await key("+", "Equal");
+  await delay(120);
+  await key("0", "Digit0");
+  await delay(120);
+  assert.equal(await text("#map-distance"), distance);
+  assert.ok(await js(() => window.measured === window.canvas.toDataURL()));
+  await click(".pan-return");
+  assert.equal(await text("#map-distance"), "");
+  assert.ok(await js(() => window.measured !== window.canvas.toDataURL()));
+  await input("[data-change=map-tool]", "reveal");
+  await js(() => { window.covered = window.canvas.toDataURL(); });
+  await mouse("mousePressed", { button: "left", buttons: 1 });
+  await mouse("mouseMoved", { y: y + 120, button: "left", buttons: 1 });
+  await until(() => js(() => window.covered !== window.canvas.toDataURL()), "fog preview");
+  await key("Escape");
+  await mouse("mouseReleased", { y: y + 120, button: "left" });
+  assert.equal(await js(() => document.querySelector("[data-change=map-tool]").value), "pan");
+  assert.ok(await js(() => window.covered === window.canvas.toDataURL()));
   await mouse("mouseWheel", { deltaX: 0, deltaY: -290 });
   await until(async () => await text(".map-percent") !== "100%", "wheel zoom");
   const zoom = await text(".map-percent");
@@ -346,7 +371,8 @@ async function map() {
   assert.equal(DmScreen.load(campaign).record.revision, revision);
   await click(".map-scroll");
   await saved();
-  assert.equal(DmScreen.load(campaign).record.state.maps.at(-1).fog.length, 127);
+  const remainingFog = DmScreen.load(campaign).record.state.maps.at(-1).fog;
+  assert.equal(remainingFog.length, 127);
   await click(".map-share");
   await saved();
   const live = origin + "/table/" + campaign.id;
@@ -354,15 +380,221 @@ async function map() {
   assert.ok(view.card?.image.endsWith(".jpg"));
   const url = live + "/visual/" + view.card.image;
   assert.equal((await fetch(url)).status, 200);
+  const cell = before.state.maps.at(-1).fog.find(i => !remainingFog.includes(i));
+  const pixel = await js(async (url, cell) => {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const ctx = document.createElement("canvas").getContext("2d");
+    ctx.drawImage(image, -(cell % 8 + .5) * image.width / 8, -(Math.floor(cell / 8) + .5) * image.height / 16);
+    return [...ctx.getImageData(0, 0, 1, 1).data];
+  }, url, cell);
+  assert.ok(pixel[1] > 150, "The uploaded green background reached the revealed player square");
   await click(".map-share");
   await saved();
   assert.equal((await fetch(url)).status, 404);
+  assert.ok(await js(() => window.canvas.isConnected));
   await click("#phone-tabs [data-act=all-tools]");
   await waitFor(".tool-menu");
   await shot("tools");
   await checkFit();
   await click("dialog [data-act=cancel]");
   console.log("Portrait upload, fit, zoom, pinch, edit isolation, roll continuity and live map blanking passed.");
+}
+
+async function templates() {
+  const shapes = () => DmScreen.load(campaign).record.state.maps[0].shapes;
+  const move = async (tool, from, to) => {
+    await input("[data-change=map-tool]", tool);
+    const bounds = await js(() => document.querySelector("#battle-map").getBoundingClientRect().toJSON());
+    const point = ([x, y]) => ({ x: bounds.left + (x + .5) * bounds.width / 24,
+      y: bounds.top + (y + .5) * bounds.height / 16 });
+    for (const [type, position] of [["mousePressed", from], ["mouseMoved", to], ["mouseReleased", to]]) {
+      await cdp("Input.dispatchMouseEvent", { type, ...point(position), button: "left", buttons: type === "mouseReleased" ? 0 : 1 });
+    }
+    await saved();
+  };
+  await move("circle", [6, 6], [9, 6]);
+  assert.deepEqual(shapes()[0], { kind: "circle", start: { x: 6, y: 6 }, end: { x: 9, y: 6 } });
+  await move("template", [6, 6], [8, 9]);
+  assert.deepEqual(shapes()[0], { kind: "circle", start: { x: 8, y: 9 }, end: { x: 11, y: 9 } });
+  await move("template", [8, 9], [8, 9]);
+  await waitFor("dialog [name=endX]");
+  await input("dialog [name=endX]", "14");
+  await click("dialog .primary");
+  await saved();
+  assert.equal(shapes()[0].end.x, 13);
+  await move("template", [8, 9], [8, 9]);
+  await click('dialog [value="remove"]');
+  await saved();
+  assert.deepEqual(shapes(), []);
+  await click(".pan-return");
+  console.log("Map template placement, movement, editing and removal passed.");
+}
+
+async function tokenEffects(character) {
+  const effect = () => DmScreen.load(campaign).record.state.party[0].effects[0];
+  await click('.token-actions [data-act="effect-add"]');
+  assert.ok(!await visible("dialog [name=count]"));
+  assert.ok(!await visible("dialog [name=anchorId]"));
+  assert.ok(!await visible("dialog [name=linked]"));
+  await click('dialog [data-act="preset-effect"][data-id="Poisoned"]');
+  assert.ok(await visible('dialog [data-id="Poisoned"][aria-pressed="true"]'));
+  await input("dialog [name=timing]", "minutes");
+  assert.ok(await visible("dialog [name=count]"));
+  assert.ok(!await visible("dialog [name=anchorId]"));
+  await input("dialog [name=timing]", "end");
+  assert.ok(await visible("dialog [name=anchorId]"));
+  await input("dialog [name=count]", "2");
+  await click("dialog [name=secret]");
+  await checkFit();
+  await shot("condition");
+  await click("dialog .primary");
+  await saved();
+  const e = effect();
+  assert.deepEqual([e.name, e.remaining, e.anchorId, e.secret], ["Poisoned", 2, character.id, true]);
+  assert.equal(await text('.token-actions [data-act="effect-add"]'), "Effects (1)");
+  await click('.token-actions [data-act="effect-add"]');
+  assert.match(await text(".current-effects"), /Poisoned[\s\S]*End of Evelyn’s turn · 2 turns left · DM only/);
+  await shot("condition-active");
+  await click('dialog [data-act="effect-end"]');
+  await saved();
+  assert.equal(effect(), undefined);
+  assert.equal(await text('.token-actions [data-act="effect-add"]'), "Condition");
+}
+
+async function tokens(character) {
+  await click("#stage .map-actions [data-act=token-edit]");
+  await input("dialog [name=actorId]", character.id);
+  await input("dialog [name=x]", "13");
+  await input("dialog [name=y]", "9");
+  await click("dialog .primary");
+  await saved();
+  const before = DmScreen.load(campaign).record;
+  const marker = before.state.maps[0].tokens.at(-1);
+  assert.deepEqual([marker.actorId, marker.x, marker.y, marker.hidden], [character.id, 12, 8, true]);
+  const cell = () => js(() => {
+    const r = document.querySelector("#battle-map").getBoundingClientRect();
+    return { x: r.left + r.width * 12.5 / 24, y: r.top + r.height * 8.5 / 16 };
+  });
+  const p = await cell();
+  const mouse = (type, data = {}) => cdp("Input.dispatchMouseEvent", { type, ...p, button: "left", ...data });
+  await mouse("mousePressed", { buttons: 1 });
+  await mouse("mouseMoved", { buttons: 1, x: p.x + 36 });
+  await mouse("mouseMoved", { buttons: 1 });
+  await mouse("mouseReleased");
+  assert.ok(!await visible(".token-name"));
+  await mouse("mousePressed", { buttons: 1 });
+  await mouse("mouseReleased");
+  assert.match(await text(".token-name"), /Evelyn/);
+  assert.match(await text(".token-name"), /DM only/);
+  await shot("token");
+  await key("Escape");
+  assert.ok(!await visible(".token-name"));
+  await size(390, 800);
+  const point = await cell();
+  const touch = (type, ...touchPoints) => cdp("Input.dispatchTouchEvent", { type, touchPoints });
+  await touch("touchStart", point, { ...point, y: point.y + 60 });
+  await touch("touchEnd");
+  assert.ok(!await visible(".token-name"));
+  await touch("touchStart", point);
+  await touch("touchEnd");
+  await waitFor(".token-name");
+  await shot("token-mobile");
+  for (const [w, h] of [[390, 800], [320, 568], [560, 320], [741, 400]]) {
+    await size(w, h);
+    await checkFit();
+    assert.ok(await visible(".token-hp"));
+  }
+  assert.equal(DmScreen.load(campaign).record.revision, before.revision);
+  await size(390, 800);
+  await tokenEffects(character);
+  await click('.token-actions [data-value="damage"]');
+  await click('dialog [data-act=hp-preset][data-id="5"]');
+  await click("dialog .primary");
+  await saved();
+  assert.equal(await text(".token-hp"), (character.hp - 5) + "/18 HP");
+  assert.equal(DmScreen.load(campaign).record.state.party[0].hp, character.hp - 5);
+  await click('[data-act="token-close"]');
+  await size(1440, 900);
+  await click('#edit-tools [data-act="undo"]');
+  await saved();
+  assert.equal(DmScreen.load(campaign).record.state.party[0].hp, character.hp);
+  console.log("Token selection, drag isolation, condition timing and removal, HP edits and undo passed.");
+}
+
+async function groups() {
+  const map = () => DmScreen.load(campaign).record.state.maps[0];
+  const original = map().tokens[0];
+  const add = async (kind, count, edge) => {
+    await click("#stage .map-actions [data-act=token-edit]");
+    await click(`dialog [data-act=token-group][data-value=${kind}]`);
+    await input("dialog [name=edge]", edge);
+    assert.equal(await js(() => document.querySelectorAll(".token-preview circle").length), map().tokens.length + count);
+    assert.ok(await js(() => document.querySelector("dialog [name=hidden]").checked));
+    if (kind === "foes") {
+      await size(390, 800);
+      await shot("group-preview");
+      await checkFit();
+      await size(1440, 900);
+    }
+    await click("dialog .primary");
+    await saved();
+  };
+  await add("party", 5, "bottom");
+  assert.equal(map().tokens.length, 6);
+  await add("foes", 24, "top");
+  const placed = map().tokens;
+  assert.deepEqual(placed[0], original);
+  assert.equal(placed.length, 30);
+  assert.equal(new Set(placed.map(t => t.actorId)).size, 30);
+  assert.equal(new Set(placed.map(t => t.x + "," + t.y)).size, 30);
+  assert.ok(placed.every(t => t.hidden));
+  assert.ok(placed.slice(6).every(t => t.y === 0));
+  await click('#edit-tools [data-act="undo"]');
+  await saved();
+  assert.equal(map().tokens.length, 6);
+  await click('#edit-tools [data-act="redo"]');
+  await saved();
+  assert.deepEqual(map().tokens, placed);
+  await click("#stage .map-actions [data-act=token-edit]");
+  assert.ok(!await visible("dialog [data-act=token-group]"));
+  await click('dialog [data-act="cancel"]');
+  console.log("Party and enemy placement, preview, no duplicates, hidden defaults and single-step undo passed.");
+}
+
+async function locate() {
+  const before = DmScreen.load(campaign).record;
+  const name = await text("#roster .active .actor-name");
+  const map = before.state.maps[0];
+  const token = map.tokens.find(t => t.actorId === before.state.combat.active);
+  await size(390, 800);
+  await click(".zoom-controls [data-act=token-find]");
+  assert.equal(await text(".token-name strong"), name);
+  assert.ok(await js(({ x, y }) => {
+    const box = document.querySelector(".map-scroll").getBoundingClientRect();
+    const image = document.querySelector("#battle-map").getBoundingClientRect();
+    const cell = image.width / 24;
+    return cell > 50 && image.left + x * cell >= box.left - 1 && image.top + y * cell >= box.top - 1 &&
+      image.left + (x + 1) * cell <= box.right + 1 && image.top + (y + 1) * cell <= box.bottom + 1;
+  }, token));
+  await delay(110);
+  await shot("located");
+  await key("Escape");
+  assert.ok(!await visible(".token-name"));
+  await click('.zoom-controls [data-id="fit"]');
+  await click("#stage [data-act=open-map]");
+  await click(".token-list-row [data-act=token-find]");
+  assert.equal(await text(".token-name strong"), before.state.party[0].name);
+  await click('[data-act="token-close"]');
+  await size(1440, 900);
+  await key("l", "KeyL");
+  assert.equal(await text(".token-name strong"), name);
+  await key("Escape");
+  await key("0", "Digit0");
+  assert.equal(await text(".map-percent"), "100%");
+  assert.equal(DmScreen.load(campaign).record.revision, before.revision);
+  console.log("Active and named tokens can be located without editing the campaign.");
 }
 
 async function combat() {
@@ -391,23 +623,129 @@ async function combat() {
   await measure("turn", "#roster [data-act=next-turn]");
   await click("#stage [data-act=toggle-map]");
   await waitFor("#battle-map");
+  await templates();
+  await tokens(state.party[0]);
+  await groups();
+  await locate();
+  if (stress) {
+    await click('#stage [data-act="open-map"]');
+    await measure("grid", '#drawer [data-act="grid"]');
+    await click('#drawer [data-act="grid"]');
+  }
+  await input("[data-change=map-tool]", "reveal");
+  await js(() => { window.battle = document.querySelector("#battle-map"); });
+  const turn = await text(".map-turn");
+  await click('[data-act="zoom"][data-id="in"]');
+  await key("n", "KeyN");
+  assert.notEqual(await text(".map-turn"), turn);
+  assert.equal(await text(".map-turn"), "R1 · " + await text("#roster .active .actor-name"));
+  assert.ok(await js(() => window.battle.isConnected));
+  assert.equal(await text(".map-percent"), "125%");
+  await click('[data-act="zoom"][data-id="fit"]');
+  await measure("turn with map", "#roster [data-act=next-turn]");
+  await click("#tool-links [data-id=maps]");
+  await key("f", "KeyF");
+  assert.ok(await visible(".map-focus"));
+  await key("Escape");
+  await click(".map-title");
+  await click("#stage [data-act=toggle-map]");
   await input("[data-change=map-tool]", "reveal");
   for (const [width, height] of [[1440, 757], [1280, 720], [1121, 740], [1024, 768], [844, 390], [741, 400],
     [768, 1024], [720, 360], [640, 360], [626, 355], [560, 320], [390, 800], [320, 568]]) {
     await size(width, height);
     for (const expanded of [false, true]) {
       await checkFit();
+      if (width <= 740 && !expanded) {
+        assert.ok(await js(() => [...document.querySelectorAll("#phone-tabs .segments button")].every(
+          el => el.clientWidth && el.scrollWidth <= el.clientWidth + 1)), "Tab names at " + width + "×" + height);
+      }
       assert.equal(await js(() => {
         const b = document.querySelector(".map-controls").getBoundingClientRect();
         const stage = document.querySelector("#stage").getBoundingClientRect();
         return b.width > 0 && b.bottom <= stage.bottom + 1 && document.querySelector(".map-scroll").clientHeight > 0;
       }), true, "Map controls at " + width + "×" + height);
+      assert.ok(await js(() => {
+        const turn = document.querySelector(".map-turn");
+        return turn.clientWidth && turn.scrollWidth <= turn.clientWidth + 1;
+      }), "Active name at " + width + "×" + height + (expanded ? " expanded" : ""));
       if ([1440, 390, 640, 560].includes(width)) await shot("fight-" + width + (expanded ? "-expanded" : ""));
       await click("[data-act=map-focus]");
     }
   }
+  await click('#phone-tabs [data-id="party"]');
+  await until(() => js(() => {
+    const active = document.querySelector("#roster .active").getBoundingClientRect();
+    return active.top >= document.querySelector("#roster .pane-title").getBoundingClientRect().bottom - 1 &&
+      active.bottom <= document.querySelector("#roster").getBoundingClientRect().bottom + 1;
+  }), "current participant in the phone turn order");
+  await click('#phone-tabs [data-id="stage"]');
   await saved();
   console.log("Large combat, turn order, responsive workspaces and expanded map controls passed.");
+}
+
+// Read the pixels served to players. The campaign state and the DM canvas
+// alone cannot tell us if the delivered image contains a private token.
+async function publicTokens() {
+  await size(1440, 900);
+  const live = origin + "/table/" + campaign.id;
+  const map = DmScreen.load(campaign).record.state.maps[0];
+  const marker = map.tokens[0];
+  const cells = map.tokens.map(({ x, y }) => [(x + .7) / map.cols, (y + .68) / map.rows]);
+  async function image() {
+    await saved();
+    const view = await (await fetch(live + "/live")).json();
+    assert.doesNotMatch(JSON.stringify(view), /Evelyn|Goblin|actorId|18 HP/);
+    const url = live + "/visual/" + view.card.image;
+    const pixels = await js(async (url, cells) => {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0);
+      return cells.map(([x, y]) => [...ctx.getImageData(canvas.width * x, canvas.height * y, 1, 1).data]);
+    }, url, cells);
+    return { url, pixels };
+  }
+  await click('#stage [data-act="open-map"]');
+  await click(".map-share");
+  await click("dialog .primary");
+  const fogged = await image();
+  assert.ok(fogged.pixels.every(pixel => pixel.slice(0, 3).every(value => value < 40)));
+  await click(".map-share");
+  await click(".display-state");
+  assert.match(await text("#drawer"), /table is blank/);
+  await click('#drawer [data-act="map-show"]');
+  await click('dialog [value="reveal"]');
+  await until(() => js(() => document.querySelector("#projection-preview img")?.naturalWidth), "decoded map preview");
+  await click('#stage [data-act="open-map"]');
+  const hidden = await image();
+  const background = ([r, g, b]) => r < 80 && g < 110 && b < 110;
+  assert.ok(hidden.pixels.every(background), "DM-only tokens stay off the fully revealed map");
+  await click(`#drawer [data-act="token-edit"][data-id="${marker.id}"]`);
+  await click("dialog [name=hidden]");
+  await click("dialog .primary");
+  const revealed = await image();
+  assert.ok(revealed.pixels[0][1] > 140, "The revealed mint token reached the player image");
+  assert.ok(revealed.pixels.slice(1).every(background));
+  assert.equal((await fetch(hidden.url)).status, 404);
+  await input("[data-change=map-tool]", "cover");
+  const point = await js(([x, y]) => {
+    const rect = document.querySelector("#battle-map").getBoundingClientRect();
+    return { x: rect.left + rect.width * x, y: rect.top + rect.height * y };
+  }, cells[0]);
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await cdp("Input.dispatchMouseEvent", { type, ...point, button: "left", buttons: type === "mousePressed" ? 1 : 0 });
+  }
+  const covered = await image();
+  assert.ok(covered.pixels[0].slice(0, 3).every(value => value < 40), "Fog covers the revealed token");
+  assert.equal((await fetch(revealed.url)).status, 404);
+  await click(".map-share");
+  await saved();
+  assert.equal((await fetch(covered.url)).status, 404);
+  console.log("Delivered player images hide all 30 private tokens, reveal just one and cover it again.");
 }
 
 async function projector() {
@@ -467,6 +805,15 @@ async function player() {
   await click("#my-health .rpg-btn-primary");
   await until(async () => (await text("#my-health [role=status]")).includes("HP saved"), "player HP");
   assert.equal(DmScreen.load(campaign).record.state.party.find(a => a.sheetId === hero.id).temp, 5);
+  await click('a[href="/table/' + campaign.id + '"]');
+  await waitFor("#table-display.blank");
+  const screen = DmScreen.load(campaign);
+  screen.record.state.display.blank = false;
+  screen.save(screen.record.state, screen.record.revision, "Resume table for joined player");
+  await until(() => js(() => {
+    const image = document.querySelector("#table-display img");
+    return image?.naturalWidth && image.clientWidth && image.clientHeight;
+  }), "visible map for joined player");
   await go("/character/" + hero.id);
   await click("[aria-controls=tab-inventory]");
   for (const book of ["PHB", "XPHB"]) {
@@ -496,6 +843,7 @@ try {
   await workspace();
   await map();
   await combat();
+  await publicTokens();
   await projector();
   await player();
   const errors = (await send("/log", { type: "browser" })).filter(e => e.level === "SEVERE");

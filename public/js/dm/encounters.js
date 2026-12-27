@@ -3,7 +3,7 @@ import {
   scene, signed, uid,
 } from "./domain.js";
 import {
-  addMonster, applyArea, areaSaves, finishCombat, initiative, launch, nextTurn, reinforce, removeCombatant,
+  addMonster, applyArea, areaSaves, copyForTurn, finishCombat, initiative, launch, nextTurn, reinforce, removeCombatant,
   reorder, saveBonus, sortInitiative,
 } from "./combat.js";
 import { logRoll, rollFormula } from "./dice.js";
@@ -328,7 +328,7 @@ export const encounterActions = {
   },
   "sort-order": app => app.change("Sorted initiative", sortInitiative),
   "next-turn"(app) {
-    app.change("Next turn", s => nextTurn(s));
+    app.change("Next turn", s => nextTurn(s), { copy: copyForTurn, turnOnly: true });
     if (!app.ui.showMap) $("#stage").scrollTop = 0;
     $("#roster .active")?.scrollIntoView({ block: "nearest" });
   },

@@ -30,7 +30,7 @@ async function update() {
       clear();
       if (view.card?.image) {
         const image = await fetch(`${base}/visual/${view.card.image}`, { headers, signal });
-        if (!image.ok) return;
+        if (!image.ok) return clear("Retrying table image…");
         objectURL = URL.createObjectURL(await image.blob());
         imageId = view.card.image;
       }

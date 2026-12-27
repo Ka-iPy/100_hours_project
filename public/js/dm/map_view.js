@@ -27,6 +27,12 @@ export function transform(view, rect, from, to, factor) {
   view.zoom = zoom;
 }
 
+export function focusCell(view, fit, map, token) {
+  view.zoom = clamp(Math.max(view.zoom, 52 * map.cols / fit.width), 1, 8);
+  view.x = .5 - (token.x + .5) / map.cols;
+  view.y = .5 - (token.y + .5) / map.rows;
+}
+
 function gesture(points) {
   const [a, b] = points.values();
   if (!b) return { ...a, span: 1 };
@@ -36,7 +42,7 @@ function gesture(points) {
 export function bindViewport(canvas, view, edit) {
   const box = canvas.parentElement;
   const pointers = new Map();
-  let navigating = false, space = false;
+  let navigating = false, space = false, tap;
   const controls = box.parentElement;
   const percent = controls.querySelector(".map-percent");
   const out = controls.querySelector('[data-act="zoom"][data-id="out"]');
@@ -123,11 +129,18 @@ export function bindViewport(canvas, view, edit) {
     box.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, point(e));
     if (pointers.size > 1) edit.cancel();
-    navigating = pointers.size > 1 || e.button === 1 || space || e.target !== canvas || !edit.start(e);
+    const pan = pointers.size > 1 || e.button === 1 || space;
+    navigating = pan || e.target !== canvas || !edit.start(e);
+    // A second pointer, a pan modifier or a drag rules out a tap for the
+    // whole gesture, even when the pointer ends back over the same token.
+    tap = !pan && navigating ? { ...point(e), radius: e.pointerType === "touch" ? 9 : 4 } : null;
     box.classList.toggle("dragging", navigating);
   };
+  const withinTap = e => tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= tap.radius;
   box.onpointermove = e => {
     if (!pointers.has(e.pointerId)) return;
+    if (withinTap(e)) return;
+    tap = null;
     const before = gesture(pointers);
     pointers.set(e.pointerId, point(e));
     if (!navigating) return edit.move(e);
@@ -138,6 +151,9 @@ export function bindViewport(canvas, view, edit) {
   function end(e) {
     if (!pointers.delete(e.pointerId)) return;
     if (!pointers.size) box.classList.remove("dragging");
+    const inspect = e.type === "pointerup" && withinTap(e);
+    tap = null;
+    if (inspect) return edit.tap(e);
     if (!navigating) {
       if (e.type === "pointerup") edit.finish(e);
       else edit.cancel();
@@ -145,6 +161,15 @@ export function bindViewport(canvas, view, edit) {
   }
   box.onpointerup = box.onpointercancel = box.onlostpointercapture = end;
   return {
+    cancelEdit: edit.cancel,
+    locate(map, token) {
+      // The map may have just returned from a phone drawer.
+      fit();
+      if (pointers.size || !width || !height) return;
+      focusCell(view, fitRect(width, height, canvas.width, canvas.height), map, token);
+      paint();
+      box.focus({ preventScroll: true });
+    },
     zoom: id => zoom(id === "in" ? 1.25 : id === "out" ? .8 : 0),
     destroy() {
       clearTimeout(resizeTimer);

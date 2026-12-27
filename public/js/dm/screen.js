@@ -1,5 +1,5 @@
 import { Soundboard, audioActions, renderAudio } from "./audio.js";
-import { actors, currentMap, modeNames } from "./domain.js";
+import { actors, currentMap, find, modeNames } from "./domain.js";
 import { encounterActions, renderEncounter, renderEncounters, renderReport, renderTracker } from "./encounters.js";
 import { bindControls, showDialog } from "./controls.js";
 import { journalActions, renderCast, renderJournal, renderStage } from "./journal.js";
@@ -39,7 +39,7 @@ const parents = {
 };
 const phoneNames = {
   encounters: "Fights", encounter: "Fight", reference: "Card", actor: "Stats", notice: "Checks",
-  display: "Players", handout: "Share", invites: "Invites", map: "Layers", treasury: "Loot",
+  display: "Players", handout: "Share", invites: "Invites", maps: "Map list", map: "Layers", treasury: "Loot",
   report: "Report", versions: "Saves", settings: "Setup",
 };
 
@@ -179,6 +179,22 @@ function renderDrawer(reset = false) {
   if (panel === "display") updatePreview(app);
 }
 
+function refreshLayer(id, layer) {
+  const map = find(app.s.maps, id);
+  const record = app.library.get(id);
+  if (record?.kind === "map") record[layer] = map[layer];
+  if (app.ui.showMap && currentMap(app.s)?.id === id) app.viewport?.refresh();
+  if (!app.ui.open) return;
+  const panel = app.ui.panel;
+  if (panel === "map" && app.ui.id === id) {
+    if (layer !== "grid") return renderDrawer();
+    // A grid toggle changes only its own label in the tools drawer. A full
+    // replacement here would lay out every token row on a crowded map.
+    $('[data-act="grid"]', drawer).textContent = map.grid ? "Hide grid" : "Show grid";
+    rendered.delete(drawer);
+  } else if ((panel === "maps" && layer === "tokens") || ["log", "versions", "display"].includes(panel)) renderDrawer();
+}
+
 function renderCenter(reset = false) {
   if (!app.ui.showMap || !currentMap(app.s)) {
     app.ui.showMap = app.ui.focusMap = false;
@@ -191,7 +207,7 @@ function renderCenter(reset = false) {
 
 // Keep each participant's controls mounted across turns and reorder the same
 // nodes when initiative changes. Most turns touch only two active markers.
-function renderRoster() {
+function renderRoster(previous) {
   const { s } = app;
   const fight = s.mode === "Combat" && s.combat;
   const root = $("#roster");
@@ -200,6 +216,7 @@ function renderRoster() {
   if (round && round.textContent !== String(fight.round)) round.textContent = fight.round;
   const list = $(".actor-list", root);
   const nodes = new Map([...list.children].map(el => [el.dataset.actor, el]));
+  const unchanged = previous && new Set(actors(previous));
   const index = new Map(actors(s).map(a => [a.id, a]));
   const order = fight ? fight.order : s.party.map(a => a.id);
   let cursor = list.firstElementChild;
@@ -217,19 +234,25 @@ function renderRoster() {
     else el.removeAttribute("aria-current");
     el.classList.toggle("active", active);
     el.classList.toggle("hidden-actor", !!a.hidden);
-    replace(el, actorCard(app, a, !!fight));
+    if (!unchanged?.has(a) || !rendered.has(el)) replace(el, actorCard(app, a, !!fight));
     if (el !== cursor) list.insertBefore(el, cursor);
     else cursor = cursor.nextElementSibling;
   }
   for (const el of nodes.values()) el.remove();
 }
 
+function revealTurn() {
+  $("#roster .active")?.scrollIntoView({ block: "nearest" });
+}
+
 function refresh() {
+  const current = $("#roster .active");
   app.library.refresh(app.s);
   toolbar();
   renderRoster();
   renderCenter();
   if (app.ui.open) renderDrawer();
+  if (current !== $("#roster .active")) revealTurn();
   if (dialog.open) $("form", dialog)?.dispatchEvent(new Event("statechange"));
 }
 
@@ -306,13 +329,23 @@ const app = {
     const opening = !this.ui.open;
     tab("stage");
     renderCenter(true);
-    if (opening && this.ui.open) renderDrawer();
+    if (this.ui.open && (opening || this.ui.panel === "map")) renderDrawer();
   },
   change(label, edit, options) {
+    const previous = this.s;
     this.store.change(label, edit, options);
-    if (options?.rollOnly) {
+    if (options?.turnOnly || options?.rollOnly || options?.mapOnly) {
       updateHistory();
       updateRoll();
+    }
+    if (options?.turnOnly) {
+      this.library.updateParty(this.s.party);
+      renderRoster(previous);
+      renderCenter();
+      if (this.ui.open && !["library", "map", "maps"].includes(this.ui.panel)) renderDrawer();
+    } else if (options?.mapOnly) {
+      refreshLayer(options.mapOnly, options.layer);
+    } else if (options?.rollOnly) {
       if (this.ui.open && ["log", "display", "versions"].includes(this.ui.panel)) renderDrawer();
     } else refresh();
   },
@@ -390,6 +423,9 @@ async function start() {
   desk.addEventListener("change", invalidate);
   document.addEventListener("click", () => { $("#toast").hidden = true; }, true);
   bindControls(app, updateHistory);
+  // Turns can advance while the order is hidden on phones or behind a
+  // full-screen map. Bring the active row into view on the way back.
+  new ResizeObserver(revealTurn).observe($("#roster"));
   refresh();
   loadCatalog();
 }

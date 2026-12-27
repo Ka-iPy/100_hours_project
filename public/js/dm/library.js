@@ -86,6 +86,15 @@ export class Library {
     this.texts.delete(record);
   }
 
+  updateParty(party) {
+    // A turn can change conditions, but never renames a character or
+    // changes searchable text. Keep the existing results and name index.
+    for (const a of party) {
+      const record = this.localIndex.get(a.id);
+      if (record?.kind === "actor") Object.assign(record, a, { kind: "actor" });
+    }
+  }
+
   get(id) {
     return this.localIndex.get(id) || this.printIndex.get(id);
   }

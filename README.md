@@ -103,7 +103,16 @@ On phones, the tabs switch between the party or turn order, the scene or battle 
 3. In **Combat**, launch an encounter or start a quick fight. Enter initiative or roll for the party, then use **Begin** and **Next turn**. Select **−** or **+** beside a character’s HP to preview damage or healing. The preview includes defenses and temporary HP. End the fight to record XP, treasure and a recap. Table HP and awards stay with the campaign copy.
 4. Check **Saved** before leaving. Open the save status to review versions or resolve simultaneous edits. **Settings** offers a private campaign export that includes notes, history and media.
 
-Maps open fitted to the session panel. Drag in **Pan map** mode and use the wheel, pinch, or **−** and **+** to zoom. **Fit** or `0` recenters the whole map. Press `F` to expand the map and `Esc` to return. While editing, pan with two fingers, Space and drag, or the middle mouse button. A focused map also supports the arrow keys. Use **Place token** to pick a cell, or **Move tokens** to drag existing tokens. Zoom and pan stay local to the DM screen.
+To share a map, select **Show map** or **Player display → Show live map**. New maps start fully covered. Choose **Reveal all and share** to show the whole map, or **Keep fog and share** and paint visible squares with **Reveal fog**. DM-only tokens stay hidden. Players open **View table** in their campaign. If the preview is black, check whether the table is blank. If the map is a solid dark color, check the fog.
+
+Maps open fitted to the session panel. Drag in **Pan map** mode and use the wheel, pinch, or **−** and **+** to zoom. **Fit** or `0` recenters the whole map. Press `F` to expand the map and `Esc` to return. During combat, the map header shows the round and whose turn it is. Select the name to return to the fight.
+
+While editing, pan with two fingers, Space and drag, or the middle mouse button. A focused map also supports the arrow keys. Press `Esc` before releasing a stroke to cancel it. Select **Pan** to finish using a tool. **Measure** keeps the distance visible while you zoom. Measurements, zoom and pan stay local to the DM screen.
+
+- **+ Token** adds a single marker or lets you place the party or enemies as a group. Pick an edge and review the preview. Existing tokens stay in place. New tokens default to **DM layer only**. Clear that option for tokens you want players to see in revealed cells.
+- **Place token** lets you pick a cell. **Move tokens** lets you drag markers. In **Pan map**, tap a token to see its AC and HP, apply damage or healing, or add a condition. Tap an empty cell to deselect.
+- During combat, press `L` or use the target button beside **Fit** to find the active participant. The same button in the map tools list finds individual tokens.
+- **Edit shapes** lets you drag a template to move it or select it to change its shape, endpoints or size. Use the list in map tools to choose among overlapping templates.
 
 Press `/` or `Ctrl/⌘ K` to search. Campaign results are available while the books load. Use the arrow keys and Enter to open a result, then Escape to go back. Press `J` to jot a note, `R` to select the dice formula and `N` to advance combat. Rolls are private until you select public rolls.
 
@@ -212,7 +221,10 @@ node test-feature-select.js
 
 `test-loader.js` verifies the whole dataset loads with zero unresolved references.
 
-With Chromium and a matching ChromeDriver on your path, run `node scripts/audit_dm.js` to test campaigns, the DM screen, map gestures, projector, player HP and inventory in a browser. The audit uses temporary saves and a loopback server. Add `--screens` to keep screenshots in a temporary folder. Add `--stress` to populate 300 extra scenes and time event handling and layout for searches, typing, rolls and combat turns.
+With Chromium and a matching ChromeDriver on your path, run `node scripts/audit_dm.js` to test campaigns, the DM screen, map gestures, token placement, conditions, player HP and inventory. The audit uses temporary saves and a loopback server. It checks the pixels of the player map before and after token reveals and fog edits, then verifies that blanking revokes access to the image.
+
+Add `--screens` to keep screenshots in a temporary folder. Add `--stress` to populate 300 extra scenes and time event handling and layout for searches, typing, dice, grid changes and combat turns with and without the map. These local timings exclude network requests and paint.
+
 I should get back to this.
 
 Run `node scripts/audit.js --sweep` for diagnostic timings, catalog checks and all class and subclass spell contexts at levels 1–20. [AUDIT.md](AUDIT.md) records the pre-fix baseline and remaining work.

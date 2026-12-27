@@ -1,5 +1,5 @@
 import { copyField as copyToClipboard } from "./clipboard.js";
-import { currentMap, find, scene, uid } from "./domain.js";
+import { currentMap, find, fullyCovered, scene, uid } from "./domain.js";
 import { renderDisplay } from "./display.js";
 import { projection } from "./project.js";
 import { jsonRequest, request } from "./store.js";
@@ -36,6 +36,8 @@ export function updatePreview(app) {
 
 export function renderSharing(app) {
   const { display: d, handouts } = app.s;
+  const current = currentMap(app.s);
+  const liveMap = !d.blank && find(app.s.maps, d.mapId);
   const { link, campaign } = app.store;
   const path = "/table/" + app.campaignId;
   const urls = [...new Set([...campaign.addresses.map(value => new URL(value).origin), location.origin])];
@@ -48,9 +50,14 @@ export function renderSharing(app) {
   return stack(
     `<div class="section-head">${label("Player preview")}${chip(d.blank ? "Blank" : "Live", d.blank ? "" : "gold")}</div>`,
     `<div id="projection-preview" class="table-display"></div>`,
+    d.blank ? "<small>The table is blank. Unblank to resume the previous display.</small>" : "",
+    liveMap && fullyCovered(liveMap) ? row(
+      `<small>Fog hides all of ${h(liveMap.name)}. Use Reveal fog to show specific squares.</small>`,
+      button("fog", "Reveal all", liveMap.id, "small", "reveal")) : "",
+    current && liveMap !== current ? button("map-show", "Show live map", current.id, "primary") : "",
     row(button("blank", d.blank ? "Unblank display" : "Blank screen", "", d.blank ? "primary" : "warn"),
       !mobile ? `<a href="${path}" target="_blank" rel="noopener" class="btn">Open display ↗</a>` : ""),
-    `<small>The display starts blank. Opening a display never reveals your DM screen. Double-click it for full screen.</small>`,
+    `<small>Opening a display never reveals your DM screen. Double-click it for full screen.</small>`,
     !standalone ? group("Read-only projector link", stack(
       `<p>Anyone with this link can watch the display while it’s enabled. Members can also use View table from their campaign.</p>`,
       ...(link ? urls.map(url => copyField(`${url}${path}#${link}`, url === location.origin ? "This address" : "LAN link")) : []),
@@ -60,8 +67,7 @@ export function renderSharing(app) {
     `<div>${toggles.map(([key, caption]) => check(key, caption, d[key], "yes", 'data-change="display"')).join("")}</div>`,
     d.card || d.mapId ? button("clear-slide", "Remove current image or text") : "",
     d.rolls.length ? button("clear-public", `Clear ${d.rolls.length} public rolls`) : "",
-    row(scene(app.s).read ? button("share-read", "Show read-aloud") : "",
-      currentMap(app.s) ? button("map-show", "Show live map", currentMap(app.s).id) : ""),
+    scene(app.s).read ? button("share-read", "Show read-aloud") : "",
     title("Handouts", tool("handout-edit", "plus", "New handout")),
     ...handouts.map(item => choice("reference", item.id, item.name, item.image ? "Image" : "Text")),
     !handouts.length ? button("handout-edit", "Create image or text handout") : "",

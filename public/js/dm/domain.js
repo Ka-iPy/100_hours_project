@@ -27,6 +27,7 @@ export const scene = state => find(session(state).scenes, session(state).sceneId
 export const actors = state => [...state.party, ...(state.combat?.enemies || [])];
 export const actor = (state, id) => find(actors(state), id);
 export const active = state => actor(state, state.combat?.active);
+export const fullyCovered = map => map.fog.length === map.cols * map.rows;
 export const currentMap = state => find(state.maps, (state.mode === "Combat" && state.combat?.mapId) || scene(state).mapId);
 
 export function newScene(name = "Opening scene") {
@@ -228,6 +229,7 @@ export function endConcentration(state, source) {
 export function advanceClock(state, seconds) {
   state.clock = Math.max(0, state.clock + seconds);
   for (const a of actors(state)) {
+    if (!a.effects.length) continue;
     a.effects = a.effects.filter(e => {
       if (e.timing !== "minutes" || e.until > state.clock) return true;
       event(state, `${a.name}: ${e.name} expired`);

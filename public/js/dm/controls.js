@@ -270,13 +270,18 @@ export function bindControls(app, updateHistory) {
     }
     if (event.target.closest("input,select,textarea,[contenteditable]") && key !== "escape") return;
     if (modifier && key !== "z") return;
-    if (key === "escape" && ui.focusMap) return run("map-focus");
-    if (!modifier && ui.showMap && $("#desk").dataset.tab === "stage") {
-      if (key === "f" && !event.repeat) return run("map-focus");
-      if (["+", "=", "-", "0"].includes(key)) {
-        event.preventDefault();
-        return run("zoom", key === "0" ? "fit" : key === "-" ? "out" : "in");
-      }
+    if (key === "escape" && ui.showMap && !event.repeat) {
+      const onMap = event.target.closest(".map-workspace") || ui.focusMap;
+      if (app.viewport?.cancelEdit()) return run("map-tool", "pan");
+      if (onMap && app.viewport?.clearSelection()) return;
+      if (ui.focusMap) return run("map-focus");
+      if (onMap && ui.mapTool !== "pan") return run("map-tool", "pan");
+    }
+    if (!modifier && ui.showMap && ["f", "l", "+", "=", "-", "0"].includes(key) && $(".map-scroll")?.clientWidth) {
+      event.preventDefault();
+      if (key === "f") return !event.repeat && run("map-focus");
+      if (key === "l") return !event.repeat && app.s.mode === "Combat" && run("token-find");
+      return run("zoom", key === "0" ? "fit" : key === "-" ? "out" : "in");
     }
     if (key === "n" && (app.s.mode !== "Combat" || !app.s.combat?.order.length)) return;
     const escape = ui.open && ui.back.length ? "back" : "close-drawer";

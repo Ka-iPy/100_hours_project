@@ -53,7 +53,7 @@ try {
   const campaign = created.headers.get("location");
   assert.match(await (await request(campaign)).text(), /Open DM screen/);
   assert.match(await (await request(campaign + "/screen")).text(), /data-mobile="true"/);
-  for (const asset of ["campaigns", "clipboard", "screen", "maps", "map_view", "store"]) {
+  for (const asset of ["campaigns", "clipboard", "screen", "maps", "map_view", "map_tokens", "store"]) {
     await request("/js/dm/" + asset + ".js");
   }
   const state = await (await request(campaign + "/screen/state")).json();

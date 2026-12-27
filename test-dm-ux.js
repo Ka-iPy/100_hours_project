@@ -1,14 +1,121 @@
 import assert from "node:assert/strict";
 
-import { changeHP, previewHP } from "./public/js/dm/combat.js";
-import { currentMap, newActor, newScreen, newSession, scene, session } from "./public/js/dm/domain.js";
+import { changeHP, copyForTurn, nextTurn, previewHP } from "./public/js/dm/combat.js";
+import { addEffect, currentMap, newActor, newScreen, newSession, scene, session } from "./public/js/dm/domain.js";
 import { editNote } from "./public/js/dm/journal.js";
 import { Library } from "./public/js/dm/library.js";
+import { openCells, tokenMark, unplaced } from "./public/js/dm/map_tokens.js";
+import { fitRect, focusCell, frame } from "./public/js/dm/map_view.js";
 import { mapActions, mapSignature, newMap, paintFog } from "./public/js/dm/maps.js";
-import { ScreenStore } from "./public/js/dm/store.js";
+import { mapEdit, ScreenStore } from "./public/js/dm/store.js";
 import { roll } from "./public/js/dm/tools.js";
 
 const state = newScreen();
+for (const [width, height] of [[320, 270], [800, 500], [1400, 750]]) {
+  const map = newMap("Gate", 24, 16);
+  const canvas = { width: 1200, height: 800 };
+  const fit = fitRect(width, height, canvas.width, canvas.height);
+  for (const token of [{ x: 0, y: 0 }, { x: 13, y: 7 }, { x: 23, y: 15 }]) {
+    const view = { zoom: 1, x: 0, y: 0 };
+    focusCell(view, fit, map, token);
+    const rect = frame(view, width, height, canvas);
+    const cell = rect.width / map.cols;
+    assert.ok(cell >= 51.99);
+    assert.ok(rect.x + token.x * cell >= -.01 && rect.x + (token.x + 1) * cell <= width + .01);
+    assert.ok(rect.y + token.y * cell >= -.01 && rect.y + (token.y + 1) * cell <= height + .01);
+  }
+}
+{
+  const s = newScreen();
+  const map = newMap("Town", 30, 25);
+  s.maps.push(map, newMap("Cave", 18, 12));
+  map.tokens.push({ id: "pc", x: 2, y: 1, hidden: true });
+  map.shapes.push({ kind: "circle", start: { x: 0, y: 1 }, end: { x: 2, y: 1 } });
+  const before = structuredClone(s);
+  for (const layer of ["grid", "tokens", "fog", "shapes"]) {
+    const next = mapEdit(map.id, layer).copy(s);
+    next.display.card = { image: "temporary" };
+    next.log.push({ text: "Edit" });
+    const edited = next.maps[0];
+    assert.equal(next.sessions, s.sessions);
+    assert.equal(next.maps[1], s.maps[1]);
+    if (layer === "grid") edited.grid = false;
+    if (layer === "tokens") edited.tokens[0].x++;
+    else assert.equal(edited.tokens, map.tokens);
+    if (layer === "fog") edited.fog.pop();
+    else assert.equal(edited.fog, map.fog);
+    if (layer === "shapes") edited.shapes[0].start.x++;
+    else assert.equal(edited.shapes, map.shapes);
+    assert.deepEqual(s, before);
+  }
+}
+{
+  const s = newScreen();
+  const a = newActor(), b = newActor(), c = newActor();
+  const foe = newActor({}, "monster");
+  c.absent = true;
+  s.party.push(a, b, c);
+  s.combat = { enemies: [foe, { held: true }, { removed: true }, { kind: "lair" }] };
+  const map = newMap("Narrow bridge", 5, 3);
+  map.tokens = [{ actorId: a.id, x: 2, y: 2 }, { x: 0, y: 0, hidden: true }];
+  assert.deepEqual(unplaced(s, map, "party"), [b]);
+  assert.deepEqual(unplaced(s, map, "foes"), [foe]);
+  assert.deepEqual(openCells(map, 2, "bottom"), [{ x: 1, y: 2 }, { x: 3, y: 2 }]);
+  assert.deepEqual(openCells(map, 1, "left"), [{ x: 0, y: 1 }]);
+  assert.deepEqual(openCells(map, 1, "right"), [{ x: 4, y: 1 }]);
+  for (const edge of ["top", "bottom", "left", "right"]) {
+    const cells = openCells(map, 16, edge);
+    assert.equal(cells.length, 13);
+    assert.equal(new Set([...cells, ...map.tokens].map(p => p.y * map.cols + p.x)).size, 15);
+    assert.ok(cells.every(p => p.x >= 0 && p.y >= 0 && p.x < map.cols && p.y < map.rows));
+  }
+  assert.equal(tokenMark("Goblin 10"), "G10");
+  assert.equal(tokenMark("Goblin 1"), "G1");
+  assert.equal(tokenMark("Goblin 10", 16), "10");
+  assert.equal(tokenMark("Red Dragon"), "RD");
+  assert.equal(tokenMark(""), "•");
+}
+{
+  const s = newScreen();
+  const a = newActor({ name: "Kit", resources: [{ name: "Bonus", left: 0, max: 1, reset: "turn" }] });
+  const b = newActor({ name: "Unaffected" });
+  const enemy = newActor({ name: "Drake" }, "monster");
+  s.party.push(a, b);
+  s.combat = { active: enemy.id, order: [a.id, b.id, enemy.id], round: 3, enemies: [enemy] };
+  a.reaction = false;
+  a.recharge.push({ name: "Breath", threshold: 5, ready: false });
+  addEffect(s, enemy, { name: "Ends now", timing: "end" });
+  addEffect(s, enemy, { name: "Counts down", anchorId: a.id, turns: 2, timing: "start" });
+  addEffect(s, enemy, { name: "Timed", timing: "minutes" }).until = s.clock + 6;
+  const before = structuredClone(s);
+  const library = new Library();
+  library.refresh(s);
+  const store = new ScreenStore("/turn", () => {}, () => {});
+  store.state = s;
+  try {
+    store.change("Next turn", next => nextTurn(next, () => 6), { copy: copyForTurn });
+    const next = store.state;
+    library.updateParty(next.party);
+    assert.equal(next.combat.round, 4);
+    assert.equal(next.combat.active, a.id);
+    assert.equal(next.clock, s.clock + 6);
+    assert.equal(next.sessions, s.sessions);
+    assert.equal(next.party[1], b);
+    assert.equal(next.party[0].resources[0].left, 1);
+    assert.equal(next.party[0].recharge[0].ready, true);
+    assert.equal(library.get(a.id).reaction, true);
+    assert.equal(library.search("Kit", "actor")[0].id, a.id);
+    assert.deepEqual(next.combat.enemies[0].effects.map(e => [e.name, e.remaining]), [["Counts down", 1]]);
+    assert.equal(next.log.some(e => e.roll?.total === 6), true);
+    store.step(true);
+    assert.deepEqual(store.state, before);
+    store.step(false);
+    assert.equal(store.state, next);
+  } finally {
+    clearTimeout(store.timer);
+    clearTimeout(store.draftTimer);
+  }
+}
 {
   const s = newScreen();
   const hall = newMap("Hall", 8, 10), gate = newMap("Gate", 12, 24);
@@ -57,6 +164,9 @@ const state = newScreen();
   token.y++;
   assert.equal(frame(), hidden);
   token.hidden = false;
+  a.absent = true;
+  assert.equal(frame(), hidden);
+  a.absent = false;
   a.hidden = true;
   assert.equal(frame(), hidden);
 }
