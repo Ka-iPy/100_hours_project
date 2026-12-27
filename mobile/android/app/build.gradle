@@ -7,7 +7,15 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// The bridge links libnode.so from the plugin cache. Include the runtime
+// itself in the APK even when CMake only exports the bridge library.
+def nodePlugin = evaluationDependsOn(':capawesome-capacitor-nodejs')
+def nodeArchive = new File(new URI(nodePlugin.ext.nodejsMobileAndroidUrl).path).name
+def nodeLibraries = new File(gradle.gradleUserHomeDir,
+    "caches/capawesome-capacitor-nodejs/${nodeArchive.replaceFirst(/\.zip$/, '')}/bin")
+
 android {
+    sourceSets.main.jniLibs.srcDir(nodeLibraries)
     namespace = "org.charactervault.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
@@ -28,6 +36,10 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
+}
+
+tasks.named('preBuild') {
+    dependsOn ':capawesome-capacitor-nodejs:downloadLibnode'
 }
 
 dependencies {
